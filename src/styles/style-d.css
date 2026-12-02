@@ -52,6 +52,9 @@ html[lang="ar"] .d-site {
   direction: ltr;
   unicode-bidi: isolate;
 }
+.d-site bdi.bidi-range {
+  white-space: nowrap;
+}
 .d-site *,
 .d-site *::before,
 .d-site *::after { box-sizing: border-box; }

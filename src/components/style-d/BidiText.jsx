@@ -16,7 +16,8 @@ const BidiText = ({ text }) => {
       );
     }
     if (part.type === 'latin') {
-      return <bdi dir="ltr" key={index}>{part.text}</bdi>;
+      const range = /[-–—]/.test(part.text);
+      return <bdi dir="ltr" className={range ? 'bidi-range' : undefined} key={index}>{part.text}</bdi>;
     }
     return <span key={index}>{part.text}</span>;
   });

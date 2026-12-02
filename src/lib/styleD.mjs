@@ -355,25 +355,78 @@ export function shouldServeNotFound(pathname = '/') {
   return !isAppRoute(pathname);
 }
 
-/**
- * A reveal target that is already on screen must become visible even if the
- * intersection observer never saw it mount. `rect` is { top, bottom }.
- */
-const LATIN_WORD = '\\.?[A-Za-z0-9](?:[A-Za-z0-9+#/&_-]|\\.(?=[A-Za-z0-9]))*';
-const LATIN_RUN = new RegExp(`${LATIN_WORD}(?:\\s+${LATIN_WORD})*`, 'g');
+const LATIN_CHAR = /[A-Za-z0-9]/;
+const WORD_MARK = /[+/#&_]/;
+const RANGE_DASH = /[-–—]/;
 
-/** Split prose so Latin terms (ASP.NET Core, SQL Server) can be isolated in RTL text. */
+/** True when more Latin (a word, .NET, or a date after a dash) still follows. */
+function latinAhead(value, index) {
+  let i = index;
+  while (i < value.length && /[\s(]/.test(value[i])) i += 1;
+  if (RANGE_DASH.test(value[i] || '') && latinAhead(value, i + 1)) return true;
+  if (value[i] === '.' && LATIN_CHAR.test(value[i + 1] || '')) return true;
+  return LATIN_CHAR.test(value[i] || '');
+}
+
+/** Index of the next Latin run, including a leading dot (.NET) or opening parenthesis. */
+function latinStart(value, from) {
+  for (let i = from; i < value.length; i += 1) {
+    const ch = value[i];
+    if (LATIN_CHAR.test(ch)) return i;
+    if (ch === '.' && LATIN_CHAR.test(value[i + 1] || '')) return i;
+    if (ch === '(' && latinAhead(value, i + 1)) return i;
+  }
+  return -1;
+}
+
+/**
+ * Split prose so Latin terms, including date ranges like "Oct. 2025 – Aug. 2026",
+ * stay one left-to-right run inside Arabic text.
+ */
 export function bidiSegments(text) {
   const value = typeof text === 'string' ? text : '';
   if (!value) return [];
   const parts = [];
-  let last = 0;
-  for (const match of value.matchAll(LATIN_RUN)) {
-    if (match.index > last) parts.push({ text: value.slice(last, match.index), latin: false });
-    parts.push({ text: match[0], latin: true });
-    last = match.index + match[0].length;
+  let i = 0;
+  while (i < value.length) {
+    const start = latinStart(value, i);
+    if (start < 0) {
+      parts.push({ text: value.slice(i), latin: false });
+      break;
+    }
+    if (start > i) parts.push({ text: value.slice(i, start), latin: false });
+    let end = start;
+    while (end < value.length) {
+      const ch = value[end];
+      if (LATIN_CHAR.test(ch) || WORD_MARK.test(ch) || ch === '#') {
+        end += 1;
+        continue;
+      }
+      if (ch === '(' && latinAhead(value, end + 1)) {
+        end += 1;
+        continue;
+      }
+      if (ch === ')') {
+        end += 1;
+        continue;
+      }
+      if (RANGE_DASH.test(ch) && latinAhead(value, end + 1)) {
+        end += 1;
+        continue;
+      }
+      if (ch === '.' && latinAhead(value, end + 1)) {
+        end += 1;
+        continue;
+      }
+      if (/\s/.test(ch) && latinAhead(value, end)) {
+        end += 1;
+        continue;
+      }
+      break;
+    }
+    parts.push({ text: value.slice(start, end), latin: true });
+    i = end;
   }
-  if (last < value.length) parts.push({ text: value.slice(last), latin: false });
   return parts;
 }
 
@@ -414,6 +467,10 @@ export function bidiPieces(text) {
   return pieces;
 }
 
+/**
+ * A reveal target that is already on screen must become visible even if the
+ * intersection observer never saw it mount. `rect` is { top, bottom }.
+ */
 export function intersectsViewport(rect, viewportHeight) {
   if (!rect || !Number.isFinite(viewportHeight)) return false;
   return rect.bottom > 0 && rect.top < viewportHeight;

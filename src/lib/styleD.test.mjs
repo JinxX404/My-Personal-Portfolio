@@ -143,6 +143,14 @@ test('the conjunction و stays a separate token in front of each Latin term', ()
   );
 });
 
+test('a date range stays one left-to-right run', () => {
+  const parts = bidiSegments('أكملت ITI (Oct. 2025 – Aug. 2026).');
+  const latin = parts.filter((part) => part.latin).map((part) => part.text);
+  assert.deepEqual(latin, ['ITI (Oct. 2025 – Aug. 2026)']);
+  assert.ok(parts.some((part) => !part.latin && part.text.includes('أكملت')));
+  assert.equal(parts[parts.length - 1].text, '.');
+});
+
 test('stack map gives every node its own slot', () => {
   const nodes = Array.from({ length: 9 }, (_, index) => ({ id: `fe${index}`, group: 'fe', label: `Skill ${index}` }));
   nodes.push({ id: 'db', group: 'db', label: 'SQL Server' }, { id: 'be', group: 'be', label: 'ASP.NET Core' });
