@@ -504,6 +504,47 @@ export function shouldServeNotFound(pathname = '/') {
 const LATIN_CHAR = /[A-Za-z0-9]/;
 const WORD_MARK = /[+/#&_]/;
 const RANGE_DASH = /[-–—]/;
+const BIDI_ISOLATE = /[\u2066\u2067\u2068\u2069\u200e\u200f]/g;
+
+/** Drop directional isolates so a later pass can re-isolate each Latin run once. */
+function stripIsolates(text) {
+  return text.replace(BIDI_ISOLATE, '');
+}
+
+function isDatePrefix(text) {
+  return /(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*$/.test(text);
+}
+
+function dateSuffixLength(value, index) {
+  const match = value.slice(index).match(/^\s*(?:[A-Za-z]{3,9}\.?\s+)?\d{4}/);
+  return match ? match[0].length : 0;
+}
+
+function completedRange(text) {
+  return /(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*[–—-]\s*(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*\)?\s*$/.test(text);
+}
+
+/** A short run that is itself a date range, safe to keep on one line. */
+export function isDateRange(text) {
+  const value = String(text || '').trim();
+  return value.length <= 48 && /(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*[–—-]\s*(?:[A-Za-z]{3,9}\.?\s+)?\d{4}/.test(value);
+}
+
+/** Month and year stay on one line: "أكتوبر 2025" does not leave the year behind. */
+export function yearPieces(text) {
+  const value = String(text || '');
+  const parts = [];
+  const pattern = /(\S+)\s+(\d{4})/g;
+  let last = 0;
+  for (const match of value.matchAll(pattern)) {
+    if (match.index > last) parts.push({ text: value.slice(last, match.index), pair: false });
+    parts.push({ text: `${match[1]}\u00A0${match[2]}`, pair: true });
+    last = match.index + match[0].length;
+  }
+  if (!parts.length) return [{ text: value, pair: false }];
+  if (last < value.length) parts.push({ text: value.slice(last), pair: false });
+  return parts;
+}
 
 /** True when more Latin (a word, .NET, or a date after a dash) still follows. */
 function latinAhead(value, index) {
@@ -530,7 +571,7 @@ function latinStart(value, from) {
  * stay one left-to-right run inside Arabic text.
  */
 export function bidiSegments(text) {
-  const value = typeof text === 'string' ? text : '';
+  const value = stripIsolates(typeof text === 'string' ? text : '');
   if (!value) return [];
   const parts = [];
   let i = 0;
@@ -544,6 +585,8 @@ export function bidiSegments(text) {
     let end = start;
     while (end < value.length) {
       const ch = value[end];
+      const soFar = value.slice(start, end);
+      if (completedRange(soFar) && ch !== ')') break;
       if (LATIN_CHAR.test(ch) || WORD_MARK.test(ch) || ch === '#') {
         end += 1;
         continue;
@@ -556,13 +599,29 @@ export function bidiSegments(text) {
         end += 1;
         continue;
       }
-      if (RANGE_DASH.test(ch) && latinAhead(value, end + 1)) {
-        end += 1;
-        continue;
+      if (RANGE_DASH.test(ch)) {
+        const suffix = dateSuffixLength(value, end + 1);
+        if (isDatePrefix(soFar) && suffix) {
+          end += 1 + suffix;
+          continue;
+        }
+        if (LATIN_CHAR.test(value[end + 1] || '')) {
+          end += 1;
+          continue;
+        }
+        break;
       }
-      if (ch === '.' && latinAhead(value, end + 1)) {
-        end += 1;
-        continue;
+      if (ch === '.') {
+        if (LATIN_CHAR.test(value[end + 1] || '')) {
+          end += 1;
+          continue;
+        }
+        const year = /[A-Za-z]{2,9}$/.test(soFar) ? value.slice(end + 1).match(/^\s+\d{4}/) : null;
+        if (year) {
+          end += 1 + year[0].length;
+          continue;
+        }
+        break;
       }
       if (/\s/.test(ch) && latinAhead(value, end)) {
         end += 1;

@@ -14,6 +14,7 @@ import {
   heroFacts,
   homeAbout,
   intersectsViewport,
+  isDateRange,
   isListedProject,
   jobTitle,
   mobileFactLine,
@@ -26,6 +27,7 @@ import {
   splitDisplayName,
   splitTimeline,
   visibleHomeSections,
+  yearPieces,
   stackPositions,
   timelineKind,
   trainingLabel,
@@ -222,6 +224,28 @@ test('a date range stays one left-to-right run', () => {
   assert.deepEqual(latin, ['ITI (Oct. 2025 – Aug. 2026)']);
   assert.ok(parts.some((part) => !part.latin && part.text.includes('أكملت')));
   assert.equal(parts[parts.length - 1].text, '.');
+  assert.equal(isDateRange(latin[0]), true);
+});
+
+test('a date range does not swallow the prose after it', () => {
+  const text = 'Completed the track (Oct. 2025 – Aug. 2026). Specialized in full-stack web development using .NET.';
+  const latin = bidiSegments(text).filter((part) => part.latin).map((part) => part.text);
+  assert.ok(latin[0].includes('Oct. 2025 – Aug. 2026'));
+  assert.ok(!latin[0].includes('Specialized'));
+  assert.ok(latin.some((part) => part.includes('Specialized')));
+  assert.equal(isDateRange('Specialized in full-stack web development using .NET'), false);
+});
+
+test('existing isolates around a company name stay one و pair', () => {
+  const sample = 'منها مواقع شركات و⁦Rainbow Kidz⁩ و⁦Power Saving Systems⁩ و⁦Lamsa Printing⁩.';
+  const pairs = bidiPieces(sample).filter((part) => part.type === 'pair').map((part) => part.latin);
+  assert.deepEqual(pairs, ['Rainbow Kidz', 'Power Saving Systems', 'Lamsa Printing']);
+  assert.ok(bidiPieces(sample).every((part) => !String(part.text || part.latin || '').includes('\u2066')));
+});
+
+test('a month stays with its year', () => {
+  const parts = yearPieces('أكتوبر 2025 إلى أغسطس 2026');
+  assert.deepEqual(parts.filter((part) => part.pair).map((part) => part.text), ['أكتوبر\u00A02025', 'أغسطس\u00A02026']);
 });
 
 test('stack lines connect front end, C# and databases', () => {

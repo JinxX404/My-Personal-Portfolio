@@ -43,6 +43,7 @@ html[lang="ar"] .d-site {
   direction: rtl;
   unicode-bidi: isolate;
   white-space: nowrap;
+  margin-inline-start: 0.35em;
 }
 .d-site .bidi-pair bdi {
   margin-inline-end: 0.4em;
@@ -491,11 +492,13 @@ html.anim .d-site .d-strip a.d-rv.in img { clip-path: inset(0 0 0 0); }
 
 .d-erow {
   display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
+  grid-template-columns: minmax(170px, max-content) minmax(0, 1fr);
   gap: 24px;
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
 }
+.d-erow .mono { max-width: 16rem; }
+.d-erow .d-ym { white-space: nowrap; }
 .d-erow h3 { font-size: 18px; font-weight: 700; line-height: 1.3; }
 .d-erow .org { color: var(--acc); font-size: 15px; }
 .d-erow p { color: var(--mute); font-size: 15px; margin-top: 4px; }
