@@ -32,7 +32,7 @@ export const ServicesBlock = ({ num = '02' }) => {
 
 const Row = ({ when, title, org, body, english }) => (
   <div className="d-erow">
-    <div className="mono">{when}</div>
+    <div className="mono">{when ? <BidiText text={when} /> : null}</div>
     <div>
       <h3>{english ? <bdi>{title}</bdi> : title}</h3>
       {org && <div className="org">{english ? <bdi>{org}</bdi> : org}</div>}

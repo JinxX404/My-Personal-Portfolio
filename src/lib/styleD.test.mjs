@@ -96,6 +96,25 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
 });
 
+test('one freelance entry shows Experience with the date kept together', () => {
+  const items = [
+    { kind: 'experience', title: 'Freelance', year: '2024 – 2026', description: 'I build web apps for clients.' },
+    { title: 'Professional Web Development Track', company: 'ITI', description: 'Nine months.' },
+  ];
+  const { experience, education } = splitTimeline(items, 'ar');
+  assert.equal(experience.length, 1);
+  assert.equal(experience[0].title, 'Freelance');
+  assert.equal(experience[0].when, '2024 – 2026');
+  assert.equal(education.length, 1);
+  const sections = visibleHomeSections(true);
+  assert.equal(sections.find((section) => section.id === 'experience').num, '03');
+  assert.equal(sections.find((section) => section.id === 'education').num, '04');
+  assert.deepEqual(
+    bidiSegments(experience[0].when).filter((part) => part.latin).map((part) => part.text),
+    ['2024 – 2026'],
+  );
+});
+
 test('an all-education timeline hides Experience and renumbers the rest', () => {
   const items = [
     { title: 'Professional Web Development Track', company: 'ITI', description: 'Nine months.' },
