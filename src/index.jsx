@@ -4,6 +4,7 @@ import App from "./App";
 import { ThemeProvider } from "context/ThemeContext";
 import "./styles/tailwind.css";
 import "./styles/index.css";
+import "./styles/style-d.css";
 
 const container = document.getElementById("root");
 const root = createRoot(container);
