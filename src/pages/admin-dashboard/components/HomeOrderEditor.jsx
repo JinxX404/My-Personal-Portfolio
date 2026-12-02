@@ -53,10 +53,12 @@ const HomeOrderEditor = () => {
       site_settings: { ...(settings.site_settings || {}), work_layout },
     });
     let skipped = false;
+    let failed = false;
     for (const [group, ids] of [['list', groups.list], ['strip', groups.strip]]) {
       for (let index = 0; index < ids.length; index += 1) {
         const saved = await editProject(ids[index], { home_placement: group, home_order: index });
-        if (!saved?.success) skipped = true;
+        if (saved?.homeColumnsSkipped) skipped = true;
+        else if (!saved?.success) failed = true;
       }
     }
     setSaving(false);
@@ -64,9 +66,9 @@ const HomeOrderEditor = () => {
       setNote(result?.error || 'Could not save the order.');
       return;
     }
-    setNote(skipped
-      ? 'Saved in site settings. Apply migration 011 to store the group on each project.'
-      : 'Homepage order saved.');
+    if (failed) setNote('Saved in site settings. The project rows could not be updated.');
+    else if (skipped) setNote('Saved in site settings. Apply migration 011 to store the group on each project.');
+    else setNote('Homepage order saved.');
   };
 
   const Column = ({ group, label }) => (
