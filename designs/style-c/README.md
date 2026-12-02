@@ -18,7 +18,8 @@ The language switch stays inside this folder. "All options" opens the published 
 
 ## Images
 
-The shared `site2/img/` directory was left out of the archive. Screenshot paths are rewritten so they are relative to this folder (`img/...` on the English page, `../img/...` on the Arabic page). Place the files there and they load. The HTML does not use Supabase storage URLs. The same filenames ship inside the v1 mockup's `img/` folder.
+Screenshots for this mockup are in `img/`. English pages load `img/<file>`. Arabic pages load `../img/<file>`.
+
 
 ## Source
 
