@@ -7,11 +7,13 @@ import { pick } from 'i18n/content.mjs';
 import { coverForProject } from 'lib/projectMedia';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 
 const WorkBlock = ({ num = '01' }) => {
   const { projects } = useProjects();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang, lp, dir } = useI18n();
+  const copy = useSiteCopy();
   const prevGlyph = dir === 'rtl' ? '→' : '←';
   const nextGlyph = dir === 'rtl' ? '←' : '→';
   const { list, strip } = useMemo(
@@ -24,7 +26,7 @@ const WorkBlock = ({ num = '01' }) => {
   return (
     <section className="d-sec" id="work">
       <div className="d-sh">
-        <h2 className="cond"><span className="num">{num}</span>{t('d.work')}</h2>
+        <h2 className="cond"><span className="num">{num}</span>{copy('work')}</h2>
         {total > 0 && <Link to={lp('/projects')}>{t('d.allCount', { n: total })}</Link>}
       </div>
       <div className="d-pl pl">

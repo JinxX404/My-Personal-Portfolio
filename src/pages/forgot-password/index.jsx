@@ -32,7 +32,7 @@ const ForgotPassword = () => {
         showError(resetError.message);
       } else {
         setIsSubmitted(true);
-        success('Password reset link sent! Check your email.');
+        success('Reset link sent. Check your email.');
       }
     } catch (err) {
       setError('An unexpected error occurred. Please try again.');
@@ -43,7 +43,7 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="admin-shell min-h-screen flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <Link to="/login" className="inline-flex items-center text-secondary-600 hover:text-accent transition-colors mb-6 dark:text-text-secondary dark:hover:text-accent-text">
@@ -53,8 +53,8 @@ const ForgotPassword = () => {
           <div className="w-16 h-16 bg-accent-100 dark:bg-accent-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
             <Icon name="Key" size={32} className="text-accent dark:text-accent-text" />
           </div>
-          <h1 className="text-2xl font-bold text-primary-800 dark:text-primary-200">Forgot Password?</h1>
-          <p className="text-secondary-600 mt-2 dark:text-text-secondary">No worries, we'll send you reset instructions.</p>
+          <h1 className="text-xl">Reset password</h1>
+          <p className="text-sm mt-2" style={{ color: 'var(--adm-mute)' }}>Enter your email. A reset link will be sent if the account exists.</p>
         </div>
 
         {isSubmitted ? (

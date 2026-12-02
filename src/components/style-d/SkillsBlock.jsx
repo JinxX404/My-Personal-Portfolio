@@ -4,6 +4,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { normalizeTechName, resolveStack, stackCaption } from 'lib/styleD.mjs';
 import StackMap from './StackMap';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 
 export const SkillTicker = () => {
   const { skillCategories } = useSkills();
@@ -33,6 +34,7 @@ const SkillsBlock = ({ num = '05' }) => {
   const { skillCategories } = useSkills();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang } = useI18n();
+  const copy = useSiteCopy();
   const stack = useMemo(
     () => resolveStack(siteSettings?.stack_map, skillCategories),
     [siteSettings, skillCategories],
@@ -43,7 +45,7 @@ const SkillsBlock = ({ num = '05' }) => {
   return (
     <section className="d-sec" id="skills">
       <div className="d-sh">
-        <h2 className="cond"><span className="num">{num}</span>{t('d.skills')}</h2>
+        <h2 className="cond"><span className="num">{num}</span>{copy('skills')}</h2>
       </div>
       <StackMap nodes={stack.nodes} edges={stack.edges} label={t('d.stackLabel')} />
       {stack.nodes.length > 0 && <div className="d-cap cap mono">{caption}</div>}

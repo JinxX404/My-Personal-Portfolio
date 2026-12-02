@@ -1,9 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import Icon from 'components/AppIcon';
 import Breadcrumb from 'components/ui/Breadcrumb';
-import Image from 'components/AppImage';
 import { usePortfolioSettings } from '../../../context/PortfolioSettingsContext';
 import ProfileSettingsTab from './settings-tabs/ProfileSettingsTab';
 import SocialLinksTabDynamic from './settings-tabs/SocialLinksTabDynamic';
@@ -11,6 +8,7 @@ import SiteSettingsTab from './settings-tabs/SiteSettingsTab';
 import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
 import StackMapTab from './settings-tabs/StackMapTab';
+import SiteCopyTab from './settings-tabs/SiteCopyTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
 
 const SettingsManager = () => {
@@ -29,12 +27,13 @@ const SettingsManager = () => {
   const [careerData, setCareerData] = useState(settings.career_data || { timeline: [], values: [], interests: [] });
 
   const tabs = [
-    { id: 'profile', label: 'Profile Info', icon: 'User' },
-    { id: 'social', label: 'Social Links', icon: 'Share2' },
-    { id: 'site', label: 'Site Settings', icon: 'Settings' },
-    { id: 'seo', label: 'SEO & Analytics', icon: 'TrendingUp' },
-    { id: 'career', label: 'Career Data', icon: 'Briefcase' },
-    { id: 'stack', label: 'Stack map', icon: 'Network' },
+    { id: 'profile', label: 'Profile' },
+    { id: 'social', label: 'Social links' },
+    { id: 'site', label: 'Site' },
+    { id: 'copy', label: 'Site copy' },
+    { id: 'seo', label: 'Search' },
+    { id: 'career', label: 'Career' },
+    { id: 'stack', label: 'Stack map' },
   ];
 
   // English text without Arabic, per tab (Arabic is optional but flagged).
@@ -77,7 +76,7 @@ const SettingsManager = () => {
           type: 'success',
           text: missingTotal > 0
             ? `Settings saved. Arabic is missing for ${missingTotal} field${missingTotal === 1 ? '' : 's'}; the Arabic site shows English there.`
-            : 'Settings saved successfully!',
+            : 'Settings saved.',
         });
         setTimeout(() => setSaveMessage(null), 3000);
       } else {
@@ -103,64 +102,48 @@ const SettingsManager = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-accent-50 p-6 dark:from-background dark:to-background">
-      <div className="max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8">
+      <div className="max-w-5xl">
         <Breadcrumb items={[
           { href: '/admin-dashboard', label: 'Dashboard' },
-          { label: 'Portfolio Settings' }
+          { label: 'Settings' }
         ]} />
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold text-primary-800 mb-2 dark:text-text-primary">Portfolio Settings</h1>
-          <p className="text-secondary-600 dark:text-text-secondary">Manage your portfolio information, social links, and site configuration</p>
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold text-primary-800 dark:text-text-primary">Settings</h1>
+          <p className="text-sm text-secondary-600 dark:text-text-secondary mt-1">Profile, links, headings, and search text.</p>
         </div>
 
-        {/* Save Message */}
         {saveMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`mb-6 p-4 rounded-lg flex items-center space-x-3 ${
-              saveMessage.type === 'success' 
-                ? 'bg-success-50 text-success-800 border border-success-200 dark:bg-success-900/30 dark:text-success-text dark:border-success-800' 
-                : 'bg-error-50 text-error-700 border border-error-200 dark:bg-error-900/40 dark:text-error dark:border-error-800'
-            }`}
+          <p
+            role="status"
+            className={`mb-4 text-sm ${saveMessage.type === 'success' ? 'text-success-800 dark:text-success-text' : 'text-error'}`}
           >
-            <Icon name={saveMessage.type === 'success' ? 'CheckCircle' : 'AlertCircle'} size={20} />
-            <span className="font-medium">{saveMessage.text}</span>
-          </motion.div>
+            {saveMessage.text}
+          </p>
         )}
 
-        {/* Tabs */}
-        <div className="bg-white rounded-xl shadow-lg mb-6 p-2 dark:bg-surface">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+        <div className="mb-6 flex gap-1 overflow-x-auto border-b border-secondary-200 dark:border-border">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center justify-center space-x-2 px-6 py-4 rounded-lg font-semibold transition-all duration-200 ${
+                className={`shrink-0 px-3 py-2 text-sm ${
                   activeTab === tab.id
-                    ? 'bg-gradient-to-r from-accent to-cta text-white shadow-lg'
-                    : 'text-secondary-600 hover:bg-primary-50 dark:text-text-secondary dark:hover:bg-surface-elevated'
+                    ? 'border-b-2 border-accent font-semibold text-primary-800 dark:text-text-primary'
+                    : 'text-secondary-600 dark:text-text-secondary'
                 }`}
               >
-                <Icon name={tab.icon} size={20} />
-                <span className="hidden sm:inline">{tab.label}</span>
+                {tab.label}
                 {missingByTab[tab.id] > 0 && (
-                  <span
-                    className="rounded-full bg-warning-100 px-2 py-0.5 text-[11px] font-semibold text-warning-800 dark:bg-warning-900/40 dark:text-warning"
-                    title={`${missingByTab[tab.id]} field(s) without Arabic`}
-                  >
-                    AR {missingByTab[tab.id]}
-                  </span>
+                  <span className="ms-2 text-[11px] text-warning-800 dark:text-warning">AR {missingByTab[tab.id]}</span>
                 )}
               </button>
             ))}
-          </div>
         </div>
 
         {/* Content */}
-        <div className="bg-white rounded-xl shadow-lg p-8 dark:bg-surface">
+        <div className="bg-white border border-secondary-200 p-4 sm:p-6 dark:bg-surface dark:border-border">
           {activeTab === 'profile' && (
             <ProfileSettingsTab 
               settings={profileSettings}
@@ -182,6 +165,10 @@ const SettingsManager = () => {
               settings={siteSettings} 
               onChange={setSiteSettings}
             />
+          )}
+
+          {activeTab === 'copy' && (
+            <SiteCopyTab settings={siteSettings} onChange={setSiteSettings} />
           )}
           
           {activeTab === 'seo' && (
@@ -214,19 +201,9 @@ const SettingsManager = () => {
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="px-8 py-4 bg-gradient-to-r from-accent to-cta text-white rounded-lg font-semibold hover:shadow-lg transition-all duration-200 disabled:opacity-50 flex items-center space-x-2"
+            className="px-4 py-2 bg-accent text-white text-sm font-semibold disabled:opacity-50"
           >
-            {isSaving ? (
-              <>
-                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
-                <span>Saving...</span>
-              </>
-            ) : (
-              <>
-                <Icon name="Save" size={20} />
-                <span>Save All Settings</span>
-              </>
-            )}
+            {isSaving ? 'Saving...' : 'Save'}
           </button>
         </div>
       </div>

@@ -5,7 +5,6 @@ import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { listMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
 
-import MetricCard from './components/MetricCard';
 import RecentActivity from './components/RecentActivity';
 import ContentChecklist from './components/ContentChecklist';
 import ArabicChecklist from './components/ArabicChecklist';
@@ -97,49 +96,20 @@ const AdminDashboard = () => {
   return (
     <>
       {/* Top Header */}
-      <header className="bg-white dark:bg-surface shadow-sm border-b border-primary-100 dark:border-border">
-        <div className="flex items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <div>
-            <h1 className="text-2xl font-bold text-primary-800 dark:text-text-primary">Admin Dashboard</h1>
-            <p className="text-sm text-secondary-600 dark:text-text-secondary mt-1">
-              Welcome back, <span dir="auto">{profile?.full_name || 'Admin'}</span>. Here is where the portfolio stands.
-            </p>
-          </div>
-        </div>
+      <header className="border-b px-4 py-4 sm:px-6" style={{ borderColor: 'var(--adm-line)' }}>
+        <h1 className="text-xl">Dashboard</h1>
+        <p className="text-sm mt-1" style={{ color: 'var(--adm-mute)' }}>
+          <span dir="auto">{profile?.full_name || 'Admin'}</span>
+        </p>
       </header>
 
-      {/* Dashboard Content */}
-      <main className="p-4 sm:p-6 lg:p-8">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 mb-8">
-          <MetricCard
-            title="Published Projects"
-            value={loadingValue(metrics.published, projectsLoading)}
-            icon="Briefcase"
-            description="Live on the portfolio"
-            onClick={() => navigate('/projects-manager')}
-          />
-          <MetricCard
-            title="Featured"
-            value={loadingValue(metrics.featured, projectsLoading)}
-            icon="Star"
-            description="Shown first on the home page"
-            onClick={() => navigate('/projects-manager')}
-          />
-          <MetricCard
-            title="Drafts"
-            value={loadingValue(metrics.drafts, projectsLoading)}
-            icon="Edit3"
-            description="Not visible to visitors"
-            onClick={() => navigate('/projects-manager')}
-          />
-          <MetricCard
-            title="New Messages"
-            value={loadingValue(metrics.newMessages, messagesLoading)}
-            icon="Inbox"
-            description="From the contact form"
-            onClick={() => navigate('/messages-manager')}
-          />
-        </div>
+      <main className="p-4 sm:p-6">
+        <ul className="mb-8 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <li><button type="button" className="underline" onClick={() => navigate('/projects-manager')}>{loadingValue(metrics.published, projectsLoading)} published</button></li>
+          <li><button type="button" className="underline" onClick={() => navigate('/projects-manager')}>{loadingValue(metrics.featured, projectsLoading)} featured</button></li>
+          <li><button type="button" className="underline" onClick={() => navigate('/projects-manager')}>{loadingValue(metrics.drafts, projectsLoading)} drafts</button></li>
+          <li><button type="button" className="underline" onClick={() => navigate('/messages-manager')}>{loadingValue(metrics.newMessages, messagesLoading)} new messages</button></li>
+        </ul>
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 mb-8">
           <RecentActivity activities={recentActivities} />

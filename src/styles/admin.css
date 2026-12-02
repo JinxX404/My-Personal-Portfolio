@@ -1,0 +1,99 @@
+/* Admin only. Quiet internal tool. Does not touch .d-site. */
+.admin-shell {
+  --adm-bg: #f4f3ef;
+  --adm-surface: #ffffff;
+  --adm-ink: #161616;
+  --adm-mute: #5e5c57;
+  --adm-line: #e3e0d8;
+  --adm-accent: #e4471b;
+  min-height: 100vh;
+  background: var(--adm-bg);
+  color: var(--adm-ink);
+  font-family: Archivo, system-ui, sans-serif;
+}
+html.dark .admin-shell {
+  --adm-bg: #111110;
+  --adm-surface: #1a1a18;
+  --adm-ink: #eceae3;
+  --adm-mute: #a09d96;
+  --adm-line: #2e2d2a;
+  --adm-accent: #ff6a3d;
+}
+.admin-shell [class*="bg-gradient"],
+.admin-shell .bg-gradient-to-br,
+.admin-shell .bg-gradient-to-r {
+  background-image: none !important;
+}
+.admin-shell .shadow-sm,
+.admin-shell .shadow,
+.admin-shell .shadow-md,
+.admin-shell .shadow-lg,
+.admin-shell .shadow-xl,
+.admin-shell .hover\:shadow-lg:hover {
+  box-shadow: none !important;
+}
+.admin-shell .rounded-2xl,
+.admin-shell .rounded-xl {
+  border-radius: 6px;
+}
+.admin-shell h1 {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.admin-nav {
+  width: 220px;
+  background: var(--adm-surface);
+  border-right: 1px solid var(--adm-line);
+}
+.admin-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  color: var(--adm-ink);
+  text-decoration: none;
+  font-size: 14px;
+  border-radius: 4px;
+}
+.admin-nav a.on {
+  background: color-mix(in srgb, var(--adm-accent) 12%, transparent);
+  color: var(--adm-accent);
+  font-weight: 600;
+}
+.admin-nav a:hover { background: color-mix(in srgb, var(--adm-ink) 6%, transparent); }
+.admin-count {
+  min-width: 1.25rem;
+  text-align: center;
+  font-size: 12px;
+  color: var(--adm-accent);
+}
+.admin-main { margin-left: 220px; }
+@media (max-width: 1023px) {
+  .admin-nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    transform: translateX(-100%);
+  }
+  .admin-nav.open { transform: none; }
+  .admin-main { margin-left: 0; }
+}
+.admin-field {
+  width: 100%;
+  border: 1px solid var(--adm-line);
+  background: var(--adm-surface);
+  color: var(--adm-ink);
+  padding: 8px 10px;
+  font: inherit;
+  border-radius: 4px;
+}
+.admin-btn {
+  background: var(--adm-accent);
+  color: #fff;
+  border: 0;
+  padding: 8px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.admin-btn:disabled { opacity: 0.6; }

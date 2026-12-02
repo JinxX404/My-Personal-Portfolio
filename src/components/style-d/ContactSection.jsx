@@ -5,11 +5,13 @@ import { pick } from 'i18n/content.mjs';
 import { contactRows } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 import { useContactPanel } from './ContactPanel';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 
 const ContactSection = ({ numbered = true, num = '06' }) => {
   const { settings, socialLinks } = usePortfolioSettings();
   const { t, lang } = useI18n();
   const openContact = useContactPanel();
+  const copy = useSiteCopy();
   const profile = settings?.profile || {};
   const headline = String(pick(profile, 'contact_headline', lang) || '').trim() || t('d.emailLead');
   const rows = contactRows(profile, socialLinks || {}, {
@@ -22,7 +24,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
     <section className={`d-sec d-ct${numbered ? '' : ' d-page'}`} id={numbered ? 'contact' : undefined}>
       {numbered && (
         <div className="d-sh">
-          <h2 className="cond"><span className="num">{num}</span>{t('nav.contact')}</h2>
+          <h2 className="cond"><span className="num">{num}</span>{copy('contact')}</h2>
         </div>
       )}
       <div className="body">

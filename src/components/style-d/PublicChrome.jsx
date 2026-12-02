@@ -4,6 +4,7 @@ import { useTheme } from 'context/ThemeContext';
 import { rememberLanguage, useI18n } from 'i18n/I18nContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useStyleMotion } from './useStyleMotion';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 import { useContactPanel } from './ContactPanel';
 
 const LANG = {
@@ -17,6 +18,7 @@ const PublicChrome = () => {
   const { toggleTheme, theme } = useTheme();
   const { profile } = usePortfolioSettings();
   const openContact = useContactPanel();
+  const copy = useSiteCopy();
   useStyleMotion(pathname);
   const other = LANG[lang] || LANG.en;
   const name = profile?.full_name?.trim() || t('site.defaultName');
@@ -46,8 +48,8 @@ const PublicChrome = () => {
       <header className="d-top">
         <Link to={lp('/')} data-mag>{name}</Link>
         <div className="r">
-          <Link to={lp('/#work')} data-mag>{t('d.work')}</Link>
-          <button type="button" data-mag onClick={openContact}>{t('nav.contact')}</button>
+          <Link to={lp('/#work')} data-mag>{copy('work')}</Link>
+          <button type="button" data-mag onClick={openContact}>{copy('contact')}</button>
           <Link
             to={switchPath(other.lang)}
             hrefLang={other.lang}
