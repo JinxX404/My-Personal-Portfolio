@@ -266,6 +266,22 @@ html[dir="rtl"] .d-tk { animation-name: d-tickr; }
   min-width: 0;
 }
 .d-side p { color: var(--mute); max-width: 360px; }
+.d-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.d-read {
+  display: inline-block;
+  margin-top: 10px;
+  font-weight: 650;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.d-read:hover { color: var(--acc); }
 .d-toc {
   margin-top: 36px;
   display: grid;
@@ -659,9 +675,9 @@ html.has-cur .d-cur { opacity: 1; }
     letter-spacing: -.03em;
   }
   html[lang="ar"] .d-hero.hero-11 .tl span { letter-spacing: 0; font-weight: 650; }
+  .d-hero.hero-11 .bio-block { margin: 36px 0 0; padding-inline-start: 32px; }
   .d-hero.hero-11 .bio {
-    margin: 36px 0 0;
-    padding-inline-start: 32px;
+    margin: 0;
     color: var(--mute);
     font-size: clamp(16px, 1.15vw, 20px);
     line-height: 1.55;
@@ -672,17 +688,20 @@ html.has-cur .d-cur { opacity: 1; }
   }
   html.anim .d-site .d-hero.hero-11 .tl.in::before { transform: none; }
   html.anim .d-site .d-hero.hero-11 .tl li,
-  html.anim .d-site .d-hero.hero-11 .bio {
+  html.anim .d-site .d-hero.hero-11 .bio,
+  html.anim .d-site .d-hero.hero-11 .d-read {
     opacity: 0;
     transform: translateY(22px);
     transition: opacity .7s cubic-bezier(.2, .75, .1, 1), transform .8s cubic-bezier(.2, .75, .1, 1);
     transition-delay: calc(var(--d, 0) * 140ms);
   }
   html.anim .d-site .d-hero.hero-11 .tl li.in,
-  html.anim .d-site .d-hero.hero-11 .bio.in { opacity: 1; transform: none; }
+  html.anim .d-site .d-hero.hero-11 .bio.in,
+  html.anim .d-site .d-hero.hero-11 .d-read.in { opacity: 1; transform: none; }
   /* If the reveal class never arrives, the facts still fade in. */
   html.anim .d-site .d-hero.hero-11 .tl li,
-  html.anim .d-site .d-hero.hero-11 .bio {
+  html.anim .d-site .d-hero.hero-11 .bio,
+  html.anim .d-site .d-hero.hero-11 .d-read {
     animation: d-unhide .6s ease 3.2s forwards;
   }
 }
@@ -875,7 +894,8 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
   html.anim .d-site .d-sh .num,
   html.anim .d-site .d-sh > a,
   html.anim .d-site .d-hero.hero-11 .tl li,
-  html.anim .d-site .d-hero.hero-11 .bio {
+  html.anim .d-site .d-hero.hero-11 .bio,
+  html.anim .d-site .d-hero.hero-11 .d-read {
     opacity: 1 !important;
     transform: none !important;
     clip-path: none !important;

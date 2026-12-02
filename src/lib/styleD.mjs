@@ -76,6 +76,17 @@ export function locationLabel(profile, lang) {
   return String(pick(profile, 'location', lang) || '').trim();
 }
 
+/**
+ * Home shows a short about. A second paragraph, or a paragraph longer than
+ * about three lines, is clamped and links to the about page.
+ */
+export function homeAbout(text) {
+  const value = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!value) return { text: '', more: false };
+  const first = value.split(/\n\s*\n/).map((part) => part.trim()).find(Boolean) || value;
+  return { text: first, more: first !== value || first.length > 140 };
+}
+
 /** Desktop hero facts. Training is not one of them. */
 export function heroFacts(profile, lang, labels) {
   return [

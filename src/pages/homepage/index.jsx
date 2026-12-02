@@ -2,12 +2,12 @@ import React, { useMemo } from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { sideIntro, sideLinks, splitTimeline, visibleHomeSections } from 'lib/styleD.mjs';
+import AboutExcerpt from 'components/style-d/AboutExcerpt';
 import HeroBlock from 'components/style-d/HeroBlock';
 import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
 import { CareerBlocks, ServicesBlock } from 'components/style-d/InfoBlocks';
 import ContactSection from 'components/style-d/ContactSection';
-import BidiText from 'components/style-d/BidiText';
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
@@ -32,7 +32,7 @@ const Homepage = () => {
       </nav>
       <div className="d-layout">
         <aside className="d-side">
-          {intro && <p>{lang === 'ar' ? <BidiText text={intro} /> : intro}</p>}
+          <AboutExcerpt text={intro} lang={lang} />
           <nav className="d-toc" aria-label={t('d.sections')}>
             <span className="ind" aria-hidden="true" />
             {sections.map(({ id, key, num }) => (

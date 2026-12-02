@@ -10,6 +10,7 @@ import {
   contactRows,
   displayRole,
   heroFacts,
+  homeAbout,
   intersectsViewport,
   isListedProject,
   jobTitle,
@@ -129,6 +130,17 @@ test('an all-education timeline hides Experience and renumbers the rest', () => 
   const shown = visibleHomeSections(true).map((section) => section.id);
   assert.ok(shown.includes('experience'));
   assert.equal(visibleHomeSections(true).find((section) => section.id === 'education').num, '04');
+});
+
+test('home about keeps the first paragraph and flags a long bio', () => {
+  assert.deepEqual(homeAbout(''), { text: '', more: false });
+  assert.deepEqual(homeAbout('I build web apps.'), { text: 'I build web apps.', more: false });
+  const long = 'I build web apps for clients. '.repeat(8).trim();
+  assert.equal(homeAbout(long).more, true);
+  assert.equal(homeAbout(long).text, long);
+  const split = homeAbout('First paragraph stays.\n\nSecond paragraph is only on the about page.');
+  assert.equal(split.text, 'First paragraph stays.');
+  assert.equal(split.more, true);
 });
 
 test('hero facts leave out training on desktop and mobile', () => {
