@@ -423,6 +423,34 @@ export function separateBoxes(boxes, width, height, gap = 8) {
   return list;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Fields for the header contact panel. Subject is optional and falls back to a plain line. */
+export function contactPayload(fields, { subjectFallback = 'Website message', captchaRequired = false } = {}) {
+  const name = String(fields?.name || '').trim();
+  const email = String(fields?.email || '').trim();
+  const message = String(fields?.message || '').trim();
+  const subject = String(fields?.subject || '').trim() || subjectFallback;
+  const errors = {};
+  if (!name) errors.name = 'contact.form.errName';
+  if (!email) errors.email = 'contact.form.errEmail';
+  else if (!EMAIL_RE.test(email)) errors.email = 'contact.form.errEmailInvalid';
+  if (!message) errors.message = 'contact.form.errMessage';
+  if (captchaRequired && !String(fields?.turnstileToken || '').trim()) errors.captcha = 'contact.form.errCaptcha';
+  return {
+    ok: Object.keys(errors).length === 0,
+    errors,
+    payload: {
+      name,
+      email,
+      subject,
+      message,
+      inquiryType: 'general',
+      turnstileToken: String(fields?.turnstileToken || '').trim(),
+    },
+  };
+}
+
 export function stackCaption(stack, lang, fallback) {
   if (lang === 'ar' && stack?.captionAr) return stack.captionAr;
   return stack?.caption || fallback;

@@ -616,6 +616,92 @@ html[dir="rtl"] .d-clinks a::after { content: "\2196"; }
 .d-clinks a:hover { color: var(--acc); }
 .d-clinks a:hover::after { color: var(--acc); transform: translate(3px, -3px); }
 html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
+.d-send {
+  margin-top: 18px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.d-send:hover { color: var(--acc); }
+
+.d-sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.d-sheet::backdrop { background: color-mix(in srgb, var(--ink) 42%, transparent); }
+.d-sheet .panel {
+  margin-inline-start: auto;
+  width: min(440px, 100%);
+  height: 100%;
+  background: var(--bg);
+  border-inline-start: 1px solid var(--line);
+  padding: 28px 24px 40px;
+  overflow: auto;
+}
+.d-sheet-h { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; }
+.d-sheet-h h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+.d-sheet-h button, .d-sheet .go {
+  font: inherit;
+  cursor: pointer;
+}
+.d-sheet-h button {
+  background: none;
+  border: 0;
+  color: var(--mute);
+  font-weight: 650;
+}
+.d-sheet form { display: grid; gap: 14px; }
+.d-sheet label { display: grid; gap: 6px; font-weight: 650; }
+.d-sheet input, .d-sheet textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.d-sheet textarea { resize: vertical; }
+.d-sheet .go {
+  background: var(--acc);
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-weight: 700;
+}
+.d-sheet .go:disabled { opacity: .7; }
+.d-sheet .err { color: var(--acc); font-size: 14px; font-weight: 550; }
+.d-sheet-note { font-size: 18px; line-height: 1.5; }
+@media (max-width: 900px) {
+  .d-sheet .panel { width: 100%; border: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.anim .d-sheet .panel { animation: d-sheet-in .32s cubic-bezier(.2, .75, .1, 1); }
+  html[dir="rtl"].anim .d-sheet .panel { animation-name: d-sheet-in-rtl; }
+}
+@keyframes d-sheet-in { from { transform: translateX(20px); } }
+@keyframes d-sheet-in-rtl { from { transform: translateX(-20px); } }
+@media (max-width: 900px) and (prefers-reduced-motion: no-preference) {
+  html.anim .d-sheet .panel,
+  html[dir="rtl"].anim .d-sheet .panel { animation-name: d-sheet-up; }
+}
+@keyframes d-sheet-up { from { transform: translateY(24px); } }
 
 .d-cur {
   position: fixed;

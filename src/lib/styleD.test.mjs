@@ -7,6 +7,7 @@ import {
   bidiPieces,
   bidiSegments,
   CANONICAL_ROLE,
+  contactPayload,
   contactRows,
   defaultStackEdges,
   displayRole,
@@ -72,6 +73,23 @@ test('homepage groups: columns, then settings, then featured', () => {
   )));
   assert.deepEqual(fromColumns.list.map((p) => p.id), ['b']);
   assert.ok(fromColumns.strip.some((p) => p.id === 'a'));
+});
+
+test('the contact panel requires name, email and message, and subject is optional', () => {
+  const missing = contactPayload({ name: '', email: 'nope', message: '' });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.errors.name, 'contact.form.errName');
+  assert.equal(missing.errors.email, 'contact.form.errEmailInvalid');
+  assert.equal(missing.errors.message, 'contact.form.errMessage');
+  const sent = contactPayload(
+    { name: 'Ada', email: 'ada@example.com', message: 'Hello' },
+    { subjectFallback: 'Website message' },
+  );
+  assert.equal(sent.ok, true);
+  assert.equal(sent.payload.subject, 'Website message');
+  assert.equal(sent.payload.inquiryType, 'general');
+  const named = contactPayload({ name: 'Ada', email: 'ada@example.com', subject: 'A project', message: 'Hello' });
+  assert.equal(named.payload.subject, 'A project');
 });
 
 test('contact rows omit empty phone and WhatsApp and never invent a number', () => {
