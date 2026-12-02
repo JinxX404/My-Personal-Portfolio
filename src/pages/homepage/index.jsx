@@ -4,6 +4,7 @@ import { useI18n } from 'i18n/I18nContext';
 import { sideIntro, sideLinks } from 'lib/styleD.mjs';
 import HeroBlock from 'components/style-d/HeroBlock';
 import WorkBlock from 'components/style-d/WorkBlock';
+import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
 
 const SECTIONS = [
   ['work', 'd.work'],
@@ -14,11 +15,11 @@ const SECTIONS = [
   ['contact', 'nav.contact'],
 ];
 
-const REST = SECTIONS.slice(1);
+const BEFORE_SKILLS = ['services', 'experience', 'education'];
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const profile = settings?.profile || {};
   const intro = sideIntro(profile, lang);
   const links = sideLinks(profile, socialLinks || {}, { email: t('d.email'), cv: t('d.cv') });
@@ -26,6 +27,7 @@ const Homepage = () => {
   return (
     <>
       <HeroBlock />
+      <SkillTicker />
       <nav className="d-mbar" aria-label={t('d.sections')}>
         {SECTIONS.map(([id, key]) => (
           <a key={id} href={`#${id}`}>{t(key)}</a>
@@ -55,13 +57,22 @@ const Homepage = () => {
         </aside>
         <div className="d-main">
           <WorkBlock />
-          {REST.map(([id, key], index) => (
-            <section className="d-sec" id={id} key={id}>
-              <div className="d-sh">
-                <h2 className="cond"><span className="num">{String(index + 2).padStart(2, '0')}</span>{t(key)}</h2>
-              </div>
-            </section>
-          ))}
+          {BEFORE_SKILLS.map((id) => {
+            const index = SECTIONS.findIndex((section) => section[0] === id);
+            return (
+              <section className="d-sec" id={id} key={id}>
+                <div className="d-sh">
+                  <h2 className="cond"><span className="num">{String(index + 1).padStart(2, '0')}</span>{t(SECTIONS[index][1])}</h2>
+                </div>
+              </section>
+            );
+          })}
+          <SkillsBlock />
+          <section className="d-sec" id="contact">
+            <div className="d-sh">
+              <h2 className="cond"><span className="num">06</span>{t('nav.contact')}</h2>
+            </div>
+          </section>
         </div>
       </div>
     </>
