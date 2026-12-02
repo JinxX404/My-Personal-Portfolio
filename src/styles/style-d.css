@@ -40,8 +40,8 @@ html[lang="ar"] .d-site {
   unicode-bidi: isolate;
   white-space: nowrap;
 }
-.d-site .bidi-waw {
-  padding-inline-end: 0.35em;
+.d-site .bidi-pair bdi {
+  margin-inline-end: 0.4em;
 }
 .d-site .bidi-pair bdi,
 .d-site bdi[dir="ltr"] {
