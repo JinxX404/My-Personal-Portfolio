@@ -18,6 +18,17 @@
   }
 })();
 
+// Letter reveals and scroll motion. Reduced motion stays on the final frame.
+(function () {
+  try {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('anim');
+    }
+  } catch (err) {
+    console.warn('Motion initialisation failed', err);
+  }
+})();
+
 // Language and direction before the first paint (React keeps them in sync
 // afterwards). English lives at the plain URLs, Arabic under /ar. A visitor who
 // picked Arabic before is sent to the Arabic copy of a public page, without a

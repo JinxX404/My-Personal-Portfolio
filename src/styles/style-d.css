@@ -42,6 +42,8 @@ html[lang="ar"] .d-site {
 .d-site h1, .d-site h2, .d-site h3, .d-site p { margin: 0; }
 .d-site :focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
 .d-site ::selection { background: var(--acc); color: #fff; }
+::view-transition-old(root),
+::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 .d-site h2, .d-site h3, .d-site .side p { text-wrap: pretty; }
 
 .d-site::before {
