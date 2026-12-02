@@ -2,6 +2,7 @@ import React from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { sideIntro, sideLinks } from 'lib/styleD.mjs';
+import HeroBlock from 'components/style-d/HeroBlock';
 
 const SECTIONS = [
   ['work', 'd.work'],
@@ -21,6 +22,7 @@ const Homepage = () => {
 
   return (
     <>
+      <HeroBlock />
       <nav className="d-mbar" aria-label={t('d.sections')}>
         {SECTIONS.map(([id, key]) => (
           <a key={id} href={`#${id}`}>{t(key)}</a>
