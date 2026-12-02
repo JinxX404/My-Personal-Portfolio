@@ -1,8 +1,7 @@
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import Header from "components/ui/Header";
-import Footer from "components/Footer";
+import PublicChrome from "components/style-d/PublicChrome";
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
@@ -109,31 +108,29 @@ const Layout = ({ children }) => {
         )}
       </Helmet>
 
-      {!shouldHide && (
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-surface focus:text-text-primary focus:shadow-lg focus:ring-2 focus:ring-accent"
-        >
-          {t('layout.skip')}
-        </a>
-      )}
-
-      {!shouldHide && <Header />}
-      {!shouldHide && settingsError && (
-        <div className="max-w-3xl mx-auto px-4 pt-24">
-          <LoadError
-            title={t('layout.settingsError')}
-            message={settingsError}
-            onRetry={loadSettings}
-          />
+      {shouldHide ? children : (
+        <div className="d-site">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[var(--ink)] focus:text-[var(--bg)]"
+          >
+            {t('layout.skip')}
+          </a>
+          <PublicChrome />
+          {settingsError && (
+            <div className="d-wrap">
+              <LoadError
+                title={t('layout.settingsError')}
+                message={settingsError}
+                onRetry={loadSettings}
+              />
+            </div>
+          )}
+          <main id="main-content" tabIndex={-1} className="outline-none">
+            {children}
+          </main>
         </div>
       )}
-      {shouldHide ? children : (
-        <main id="main-content" tabIndex={-1} className="outline-none">
-          {children}
-        </main>
-      )}
-      {!shouldHide && <Footer />}
     </>
   );
 };
