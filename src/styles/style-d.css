@@ -656,7 +656,13 @@ html.has-cur .d-cur { opacity: 1; }
   }
   html.anim .d-site .d-hero.hero-11 .tl li.in,
   html.anim .d-site .d-hero.hero-11 .bio.in { opacity: 1; transform: none; }
+  /* If the reveal class never arrives, the facts still fade in. */
+  html.anim .d-site .d-hero.hero-11 .tl li,
+  html.anim .d-site .d-hero.hero-11 .bio {
+    animation: d-unhide .6s ease 3.2s forwards;
+  }
 }
+@keyframes d-unhide { to { opacity: 1; transform: none; } }
 
 /* Case study, v2 structure in D type. */
 .d-wrap { max-width: 1120px; margin: 0 auto; padding: 0 32px; min-width: 0; }

@@ -315,3 +315,12 @@ export function shouldServeNotFound(pathname = '/') {
   if (isStaticAssetPath(pathname)) return false;
   return !isAppRoute(pathname);
 }
+
+/**
+ * A reveal target that is already on screen must become visible even if the
+ * intersection observer never saw it mount. `rect` is { top, bottom }.
+ */
+export function intersectsViewport(rect, viewportHeight) {
+  if (!rect || !Number.isFinite(viewportHeight)) return false;
+  return rect.bottom > 0 && rect.top < viewportHeight;
+}

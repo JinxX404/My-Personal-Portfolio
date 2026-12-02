@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { intersectsViewport } from 'lib/styleD.mjs';
 
 /**
  * Motion from the style D mockup: progress, cursor, magnetic links, the
@@ -15,6 +16,24 @@ export function useStyleMotion(pathname) {
 
     if (!reduce) root.classList.add('anim');
 
+    const seen = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('in');
+        seen.unobserve(entry.target);
+      });
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.01 });
+    const watched = new WeakSet();
+    const watch = (el) => {
+      if (!el || watched.has(el)) return;
+      watched.add(el);
+      if (reduce || typeof IntersectionObserver !== 'function') {
+        el.classList.add('in');
+        return;
+      }
+      seen.observe(el);
+    };
+
     const revealTargets = () => {
       let count = 0;
       let parent = null;
@@ -29,35 +48,50 @@ export function useStyleMotion(pathname) {
       });
       document.querySelectorAll('.d-site .d-map').forEach((el) => el.classList.add('d-rv'));
     };
-    revealTargets();
 
-    const seen = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add('in');
-        seen.unobserve(entry.target);
+    // Anything already on screen must not stay at opacity 0 if the observer
+    // missed the mount (the page is lazy and arrives after this effect).
+    const revealStuck = () => {
+      const height = window.innerHeight;
+      document.querySelectorAll('.d-hero.hero-11 .tl, .d-hero.hero-11 .tl li, .d-hero.hero-11 .bio, .d-site .d-sh, .d-site .d-rv').forEach((el) => {
+        if (el.classList.contains('in')) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) return;
+        if (intersectsViewport(rect, height)) el.classList.add('in');
       });
-    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.01 });
-    document.querySelectorAll('.d-site .d-rv, .d-site .d-sh').forEach((el) => seen.observe(el));
+    };
 
-    const heroFacts = document.querySelector('.d-hero.hero-11');
-    if (heroFacts) {
-      const facts = heroFacts.querySelectorAll('.tl, .tl li, .bio');
-      if (!desktop || reduce) {
-        facts.forEach((el) => el.classList.add('in'));
-      } else {
-        facts.forEach((el) => seen.observe(el));
+    const scan = () => {
+      revealTargets();
+      document.querySelectorAll('.d-site .d-rv, .d-site .d-sh').forEach(watch);
+      const heroFacts = document.querySelector('.d-hero.hero-11');
+      if (heroFacts) {
+        heroFacts.querySelectorAll('.tl, .tl li, .bio').forEach((el) => {
+          if (!desktop || reduce) el.classList.add('in');
+          else watch(el);
+        });
       }
-    }
+      document.querySelectorAll('.d-site .d-sec').forEach((section) => {
+        if (watched.has(section)) return;
+        watched.add(section);
+        sections.observe(section);
+      });
+      revealStuck();
+    };
 
-    const toc = document.querySelector('.d-toc');
-    const indicator = toc?.querySelector('.ind');
-    const links = [...document.querySelectorAll('.d-toc a, .d-mbar a')];
+    const sections = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) setActive(entry.target.id);
+      });
+    }, { rootMargin: '-40% 0px -55% 0px' });
+
     const setActive = (id) => {
-      links.forEach((link) => {
+      document.querySelectorAll('.d-toc a, .d-mbar a').forEach((link) => {
         const on = link.getAttribute('href')?.endsWith(`#${id}`);
         link.classList.toggle('on', on);
-        if (on && indicator && link.parentNode === toc) {
+        const toc = link.parentNode?.classList?.contains('d-toc') ? link.parentNode : null;
+        const indicator = toc?.querySelector('.ind');
+        if (on && indicator) {
           indicator.style.height = `${link.offsetHeight}px`;
           indicator.style.transform = `translateY(${link.offsetTop}px)`;
         }
@@ -70,12 +104,27 @@ export function useStyleMotion(pathname) {
         }
       });
     };
-    const sections = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) setActive(entry.target.id);
+
+    const main = document.getElementById('main-content') || document.querySelector('.d-site');
+    let scheduled = 0;
+    const scheduleScan = () => {
+      if (scheduled) return;
+      scheduled = requestAnimationFrame(() => {
+        scheduled = 0;
+        scan();
       });
-    }, { rootMargin: '-40% 0px -55% 0px' });
-    document.querySelectorAll('.d-site .d-sec').forEach((section) => sections.observe(section));
+    };
+    const mutations = new MutationObserver(scheduleScan);
+    if (main) mutations.observe(main, { childList: true, subtree: true });
+    scan();
+    window.addEventListener('scroll', revealStuck, { passive: true });
+    const revealTimers = [400, 1200].map((ms) => window.setTimeout(revealStuck, ms));
+    // Last resort: nothing that motion hid is allowed to stay invisible.
+    const hardReveal = window.setTimeout(() => {
+      document.querySelectorAll('.d-hero.hero-11 .tl, .d-hero.hero-11 .tl li, .d-hero.hero-11 .bio, .d-site .d-sh, .d-site .d-rv').forEach((el) => {
+        el.classList.add('in');
+      });
+    }, 4000);
 
     const progress = document.querySelector('.d-prog');
     const big = document.querySelector('.d-hero.hero-11') ? null : document.querySelector('.d-bigwrap');
@@ -256,6 +305,11 @@ export function useStyleMotion(pathname) {
 
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(scheduled);
+      mutations.disconnect();
+      window.removeEventListener('scroll', revealStuck);
+      revealTimers.forEach((id) => window.clearTimeout(id));
+      window.clearTimeout(hardReveal);
       seen.disconnect();
       sections.disconnect();
       window.removeEventListener('pointermove', onPointer);

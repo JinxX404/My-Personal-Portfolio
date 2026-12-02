@@ -4,6 +4,7 @@ import {
   CANONICAL_ROLE,
   contactRows,
   displayRole,
+  intersectsViewport,
   isListedProject,
   jobTitle,
   normalizeTechName,
@@ -84,6 +85,12 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('on-screen reveal targets are not left hidden', () => {
+  assert.equal(intersectsViewport({ top: 40, bottom: 120 }, 900), true);
+  assert.equal(intersectsViewport({ top: 1000, bottom: 1100 }, 900), false);
+  assert.equal(intersectsViewport(null, 900), false);
 });
 
 test('unknown paths are 404s and real pages are not', () => {
