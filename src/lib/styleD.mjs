@@ -324,3 +324,43 @@ export function intersectsViewport(rect, viewportHeight) {
   if (!rect || !Number.isFinite(viewportHeight)) return false;
   return rect.bottom > 0 && rect.top < viewportHeight;
 }
+
+const STACK_GROUPS = ['fe', 'be', 'db', 'ops'];
+
+/**
+ * Home positions for stack-map nodes, in 0..1. A group with many nodes gets
+ * extra columns so labels are not stacked on the same three slots.
+ * Returns an array aligned with `nodes`.
+ */
+export function stackPositions(nodes, { rtl = false, maxRows = 5 } = {}) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const buckets = Object.fromEntries(STACK_GROUPS.map((group) => [group, []]));
+  list.forEach((node, index) => {
+    const group = STACK_GROUPS.includes(node?.group) ? node.group : 'ops';
+    buckets[group].push(index);
+  });
+  const layouts = STACK_GROUPS.filter((group) => buckets[group].length).map((group) => {
+    const count = buckets[group].length;
+    const cols = Math.max(1, Math.ceil(count / maxRows));
+    const rows = Math.ceil(count / cols);
+    return { group, cols, rows, indexes: buckets[group] };
+  });
+  const totalCols = layouts.reduce((sum, layout) => sum + layout.cols, 0) || 1;
+  const positions = new Array(list.length);
+  const pad = 0.08;
+  let columnStart = 0;
+  layouts.forEach((layout) => {
+    layout.indexes.forEach((index, item) => {
+      const column = item % layout.cols;
+      const row = Math.floor(item / layout.cols);
+      const across = (columnStart + column + 0.5) / totalCols;
+      const down = (row + 0.5) / layout.rows;
+      let x = pad + across * (1 - pad * 2);
+      const y = pad + down * (1 - pad * 2);
+      if (rtl) x = 1 - x;
+      positions[index] = { x, y };
+    });
+    columnStart += layout.cols;
+  });
+  return positions;
+}

@@ -12,6 +12,7 @@ import {
   projectTitle,
   shouldServeNotFound,
   splitDisplayName,
+  stackPositions,
   timelineKind,
   trainingLabel,
 } from './styleD.mjs';
@@ -85,6 +86,21 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('stack map gives every node its own slot', () => {
+  const nodes = Array.from({ length: 9 }, (_, index) => ({ id: `fe${index}`, group: 'fe', label: `Skill ${index}` }));
+  nodes.push({ id: 'db', group: 'db', label: 'SQL Server' }, { id: 'be', group: 'be', label: 'ASP.NET Core' });
+  const spots = stackPositions(nodes);
+  assert.equal(spots.length, nodes.length);
+  const keys = spots.map((spot) => `${spot.x.toFixed(3)},${spot.y.toFixed(3)}`);
+  assert.equal(new Set(keys).size, keys.length);
+  for (let i = 0; i < spots.length; i += 1) {
+    for (let j = i + 1; j < spots.length; j += 1) {
+      const distance = Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y);
+      assert.ok(distance > 0.08, `nodes ${i} and ${j} are ${distance} apart`);
+    }
+  }
 });
 
 test('on-screen reveal targets are not left hidden', () => {

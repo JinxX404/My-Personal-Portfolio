@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useTheme } from 'context/ThemeContext';
-
-const COL = { fe: 0.18, be: 0.5, db: 0.82, ops: 0.5 };
+import { stackPositions } from 'lib/styleD.mjs';
 
 function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -22,16 +21,17 @@ const StackMap = ({ nodes, edges, label }) => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const rtl = document.dir === 'rtl';
-    const points = [];
-    const counts = {};
-    nodes.forEach((node) => {
-      const count = (counts[node.group] = (counts[node.group] || 0) + 1);
-      const ops = node.group === 'ops';
-      let cx = ops ? [0.22, 0.5, 0.78][(count - 1) % 3] : (COL[node.group] ?? 0.5);
-      const cy = ops ? 0.88 : [0.16, 0.4, 0.64][(count - 1) % 3];
-      if (rtl) cx = 1 - cx;
-      points.push({ label: node.label, x: 0, y: 0, vx: 0, vy: 0, hx: cx, hy: cy });
-    });
+    const homes = stackPositions(nodes, { rtl });
+    const points = nodes.map((node, index) => ({
+      label: node.label,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      hx: homes[index]?.x ?? 0.5,
+      hy: homes[index]?.y ?? 0.5,
+      placed: false,
+    }));
     const indexOf = new Map(nodes.map((node, index) => [node.id, index]));
     const lines = (edges || [])
       .map(([from, to]) => [indexOf.get(from), indexOf.get(to)])
@@ -50,9 +50,10 @@ const StackMap = ({ nodes, edges, label }) => {
       canvas.height = Math.max(1, height * dpr);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       points.forEach((point) => {
-        if (point.x === 0 && point.y === 0) {
+        if (!point.placed) {
           point.x = width * point.hx;
           point.y = height * point.hy;
+          point.placed = width > 0 && height > 0;
         }
       });
     };
