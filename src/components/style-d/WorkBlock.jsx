@@ -1,0 +1,79 @@
+import React, { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { useProjects } from 'context/ProjectsContext';
+import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
+import { useI18n } from 'i18n/I18nContext';
+import { pick } from 'i18n/content.mjs';
+import { coverForProject } from 'lib/projectMedia';
+import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
+import BidiText from './BidiText';
+
+const WorkBlock = () => {
+  const { projects } = useProjects();
+  const { siteSettings } = usePortfolioSettings();
+  const { t, lang, lp, dir } = useI18n();
+  const prevGlyph = dir === 'rtl' ? '→' : '←';
+  const nextGlyph = dir === 'rtl' ? '←' : '→';
+  const { list, strip } = useMemo(
+    () => partitionWork(projects, siteSettings?.work_layout),
+    [projects, siteSettings],
+  );
+  const total = list.length + strip.length;
+  const cards = [...list, ...strip];
+
+  return (
+    <section className="d-sec" id="work">
+      <div className="d-sh">
+        <h2 className="cond"><span className="num">01</span>{t('d.work')}</h2>
+        {total > 0 && <Link to={lp('/projects')}>{t('d.allCount', { n: total })}</Link>}
+      </div>
+      <div className="d-pl pl">
+        {list.map((project, index) => {
+          const title = projectTitle(project) || t('project.untitled');
+          const meta = projectMetaLine(project, lang);
+          const summary = pick(project, 'description', lang);
+          return (
+            <Link key={project.id} to={lp(`/projects/${project.id}`)} data-img={coverForProject(project)}>
+              <span className="n">{String(index + 1).padStart(2, '0')}</span>
+              <h3><bdi>{title}</bdi></h3>
+              <div className="m">
+                {meta && <b>{meta}</b>}
+                {lang === 'ar' ? <BidiText text={summary} /> : summary}
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+      {cards.length > 0 && (
+        <div className="d-more more">
+          <div className="d-more-h more-h">
+            <span className="mono">{t('d.more')}</span>
+            <div className="ctl">
+              <button type="button" data-mag data-s="-1" aria-label={t('d.prev')}>{prevGlyph}</button>
+              <button type="button" data-mag data-s="1" aria-label={t('d.next')}>{nextGlyph}</button>
+            </div>
+          </div>
+          <div className="d-strip strip" tabIndex={0}>
+            {cards.map((project, index) => {
+              const title = projectTitle(project) || t('project.untitled');
+              const summary = pick(project, 'description', lang);
+              return (
+                <Link
+                  key={project.id}
+                  className={index < list.length ? 'sel' : undefined}
+                  to={lp(`/projects/${project.id}`)}
+                >
+                  <img src={coverForProject(project)} alt="" loading="lazy" width="640" height="400" />
+                  <h3><bdi>{title}</bdi><span className="mono">{projectYear(project)}</span></h3>
+                  {summary && <p>{lang === 'ar' ? <BidiText text={summary} /> : summary}</p>}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default WorkBlock;

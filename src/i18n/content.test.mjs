@@ -16,7 +16,7 @@ import {
   stripArabicColumns,
   translateTerm,
 } from './content.mjs';
-import { writeWithArabicFallback } from '../lib/arabicWrite.js';
+import { withArabicFlag, writeWithArabicFallback } from '../lib/arabicWrite.js';
 
 test('pick uses Arabic only on ar and only when filled in', () => {
   const row = { title: 'Clinic booking', title_ar: 'حجز العيادات', client: 'Acme', client_ar: '   ' };
@@ -123,6 +123,14 @@ test('writeWithArabicFallback retries without _ar columns before migration 008',
   const denied = await writeWithArabicFallback({ title: 'x', title_ar: 'y' }, failing);
   assert.equal(denied.error.code, '42501');
   assert.equal(count, 1);
+});
+
+test('withArabicFlag forwards a skipped homepage column', () => {
+  const saved = withArabicFlag({ success: true, data: { id: 1 } }, { homeColumnsSkipped: true });
+  assert.equal(saved.homeColumnsSkipped, true);
+  assert.equal(saved.success, true);
+  const failed = withArabicFlag({ success: false, error: 'no' }, { homeColumnsSkipped: true });
+  assert.equal(failed.homeColumnsSkipped, undefined);
 });
 
 test('migration 008 adds exactly the _ar columns the app writes', () => {

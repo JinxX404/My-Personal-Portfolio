@@ -72,13 +72,18 @@ export const VOCABULARY_AR = {
 export const translateTerm = (value, lang) =>
   lang === 'ar' && typeof value === 'string' && VOCABULARY_AR[value.trim()] ? VOCABULARY_AR[value.trim()] : value;
 
-export const PROFILE_SPEC = { fields: ['full_name', 'title', 'tagline', 'bio', 'location'] };
+export const PROFILE_SPEC = {
+  fields: [
+    'full_name', 'title', 'tagline', 'bio', 'location',
+    'intro', 'hero_bio', 'experience_label', 'experience_detail', 'training', 'contact_headline',
+  ],
+};
 export const SITE_SPEC = { fields: ['site_title', 'site_description'] };
 export const SEO_SPEC = { fields: ['meta_title', 'meta_description'] };
 export const CAREER_SPEC = {
   fields: ['philosophy', 'mission'],
   lists: {
-    timeline: ['title', 'company', 'description'],
+    timeline: ['year', 'title', 'company', 'description'],
     values: ['title', 'description'],
     interests: ['name'],
   },

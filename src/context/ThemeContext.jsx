@@ -4,15 +4,14 @@ const ThemeContext = createContext();
 const THEME_STORAGE_KEY = 'portfolio-theme-preference';
 
 const getInitialTheme = () => {
-  if (typeof window === 'undefined') return 'light';
+  if (typeof window === 'undefined') return 'dark';
 
   const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
   if (storedTheme === 'light' || storedTheme === 'dark') {
     return storedTheme;
   }
 
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  return prefersDark ? 'dark' : 'light';
+  return 'dark';
 };
 
 export const ThemeProvider = ({ children }) => {
@@ -30,7 +29,7 @@ export const ThemeProvider = ({ children }) => {
     window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
 
     // Match the browser UI (mobile address bar) to the chosen theme, not just the OS one.
-    const color = nextTheme === 'dark' ? '#0b1020' : '#f8fafc';
+    const color = nextTheme === 'dark' ? '#0F0F0E' : '#EDEBE5';
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute('content', color);
     });
@@ -39,22 +38,6 @@ export const ThemeProvider = ({ children }) => {
   useEffect(() => {
     applyTheme(theme);
   }, [theme, applyTheme]);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-
-    const handleChange = (event) => {
-      const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (storedTheme === 'light' || storedTheme === 'dark') {
-        return;
-      }
-
-      setTheme(event.matches ? 'dark' : 'light');
-    };
-
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
 
   const value = useMemo(() => ({
     theme,

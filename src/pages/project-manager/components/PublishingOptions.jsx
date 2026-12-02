@@ -183,6 +183,30 @@ const PublishingOptions = ({ formData, setFormData }) => {
                 <span className="text-text-secondary dark:text-text-secondary">Mark as featured project</span>
               </div>
             </label>
+            <p className="mt-2 text-xs text-secondary-500 dark:text-muted">Featured projects fill the numbered list until you set a homepage group.</p>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-text-secondary mb-2" htmlFor="home-placement">Homepage group</label>
+            <select
+              id="home-placement"
+              value={formData?.homePlacement || ''}
+              onChange={(e) => setFormData((prev) => ({ ...prev, homePlacement: e.target.value }))}
+              className="w-full px-4 py-3 border border-secondary-300 rounded-lg dark:border-border"
+            >
+              <option value="">Automatic</option>
+              <option value="list">Numbered list</option>
+              <option value="strip">More projects strip</option>
+            </select>
+            <label className="mt-3 block text-sm font-semibold text-text-secondary mb-2" htmlFor="home-order">Order in that group</label>
+            <input
+              id="home-order"
+              type="number"
+              value={formData?.homeOrder ?? ''}
+              onChange={(e) => setFormData((prev) => ({ ...prev, homeOrder: e.target.value }))}
+              className="w-full px-4 py-3 border border-secondary-300 rounded-lg dark:border-border"
+              placeholder="Lower numbers come first"
+            />
+            <p className="mt-2 text-xs text-secondary-500 dark:text-muted">Needs migration 011 on the database. Until then, set the order from Projects in the dashboard.</p>
           </div>
         </div>
 

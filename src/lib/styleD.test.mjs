@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  bidiPieces,
+  bidiSegments,
+  CANONICAL_ROLE,
+  contactRows,
+  displayRole,
+  intersectsViewport,
+  isListedProject,
+  jobTitle,
+  mobileFactLine,
+  normalizeTechName,
+  partitionWork,
+  projectTitle,
+  shouldServeNotFound,
+  splitDisplayName,
+  stackPositions,
+  timelineKind,
+  trainingLabel,
+} from './styleD.mjs';
+
+test('job title casing is the same fallback in both languages', () => {
+  assert.equal(displayRole(''), CANONICAL_ROLE);
+  assert.equal(displayRole('full-stack .net developer'), CANONICAL_ROLE);
+  assert.equal(displayRole('Full Stack .NET Developer'), CANONICAL_ROLE);
+  assert.equal(jobTitle({}, 'en'), CANONICAL_ROLE);
+  assert.equal(jobTitle({}, 'ar'), CANONICAL_ROLE);
+  assert.equal(jobTitle({ title: 'Full-stack .NET developer' }, 'ar'), CANONICAL_ROLE);
+  assert.equal(jobTitle({ title: 'Engineer', title_ar: 'مهندس' }, 'ar'), 'مهندس');
+  assert.equal(jobTitle({ title: 'Engineer', title_ar: 'مهندس' }, 'en'), 'Engineer');
+});
+
+test('stack names use C#, .NET, and SQL Server', () => {
+  assert.equal(normalizeTechName('c#'), 'C#');
+  assert.equal(normalizeTechName('csharp'), 'C#');
+  assert.equal(normalizeTechName('.net'), '.NET');
+  assert.equal(normalizeTechName('dotnet'), '.NET');
+  assert.equal(normalizeTechName('asp.net core'), 'ASP.NET Core');
+  assert.equal(normalizeTechName('sql server'), 'SQL Server');
+  assert.equal(normalizeTechName('Entity Framework Core'), 'Entity Framework Core');
+});
+
+test('homepage groups: columns, then settings, then featured', () => {
+  const projects = [
+    { id: 'a', title: 'A', publishing_status: 'published', visibility: 'public', featured: true, created_at: '2026-01-01' },
+    { id: 'b', title: 'B', publishing_status: 'published', visibility: 'public', featured: false, created_at: '2026-02-01' },
+    { id: 'c', title: 'C', publishing_status: 'draft', visibility: 'public', featured: true },
+    { id: 'd', title: 'D', publishing_status: 'published', visibility: 'private', featured: true },
+  ];
+  assert.equal(isListedProject(projects[2]), false);
+  const featured = partitionWork(projects);
+  assert.deepEqual(featured.list.map((p) => p.id), ['a']);
+  assert.deepEqual(featured.strip.map((p) => p.id), ['b']);
+
+  const fromSettings = partitionWork(projects, { list: ['b'], strip: ['a'] });
+  assert.deepEqual(fromSettings.list.map((p) => p.id), ['b']);
+  assert.deepEqual(fromSettings.strip.map((p) => p.id), ['a']);
+
+  const fromColumns = partitionWork(projects.map((p) => (
+    p.id === 'b' ? { ...p, home_placement: 'list', home_order: 0 } : p
+  )));
+  assert.deepEqual(fromColumns.list.map((p) => p.id), ['b']);
+  assert.ok(fromColumns.strip.some((p) => p.id === 'a'));
+});
+
+test('contact rows omit empty phone and WhatsApp and never invent a number', () => {
+  const rows = contactRows(
+    { email: 'me@example.com', phone: '', whatsapp: 'not a number', cv_url: 'https://cdn.example.com/cv.pdf' },
+    { github: 'https://github.com/example', linkedin: '' },
+    { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
+  );
+  assert.deepEqual(rows.map((row) => row.key), ['email', 'github', 'cv']);
+  assert.ok(rows.every((row) => !String(row.href).includes('1045678210')));
+
+  const withPhone = contactRows(
+    { email: 'me@example.com', phone: '+20 10 4567 8210', whatsapp: '+20 10 4567 8210' },
+    { linkedin: 'https://linkedin.com/in/example', github: 'https://github.com/example' },
+    { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
+  );
+  assert.deepEqual(withPhone.map((row) => row.key), ['email', 'phone', 'whatsapp', 'linkedin', 'github']);
+  assert.equal(withPhone.find((row) => row.key === 'phone').href, 'tel:+201045678210');
+  assert.match(withPhone.find((row) => row.key === 'whatsapp').href, /^https:\/\/wa\.me\/201045678210$/);
+});
+
+test('project titles and training names stay on the English field', () => {
+  assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }), 'Mostashar');
+  assert.equal(trainingLabel({ training: 'ITI, 2026', training_ar: 'معهد' }), 'ITI, 2026');
+  assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
+  assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
+  assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('mobile hero line includes experience when that field is set', () => {
+  assert.equal(
+    mobileFactLine({ location: 'Assiut, Egypt', experience_detail: '3 years of experience' }, 'en'),
+    'Assiut, Egypt · 3 years of experience',
+  );
+  assert.equal(
+    mobileFactLine({ location: 'Assiut, Egypt', experience_label: '3 years of experience' }, 'en'),
+    'Assiut, Egypt · 3 years of experience',
+  );
+  assert.equal(mobileFactLine({ location: 'Assiut, Egypt' }, 'en'), 'Assiut, Egypt');
+});
+
+test('Arabic prose keeps Latin terms in their own runs', () => {
+  const parts = bidiSegments('أبني الواجهات بـ ASP.NET Core و Angular و SQL Server.');
+  const latin = parts.filter((part) => part.latin).map((part) => part.text);
+  assert.deepEqual(latin, ['ASP.NET Core', 'Angular', 'SQL Server']);
+  assert.ok(parts.some((part) => !part.latin && part.text.includes('أبني')));
+});
+
+test('the conjunction و stays a separate token in front of each Latin term', () => {
+  const pieces = bidiPieces('أبني الواجهات بـ ASP.NET Core و Angular و SQL Server.');
+  const pairs = pieces.filter((part) => part.type === 'pair');
+  assert.deepEqual(pairs.map((part) => part.waw), ['و', 'و']);
+  assert.deepEqual(pairs.map((part) => part.latin), ['Angular', 'SQL Server']);
+  assert.ok(pieces.some((part) => part.type === 'latin' && part.text === 'ASP.NET Core'));
+  assert.ok(pieces.every((part) => part.latin !== 'و' && !String(part.latin || '').includes('و')));
+  assert.ok(pieces.some((part) => part.type === 'text' && part.text.includes('بـ')));
+  const bio = bidiPieces('في ASP.NET Core وEntity Framework Core وSQL Server وAngular، وفي .NET.');
+  assert.ok(bio.some((part) => part.type === 'latin' && part.text === '.NET'));
+  assert.deepEqual(
+    bio.filter((part) => part.type === 'pair').map((part) => part.latin),
+    ['Entity Framework Core', 'SQL Server', 'Angular'],
+  );
+});
+
+test('stack map gives every node its own slot', () => {
+  const nodes = Array.from({ length: 9 }, (_, index) => ({ id: `fe${index}`, group: 'fe', label: `Skill ${index}` }));
+  nodes.push({ id: 'db', group: 'db', label: 'SQL Server' }, { id: 'be', group: 'be', label: 'ASP.NET Core' });
+  const spots = stackPositions(nodes);
+  assert.equal(spots.length, nodes.length);
+  const keys = spots.map((spot) => `${spot.x.toFixed(3)},${spot.y.toFixed(3)}`);
+  assert.equal(new Set(keys).size, keys.length);
+  for (let i = 0; i < spots.length; i += 1) {
+    for (let j = i + 1; j < spots.length; j += 1) {
+      const distance = Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y);
+      assert.ok(distance > 0.08, `nodes ${i} and ${j} are ${distance} apart`);
+    }
+  }
+});
+
+test('on-screen reveal targets are not left hidden', () => {
+  assert.equal(intersectsViewport({ top: 40, bottom: 120 }, 900), true);
+  assert.equal(intersectsViewport({ top: 1000, bottom: 1100 }, 900), false);
+  assert.equal(intersectsViewport(null, 900), false);
+});
+
+test('unknown paths are 404s and real pages are not', () => {
+  assert.equal(shouldServeNotFound('/missing'), true);
+  assert.equal(shouldServeNotFound('/ar/nope'), true);
+  assert.equal(shouldServeNotFound('/'), false);
+  assert.equal(shouldServeNotFound('/ar'), false);
+  assert.equal(shouldServeNotFound('/ar/projects/abc'), false);
+  assert.equal(shouldServeNotFound('/projects'), false);
+  assert.equal(shouldServeNotFound('/assets/app.js'), false);
+  assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});

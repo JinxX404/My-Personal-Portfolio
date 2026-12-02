@@ -42,8 +42,8 @@ const LegacyProjectRedirect = () => {
 const PageLoader = () => {
   const { t } = useI18n();
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background pt-20" role="status" aria-label={t('common.loading')}>
-      <div className="w-10 h-10 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
+    <div className="d-site min-h-screen flex items-center justify-center" role="status" aria-label={t('common.loading')}>
+      <p className="mono">{t('common.loading')}</p>
     </div>
   );
 };

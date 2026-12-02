@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import Breadcrumb from 'components/ui/Breadcrumb';
 import { useProjects } from 'context/ProjectsContext';
+import HomeOrderEditor from './HomeOrderEditor';
 
 const ProjectsManager = () => {
   const {
@@ -78,6 +79,7 @@ const ProjectsManager = () => {
           { href: '/admin-dashboard', label: 'Dashboard' },
           { label: 'Projects Management' }
         ]} />
+        <HomeOrderEditor />
         {/* Header */}
         <div className="bg-white rounded-xl shadow-sm p-6 mb-6 dark:bg-surface">
           <div className="flex items-center justify-between mb-4">

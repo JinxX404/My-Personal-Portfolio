@@ -1,0 +1,421 @@
+// Pure helpers for the style D public site. No React, so node tests can import them.
+import { pick, translateTerm } from '../i18n/content.mjs';
+import { safeHref } from './safeUrl.js';
+import { whatsappUrl } from './whatsapp.mjs';
+
+export const CANONICAL_ROLE = 'Full-Stack .NET Developer';
+
+const ARABIC_LETTERS = /[\u0600-\u06FF]/;
+
+/** One role string. Variants of "full-stack .NET developer" collapse to the canonical casing. */
+export function displayRole(value, fallback = CANONICAL_ROLE) {
+  const raw = typeof value === 'string' ? value.replace(/\u200e/g, '').trim() : '';
+  if (!raw) return fallback;
+  if (/^full[\s-]*stack(?:\s+\.?\s*net)?(?:\s+developer)?$/i.test(raw)) return CANONICAL_ROLE;
+  return normalizeTechName(raw);
+}
+
+/** The job title for a language. Arabic uses title_ar when it is filled in, otherwise the English title. */
+export function jobTitle(profile, lang) {
+  const english = displayRole(profile?.title, CANONICAL_ROLE);
+  if (lang !== 'ar') return english;
+  const arabic = typeof profile?.title_ar === 'string' ? profile.title_ar.trim() : '';
+  return arabic ? displayRole(arabic, english) : english;
+}
+
+/** Known stack names, so "c#", ".net" and "sql server" render as C#, .NET and SQL Server. */
+export function normalizeTechName(value) {
+  if (typeof value !== 'string') return '';
+  let text = value.trim();
+  if (!text) return '';
+  text = text.replace(/\basp\.?\s*net(\s+core)?\b/gi, (_, core) => (core ? 'ASP.NET Core' : 'ASP.NET'));
+  text = text.replace(/\bentity\s+framework(\s+core)?\b/gi, (_, core) => (core ? 'Entity Framework Core' : 'Entity Framework'));
+  text = text.replace(/\bsql\s*servers?\b|\bsqlserver\b/gi, 'SQL Server');
+  text = text.replace(/\bdotnet\b/gi, '.NET');
+  text = text.replace(/\bc\s*#(?!\w)|\bcsharp\b/gi, 'C#');
+  text = text.replace(/(^|[^A-Za-z.])\.?\s*net\b/gi, (_, pre) => `${pre}.NET`);
+  return text;
+}
+
+export function splitDisplayName(fullName, fallback = 'Moataz Mohammed') {
+  const name = (typeof fullName === 'string' && fullName.trim()) || fallback;
+  const parts = name.split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return { first: parts[0] || fallback, rest: '' };
+  return { first: parts[0], rest: parts.slice(1).join(' ') };
+}
+
+/** English names are revealed letter by letter. Arabic words stay whole so the letters keep joining. */
+export function nameGlyphs(word, startIndex = 0) {
+  if (!word) return [];
+  if (ARABIC_LETTERS.test(word)) return [{ ch: word, i: startIndex }];
+  return [...word].map((ch, index) => ({ ch, i: startIndex + index }));
+}
+
+export function sideIntro(profile, lang) {
+  return String(pick(profile, 'intro', lang) || pick(profile, 'bio', lang) || '').trim();
+}
+
+export function heroBio(profile, lang) {
+  return String(pick(profile, 'hero_bio', lang) || pick(profile, 'intro', lang) || pick(profile, 'bio', lang) || '').trim();
+}
+
+export function experienceLabel(profile, lang) {
+  return String(pick(profile, 'experience_label', lang) || '').trim();
+}
+
+export function experienceDetail(profile, lang) {
+  return String(pick(profile, 'experience_detail', lang) || pick(profile, 'experience_label', lang) || '').trim();
+}
+
+/** Training names such as ITI stay in English on /ar. */
+export function trainingLabel(profile) {
+  return String(profile?.training || '').trim();
+}
+
+export function locationLabel(profile, lang) {
+  return String(pick(profile, 'location', lang) || '').trim();
+}
+
+/** "Assiut, Egypt · 3 years of experience" for the mobile hero. Either half can be missing. */
+export function mobileFactLine(profile, lang) {
+  const place = locationLabel(profile, lang);
+  const detail = experienceDetail(profile, lang);
+  return [place, detail].filter(Boolean).join(' · ');
+}
+
+const EDUCATION_HINT = /university|institute|\biti\b|\bdepi\b|bachelor|degree|\btrack\b|جامعة|معهد|بكالوريوس/i;
+
+export function timelineKind(item) {
+  if (item?.kind === 'education' || item?.kind === 'experience') return item.kind;
+  const blob = `${item?.title || ''} ${item?.company || ''}`;
+  return EDUCATION_HINT.test(blob) ? 'education' : 'experience';
+}
+
+export function isListedProject(project) {
+  return Boolean(project)
+    && project.visibility !== 'private'
+    && (project.publishing_status === 'published' || project.publishing_status === 'in_progress');
+}
+
+function homeOrder(project) {
+  const value = Number(project?.home_order);
+  return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
+}
+
+function byHomeOrder(a, b) {
+  const diff = homeOrder(a) - homeOrder(b);
+  if (diff !== 0) return diff;
+  return String(b.published_at || b.created_at || '').localeCompare(String(a.published_at || a.created_at || ''));
+}
+
+/**
+ * Numbered list vs filmstrip.
+ * 1. home_placement on the project rows, when any row has it (after migration 011).
+ * 2. site settings work_layout id lists.
+ * 3. featured projects in the list, everyone else in the strip. If nobody is featured, the six newest are the list.
+ */
+export function partitionWork(projects, workLayout) {
+  const published = (Array.isArray(projects) ? projects : []).filter(isListedProject);
+  const placed = published.some((project) => project.home_placement === 'list' || project.home_placement === 'strip');
+  if (placed) {
+    return {
+      list: published.filter((project) => project.home_placement === 'list').sort(byHomeOrder),
+      strip: published.filter((project) => project.home_placement !== 'list').sort(byHomeOrder),
+    };
+  }
+
+  const listIds = Array.isArray(workLayout?.list) ? workLayout.list.map(String) : [];
+  const stripIds = Array.isArray(workLayout?.strip) ? workLayout.strip.map(String) : [];
+  if (listIds.length || stripIds.length) {
+    const byId = new Map(published.map((project) => [String(project.id), project]));
+    const used = new Set();
+    const take = (ids) => ids.map((id) => byId.get(String(id))).filter((project) => {
+      if (!project || used.has(project.id)) return false;
+      used.add(project.id);
+      return true;
+    });
+    const list = take(listIds);
+    const strip = take(stripIds);
+    const rest = published.filter((project) => !used.has(project.id));
+    return { list, strip: [...strip, ...rest] };
+  }
+
+  const featured = published.filter((project) => project.featured);
+  const list = (featured.length ? featured : published.slice(0, 6)).slice();
+  const ids = new Set(list.map((project) => project.id));
+  return { list, strip: published.filter((project) => !ids.has(project.id)) };
+}
+
+export function projectYear(project) {
+  const raw = project?.end_date || project?.start_date || project?.published_at || '';
+  const match = String(raw).match(/\d{4}/);
+  return match ? match[0] : '';
+}
+
+/** English project title. Proper names stay in English on /ar. */
+export function projectTitle(project) {
+  return String(project?.title || '').trim();
+}
+
+export function projectKindLabel(project, lang) {
+  const type = String(project?.project_type || '').trim();
+  if (!type) return '';
+  return String(translateTerm(type, lang) || '').trim();
+}
+
+export function projectMetaLine(project, lang) {
+  return [projectKindLabel(project, lang), projectYear(project)].filter(Boolean).join(' · ');
+}
+
+function phoneLink(raw) {
+  if (typeof raw !== 'string') return null;
+  const display = raw.trim();
+  const compact = display.replace(/[^\d+]/g, '');
+  const digits = compact.replace(/\D/g, '');
+  if (digits.length < 8) return null;
+  return { href: `tel:${compact}`, display };
+}
+
+/**
+ * Contact rows in the approved order. A row is omitted when its value is empty.
+ * The number is whatever the admin saved. Nothing here is a real phone number.
+ */
+export function contactRows(profile, social, labels) {
+  const rows = [];
+  const email = String(profile?.email || '').trim();
+  if (email && email.includes('@')) {
+    rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
+  }
+  const phone = phoneLink(profile?.phone);
+  if (phone) rows.push({ key: 'phone', label: labels.phone, href: phone.href, value: phone.display });
+  const whatsapp = whatsappUrl(profile?.whatsapp || '');
+  if (whatsapp) {
+    const shown = phoneLink(profile.whatsapp);
+    rows.push({ key: 'whatsapp', label: 'WhatsApp', href: whatsapp, value: shown?.display || String(profile.whatsapp).trim() });
+  }
+  const linkedin = safeHref(social?.linkedin);
+  if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
+  const github = safeHref(social?.github);
+  if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
+  const cv = safeHref(profile?.cv_url || profile?.resume_url);
+  if (cv) rows.push({ key: 'cv', label: labels.cv, href: cv });
+  return rows;
+}
+
+/** Side column links: GitHub, LinkedIn, email, CV. Same hide-when-empty rule. */
+export function sideLinks(profile, social, labels) {
+  const rows = [];
+  const github = safeHref(social?.github);
+  if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
+  const linkedin = safeHref(social?.linkedin);
+  if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
+  const email = String(profile?.email || '').trim();
+  if (email && email.includes('@')) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
+  const cv = safeHref(profile?.cv_url || profile?.resume_url);
+  if (cv) rows.push({ key: 'cv', label: labels.cv, href: cv });
+  return rows;
+}
+
+const GROUP_OF = [
+  [/front|ui|client|react|web(?!.*api)/i, 'fe'],
+  [/back|server|api|dotnet|\.net/i, 'be'],
+  [/data|sql|database/i, 'db'],
+];
+
+export function groupForCategory(category) {
+  const blob = `${category?.key || ''} ${category?.title || ''}`;
+  const found = GROUP_OF.find(([pattern]) => pattern.test(blob));
+  return found ? found[1] : 'ops';
+}
+
+/**
+ * Stack map nodes. A saved map wins. Otherwise the skill list is laid out by category, with no invented edges.
+ */
+export function resolveStack(stackMap, categories) {
+  const saved = Array.isArray(stackMap?.nodes) ? stackMap.nodes : [];
+  if (saved.length) {
+    const nodes = saved.map((node, index) => ({
+      id: String(node?.id || `n${index}`),
+      label: normalizeTechName(node?.label || ''),
+      group: ['fe', 'be', 'db', 'ops'].includes(node?.group) ? node.group : 'ops',
+    })).filter((node) => node.label);
+    const ids = new Set(nodes.map((node) => node.id));
+    const edges = (Array.isArray(stackMap?.edges) ? stackMap.edges : [])
+      .map((edge) => (Array.isArray(edge) ? [String(edge[0]), String(edge[1])] : null))
+      .filter((edge) => edge && ids.has(edge[0]) && ids.has(edge[1]) && edge[0] !== edge[1]);
+    return {
+      nodes,
+      edges,
+      caption: String(stackMap?.caption || '').trim(),
+      captionAr: String(stackMap?.caption_ar || '').trim(),
+    };
+  }
+
+  const nodes = [];
+  for (const category of Object.values(categories || {})) {
+    const group = groupForCategory(category);
+    const skills = [...(category?.skills || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
+    for (const skill of skills) {
+      const label = normalizeTechName(skill?.name || '');
+      if (!label) continue;
+      nodes.push({ id: String(skill.id || label), label, group });
+      if (nodes.length >= 12) break;
+    }
+    if (nodes.length >= 12) break;
+  }
+  return { nodes, edges: [], caption: '', captionAr: '' };
+}
+
+export function stackCaption(stack, lang, fallback) {
+  if (lang === 'ar' && stack?.captionAr) return stack.captionAr;
+  return stack?.caption || fallback;
+}
+
+/** Paths that are real pages. Everything else can answer 404 on Netlify. */
+const APP_ROUTES = [
+  /^\/$/,
+  /^\/ar\/?$/,
+  /^\/projects\/?$/,
+  /^\/ar\/projects\/?$/,
+  /^\/projects\/[^/]+\/?$/,
+  /^\/ar\/projects\/[^/]+\/?$/,
+  /^\/about-story\/?$/,
+  /^\/ar\/about-story\/?$/,
+  /^\/contact-hub\/?$/,
+  /^\/ar\/contact-hub\/?$/,
+  /^\/services\/?$/,
+  /^\/ar\/services\/?$/,
+  /^\/login\/?$/,
+  /^\/forgot-password\/?$/,
+  /^\/homepage\/?$/,
+  /^\/portfolio-gallery\/?$/,
+  /^\/case-study-detail\/[^/]+\/?$/,
+  /^\/admin-dashboard(?:\/|$)/,
+  /^\/project-manager(?:\/|$)/,
+  /^\/skills-manager(?:\/|$)/,
+  /^\/projects-manager(?:\/|$)/,
+  /^\/settings-manager(?:\/|$)/,
+  /^\/messages-manager(?:\/|$)/,
+  /^\/services-manager(?:\/|$)/,
+];
+
+export function isStaticAssetPath(pathname = '/') {
+  const path = String(pathname).split('?')[0];
+  if (path.startsWith('/assets/') || path.startsWith('/screenshot-slices/') || path.startsWith('/.netlify/')) return true;
+  return /\.[a-z0-9]{1,8}$/i.test(path);
+}
+
+export function isAppRoute(pathname = '/') {
+  const path = String(pathname).split('?')[0] || '/';
+  return APP_ROUTES.some((pattern) => pattern.test(path));
+}
+
+/** True when a document request should be served as the SPA with status 404. */
+export function shouldServeNotFound(pathname = '/') {
+  if (isStaticAssetPath(pathname)) return false;
+  return !isAppRoute(pathname);
+}
+
+/**
+ * A reveal target that is already on screen must become visible even if the
+ * intersection observer never saw it mount. `rect` is { top, bottom }.
+ */
+const LATIN_WORD = '\\.?[A-Za-z0-9](?:[A-Za-z0-9+#/&_-]|\\.(?=[A-Za-z0-9]))*';
+const LATIN_RUN = new RegExp(`${LATIN_WORD}(?:\\s+${LATIN_WORD})*`, 'g');
+
+/** Split prose so Latin terms (ASP.NET Core, SQL Server) can be isolated in RTL text. */
+export function bidiSegments(text) {
+  const value = typeof text === 'string' ? text : '';
+  if (!value) return [];
+  const parts = [];
+  let last = 0;
+  for (const match of value.matchAll(LATIN_RUN)) {
+    if (match.index > last) parts.push({ text: value.slice(last, match.index), latin: false });
+    parts.push({ text: match[0], latin: true });
+    last = match.index + match[0].length;
+  }
+  if (last < value.length) parts.push({ text: value.slice(last), latin: false });
+  return parts;
+}
+
+/**
+ * A standalone Arabic و before a Latin term. The و stays its own token, with a
+ * normal space, and the pair is rendered as one unbreakable unit so a line
+ * wrap cannot glue the و onto "Core" or "Angular".
+ */
+function peelWaw(text) {
+  const separated = text.match(/^(.*?)\sو\s*$/);
+  if (separated) {
+    const head = separated[1];
+    // Keep a real space before و so it cannot sit against the previous word.
+    return { before: head.endsWith(' ') ? head : `${head} `, waw: 'و' };
+  }
+  if (/^و\s*$/.test(text)) return { before: '', waw: 'و' };
+  return null;
+}
+
+export function bidiPieces(text) {
+  const segments = bidiSegments(text);
+  const pieces = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    const next = segments[index + 1];
+    if (!segment.latin && next?.latin) {
+      const peeled = peelWaw(segment.text);
+      if (peeled) {
+        const head = peeled.before || (pieces.length ? ' ' : '');
+        if (head) pieces.push({ type: 'text', text: head });
+        pieces.push({ type: 'pair', waw: 'و', latin: next.text });
+        index += 1;
+        continue;
+      }
+    }
+    pieces.push(segment.latin ? { type: 'latin', text: segment.text } : { type: 'text', text: segment.text });
+  }
+  return pieces;
+}
+
+export function intersectsViewport(rect, viewportHeight) {
+  if (!rect || !Number.isFinite(viewportHeight)) return false;
+  return rect.bottom > 0 && rect.top < viewportHeight;
+}
+
+const STACK_GROUPS = ['fe', 'be', 'db', 'ops'];
+
+/**
+ * Home positions for stack-map nodes, in 0..1. A group with many nodes gets
+ * extra columns so labels are not stacked on the same three slots.
+ * Returns an array aligned with `nodes`.
+ */
+export function stackPositions(nodes, { rtl = false, maxRows = 5 } = {}) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const buckets = Object.fromEntries(STACK_GROUPS.map((group) => [group, []]));
+  list.forEach((node, index) => {
+    const group = STACK_GROUPS.includes(node?.group) ? node.group : 'ops';
+    buckets[group].push(index);
+  });
+  const layouts = STACK_GROUPS.filter((group) => buckets[group].length).map((group) => {
+    const count = buckets[group].length;
+    const cols = Math.max(1, Math.ceil(count / maxRows));
+    const rows = Math.ceil(count / cols);
+    return { group, cols, rows, indexes: buckets[group] };
+  });
+  const totalCols = layouts.reduce((sum, layout) => sum + layout.cols, 0) || 1;
+  const positions = new Array(list.length);
+  const pad = 0.08;
+  let columnStart = 0;
+  layouts.forEach((layout) => {
+    layout.indexes.forEach((index, item) => {
+      const column = item % layout.cols;
+      const row = Math.floor(item / layout.cols);
+      const across = (columnStart + column + 0.5) / totalCols;
+      const down = (row + 0.5) / layout.rows;
+      let x = pad + across * (1 - pad * 2);
+      const y = pad + down * (1 - pad * 2);
+      if (rtl) x = 1 - x;
+      positions[index] = { x, y };
+    });
+    columnStart += layout.cols;
+  });
+  return positions;
+}

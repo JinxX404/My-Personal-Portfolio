@@ -18,6 +18,11 @@ export async function writeWithArabicFallback(row, write) {
   return retry;
 }
 
-/** formatSupabaseResponse plus the arabicSkipped flag. */
-export const withArabicFlag = (formatted, result) =>
-  result?.arabicSkipped && formatted?.success ? { ...formatted, arabicSkipped: true } : formatted;
+/** formatSupabaseResponse plus skip flags from a retried write. */
+export const withArabicFlag = (formatted, result) => {
+  if (!formatted?.success || !result) return formatted;
+  const extra = {};
+  if (result.arabicSkipped) extra.arabicSkipped = true;
+  if (result.homeColumnsSkipped) extra.homeColumnsSkipped = true;
+  return Object.keys(extra).length ? { ...formatted, ...extra } : formatted;
+};

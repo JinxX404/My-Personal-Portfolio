@@ -10,6 +10,7 @@ import SocialLinksTabDynamic from './settings-tabs/SocialLinksTabDynamic';
 import SiteSettingsTab from './settings-tabs/SiteSettingsTab';
 import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
+import StackMapTab from './settings-tabs/StackMapTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
 
 const SettingsManager = () => {
@@ -32,7 +33,8 @@ const SettingsManager = () => {
     { id: 'social', label: 'Social Links', icon: 'Share2' },
     { id: 'site', label: 'Site Settings', icon: 'Settings' },
     { id: 'seo', label: 'SEO & Analytics', icon: 'TrendingUp' },
-    { id: 'career', label: 'Career Data', icon: 'Briefcase' }
+    { id: 'career', label: 'Career Data', icon: 'Briefcase' },
+    { id: 'stack', label: 'Stack map', icon: 'Network' },
   ];
 
   // English text without Arabic, per tab (Arabic is optional but flagged).
@@ -189,6 +191,10 @@ const SettingsManager = () => {
             />
           )}
           
+          {activeTab === 'stack' && (
+            <StackMapTab settings={siteSettings} onChange={setSiteSettings} />
+          )}
+
           {activeTab === 'career' && (
             <CareerDataTab
               careerData={careerData}

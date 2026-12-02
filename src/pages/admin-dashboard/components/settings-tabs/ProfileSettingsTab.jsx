@@ -161,6 +161,77 @@ const ProfileSettingsTab = ({ settings, onChange, freelanceProjects, onFreelance
             placeholderAr="نبذة عنك بالعربية"
           />
 
+          <BilingualField
+            className="md:col-span-2"
+            label="Side column intro"
+            multiline
+            rows={4}
+            value={settings.intro}
+            valueAr={settings.intro_ar}
+            onChange={(value) => onChange({ ...settings, intro: value })}
+            onChangeAr={(value) => onChange({ ...settings, intro_ar: value })}
+            placeholder="Short intro beside the section links. Falls back to the bio."
+            placeholderAr="نبذة قصيرة بجانب روابط الأقسام"
+          />
+
+          <BilingualField
+            className="md:col-span-2"
+            label="Hero bio"
+            multiline
+            rows={3}
+            value={settings.hero_bio}
+            valueAr={settings.hero_bio_ar}
+            onChange={(value) => onChange({ ...settings, hero_bio: value })}
+            onChangeAr={(value) => onChange({ ...settings, hero_bio_ar: value })}
+            placeholder="Paragraph under the facts on desktop. Falls back to the intro."
+            placeholderAr="الفقرة تحت الحقائق في الشاشة الأولى"
+          />
+
+          <BilingualField
+            label="Experience, short"
+            value={settings.experience_label}
+            valueAr={settings.experience_label_ar}
+            onChange={(value) => onChange({ ...settings, experience_label: value })}
+            onChangeAr={(value) => onChange({ ...settings, experience_label_ar: value })}
+            placeholder="3 years"
+            placeholderAr="3 سنوات"
+          />
+
+          <BilingualField
+            label="Experience, mobile line"
+            value={settings.experience_detail}
+            valueAr={settings.experience_detail_ar}
+            onChange={(value) => onChange({ ...settings, experience_detail: value })}
+            onChangeAr={(value) => onChange({ ...settings, experience_detail_ar: value })}
+            placeholder="3 years of experience"
+            placeholderAr="3 سنوات خبرة"
+          />
+
+          <BilingualField
+            className="md:col-span-2"
+            label="Training"
+            value={settings.training}
+            valueAr={settings.training_ar}
+            onChange={(value) => onChange({ ...settings, training: value })}
+            onChangeAr={(value) => onChange({ ...settings, training_ar: value })}
+            placeholder="ITI, 2026"
+            placeholderAr="يبقى الاسم بالإنجليزية في الموقع العربي"
+          />
+          <p className="md:col-span-2 -mt-4 text-xs text-secondary-500 dark:text-muted">The training line is shown in English on both languages, so names like ITI stay as written.</p>
+
+          <BilingualField
+            className="md:col-span-2"
+            label="Contact headline"
+            multiline
+            rows={2}
+            value={settings.contact_headline}
+            valueAr={settings.contact_headline_ar}
+            onChange={(value) => onChange({ ...settings, contact_headline: value })}
+            onChangeAr={(value) => onChange({ ...settings, contact_headline_ar: value })}
+            placeholder="Email is the easiest way to reach me."
+            placeholderAr="البريد الإلكتروني هو أسهل طريقة للتواصل معي."
+          />
+
           {/* Email */}
           <div>
             <label className="block text-sm font-semibold text-primary-700 mb-2 dark:text-text-primary">
@@ -188,11 +259,12 @@ const ProfileSettingsTab = ({ settings, onChange, freelanceProjects, onFreelance
                 type="tel"
                 value={settings.phone}
                 onChange={(e) => onChange({ ...settings, phone: e.target.value })}
-                placeholder="+1 (555) 123-4567"
+                placeholder="+20 10 0000 0000"
                 className="w-full pl-12 pr-4 py-3 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
               />
               <Icon name="Phone" size={20} className="absolute left-4 top-1/2 transform -translate-y-1/2 text-secondary-400 dark:text-muted" />
             </div>
+            <p className="mt-1 text-xs text-secondary-500 dark:text-muted">Shown as a tel: link in the contact list. Leave empty to hide it.</p>
           </div>
 
           {/* WhatsApp */}
@@ -216,7 +288,7 @@ const ProfileSettingsTab = ({ settings, onChange, freelanceProjects, onFreelance
             <p id="profile-whatsapp-hint" className={`mt-1 text-xs ${settings.whatsapp && !whatsappNumber(settings.whatsapp) ? 'text-error' : 'text-secondary-500 dark:text-muted'}`}>
               {settings.whatsapp && !whatsappNumber(settings.whatsapp)
                 ? 'Use the international format with the country code, e.g. +20 100 000 0000.'
-                : 'Shows a "Chat on WhatsApp" button on the contact page. Leave empty to hide it.'}
+                : 'Shown as a wa.me link in the contact list. Leave empty to hide it. Do not paste a number you have not checked.'}
             </p>
           </div>
 

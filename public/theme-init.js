@@ -2,15 +2,30 @@
   try {
     var storageKey = 'portfolio-theme-preference';
     var stored = localStorage.getItem(storageKey);
-    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+    // Style D is dark unless the visitor has chosen light.
+    var theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
+    var color = theme === 'dark' ? '#0F0F0E' : '#EDEBE5';
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
+      meta.setAttribute('content', color);
+    });
   } catch (err) {
     console.warn('Theme initialisation failed', err);
+  }
+})();
+
+// Letter reveals and scroll motion. Reduced motion stays on the final frame.
+(function () {
+  try {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('anim');
+    }
+  } catch (err) {
+    console.warn('Motion initialisation failed', err);
   }
 })();
 

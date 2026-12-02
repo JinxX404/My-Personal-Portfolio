@@ -1,4 +1,5 @@
 import { languageFromPath, localizePath, stripLanguage, isLocalizedPath } from '../i18n/paths.mjs';
+import { CANONICAL_ROLE, displayRole } from './styleD.mjs';
 
 export const SITE_ORIGIN = 'https://moatazz.site';
 
@@ -80,7 +81,7 @@ export function resolveRouteMeta(pathname) {
 /** `page` is the already-translated page name; null/undefined for home. */
 export function formatPageTitle(page, profile, defaults = {}) {
   const name = profile?.full_name?.trim() || defaults.name || 'Moataz Mohammed';
-  const role = profile?.title?.trim() || defaults.role || 'Full-Stack .NET Developer';
+  const role = displayRole(profile?.title, defaults.role || CANONICAL_ROLE);
   if (!page) return `${name} — ${role}`;
   return `${page} — ${name} | ${role}`;
 }

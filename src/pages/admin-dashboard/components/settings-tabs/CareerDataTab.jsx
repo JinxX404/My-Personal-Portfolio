@@ -10,7 +10,7 @@ const CareerDataTab = ({ careerData, onChange }) => {
   const addTimelineItem = () => {
     onChange({
       ...careerData,
-      timeline: [...timeline, { year: '', title: '', title_ar: '', company: '', company_ar: '', description: '', description_ar: '' }]
+      timeline: [...timeline, { year: '', year_ar: '', kind: 'experience', title: '', title_ar: '', company: '', company_ar: '', description: '', description_ar: '' }]
     });
   };
 
@@ -109,15 +109,26 @@ const CareerDataTab = ({ careerData, onChange }) => {
                 </button>
               </div>
               <div>
-                <label className="mb-2 block text-sm font-semibold text-text-secondary dark:text-text-secondary">Year</label>
-                <input
-                  value={item.year || ''}
-                  onChange={(e) => updateTimelineItem(index, 'year', e.target.value)}
-                  placeholder="Year (e.g., 2024)"
-                  dir="ltr"
+                <label className="mb-2 block text-sm font-semibold text-text-secondary dark:text-text-secondary">Section</label>
+                <select
+                  value={item.kind === 'education' ? 'education' : 'experience'}
+                  onChange={(e) => updateTimelineItem(index, 'kind', e.target.value)}
                   className="px-3 py-2 border border-primary-200 dark:border-primary-700 rounded-lg text-sm dark:bg-background dark:text-primary-200"
-                />
+                >
+                  <option value="experience">Experience</option>
+                  <option value="education">Education</option>
+                </select>
+                <p className="mt-1 text-xs text-secondary-500 dark:text-muted">Education titles and schools stay in English on the Arabic site.</p>
               </div>
+              <BilingualField
+                label="Date line"
+                value={item.year}
+                valueAr={item.year_ar}
+                onChange={(value) => updateTimelineItem(index, 'year', value)}
+                onChangeAr={(value) => updateTimelineItem(index, 'year_ar', value)}
+                placeholder="March 2026 to now"
+                placeholderAr="من مارس 2026 حتى الآن"
+              />
               <BilingualField
                 label="Title"
                 value={item.title}
