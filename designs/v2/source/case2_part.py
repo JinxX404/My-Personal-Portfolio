@@ -1,0 +1,38 @@
+def case2(lang):
+    t=lambda e,a: T(lang,e,a); d=lang=='ar'; pre='../' if d else ''
+    h=head2(lang,t('Mostashar | Case study','Mostashar | دراسة حالة'),'case-mostashar.html',d)
+    F=[('AI legal assistant','مساعد قانوني بالذكاء الاصطناعي','Answers legal questions using a knowledge base of Egyptian law. It shows a note that its answers are guidance and not formal legal advice.','يجيب عن الأسئلة القانونية من قاعدة معرفة بالقوانين المصرية، ويوضّح أن إجاباته إرشاد وليست استشارة قانونية رسمية.'),
+       ('Document analysis','تحليل المستندات','Uses AI to review legal documents and case details.','يراجع المستندات القانونية وتفاصيل القضية بمساعدة الذكاء الاصطناعي.'),
+       ('Lawyer matching','مطابقة المحامين','Suggests lawyers for a case and explains each suggestion. Clients can also browse lawyers by specialization and reviews.','يرشّح محامين للقضية ويشرح سبب كل ترشيح. ويمكن للعميل أيضًا تصفّح المحامين حسب التخصص والتقييمات.'),
+       ('Verified sign-up','تسجيل موثّق','Lawyers confirm their identity and bar membership before they appear on the platform.','يوثّق المحامي هويته وعضويته في النقابة قبل أن يظهر على المنصة.'),
+       ('Contracts and milestones','العقود ومراحل التسليم','A contract starts only after both sides agree. The work is split into milestones, and a milestone is accepted automatically when its review period ends.','لا يبدأ العقد إلا بعد موافقة الطرفين. يُقسَّم العمل إلى مراحل، وتُقبل المرحلة تلقائيًا عند انتهاء مدة المراجعة.'),
+       ('Escrow payments','الدفع عبر حساب ضمان','Payments stay in escrow until the client approves the work. Disagreements go through a dispute process.','يبقى المبلغ في حساب ضمان حتى يعتمد العميل العمل. وتُحل الخلافات من خلال مسار للنزاعات.'),
+       ('Real-time chat','محادثة فورية','Clients and lawyers chat in real time and get notifications by email and SMS.','يتحدث العميل والمحامي مباشرة، وتصل الإشعارات عبر البريد والرسائل النصية.'),
+       ('Admin area','لوحة الإدارة','Admins verify lawyers and manage wallets. Lawyers can publish legal articles.','يوثّق المشرفون المحامين ويديرون المحافظ. ويمكن للمحامين نشر مقالات قانونية.')]
+    feats=''.join(f'<div class="rv"><b>{t(a,b)}</b><span>{t(c,e)}</span></div>' for a,b,c,e in F)
+    RS=[('Team project','مشروع جماعي','Built by a team of five as our graduation project at ITI Assiut.','بنيناه فريقًا من خمسة أشخاص كمشروع تخرّج في ITI فرع أسيوط.'),
+        ('AI search','البحث بالذكاء الاصطناعي','The legal assistant searches Egyptian law with Qdrant.','يبحث المساعد القانوني في القوانين المصرية باستخدام Qdrant.'),
+        ('Payments','المدفوعات','Escrow payments run on Stripe. Hangfire handles the scheduled payouts.','تعمل المدفوعات عبر Stripe، ويتولى Hangfire التحويلات المجدولة.'),
+        ('Interface','الواجهة','The interface is fully in Arabic, right to left, with light and dark themes.','الواجهة عربية بالكامل من اليمين إلى اليسار، بوضعين فاتح وداكن.')]
+    res=''.join(f'<div class="rv"><b>{t(a,b)}</b><span>{t(c,e)}</span></div>' for a,b,c,e in RS)
+    stack=[('API','ASP.NET Core 8 Web API · Clean Architecture'),(t('Data','البيانات'),'SQL Server · Entity Framework Core · ASP.NET Identity · JWT'),('AI','Qdrant vector search over a legal knowledge base'),(t('Payments','المدفوعات'),'Stripe'),(t('Real time and jobs','الوقت الفعلي والمهام'),'SignalR · Hangfire · MailKit · Twilio'),(t('Front end','الواجهة'),'React · TypeScript · Vite · Tailwind CSS'),(t('Testing','الاختبارات'),'Unit, integration and end-to-end tests · Serilog · Swagger')]
+    gal=''.join(f'<figure class="rv-img{" wide" if k==0 else ""}{" tall" if k in (7,8) else ""}"><img src="{pre}img/mostashar-{k+1}.jpg" alt="Mostashar screen {k+1}" loading="lazy"></figure>' for k in range(9))
+    toc=[('overview',t('Overview','نظرة عامة')),('problem',t('Problem','المشكلة')),('solution',t('Solution','الحل')),('results',t('Results','النتائج')),('gallery',t('Gallery','معرض الصور'))]
+    body=f'''<div class="wrap"><div class="case-head"><a class="back" href="projects.html"><span class="arr" style="transform:scaleX(-1)">→</span> {t('All projects','كل المشاريع')}</a>
+<h1 class="rv"><bdi>Mostashar</bdi></h1><div class="tagline rv" data-d="80">{t('An Arabic legal marketplace that connects clients with verified lawyers.','منصة قانونية عربية تربط العملاء بمحامين موثّقين.')}</div>
+<dl class="summary rv" data-d="140"><div><dt>{t('Role','الدور')}</dt><dd>{t('Full-stack developer in a team of five','مطوّر Full-Stack ضمن فريق من خمسة')}</dd></div><div><dt>{t('Timeline','المدة')}</dt><dd>{t('July to August 2026','من يوليو إلى أغسطس 2026')}</dd></div><div><dt>{t('Context','السياق')}</dt><dd>{t('Graduation project at ITI Assiut','مشروع تخرّج في ITI فرع أسيوط')}</dd></div><div><dt>{t('Links','روابط')}</dt><dd><a class="link-u" href="https://github.com/JinxX404/SmartCourt" dir="ltr">GitHub repository</a></dd></div></dl>
+<div class="case-hero rv-img"><img src="{pre}img/f2827b86-hero.jpg" alt="Mostashar"></div></div>
+<div class="case-body"><nav class="toc">{''.join(f'<a href="#{a}">{b}</a>' for a,b in toc)}</nav><div style="min-width:0">
+<div class="chapter" id="overview"><span class="eyebrow">01</span><h2>{t('Overview','نظرة عامة')}</h2>
+<p class="lead rv">{t('Mostashar is an Arabic legal platform. Clients use it to understand their legal situation, find a licensed lawyer and pay for the work in one place. Lawyers use it to find clients and manage their contracts and messages.','Mostashar منصة قانونية عربية. يستخدمها العميل ليفهم موقفه القانوني ويجد محاميًا مرخّصًا ويدفع مقابل العمل في مكان واحد. ويستخدمها المحامي ليجد عملاء ويدير عقوده ورسائله.')}</p>
+<p class="rv">{t('I built it with a team of five as our graduation project at ITI Assiut. The interface is fully in Arabic, right to left, with light and dark themes.','بنيتُها مع فريق من خمسة أشخاص كمشروع تخرّج في ITI فرع أسيوط. الواجهة عربية بالكامل من اليمين إلى اليسار، بوضعين فاتح وداكن.')}</p></div>
+<div class="chapter" id="problem"><span class="eyebrow">02</span><h2>{t('Problem','المشكلة')} <span class="draft">{t('Draft','مسودة')}</span></h2>
+<p class="lead rv">{t("People who need a lawyer often don't know where they stand legally or who to hire. Paying a lawyer online is also a risk for both sides.",'كثير ممن يحتاجون إلى محامٍ لا يعرفون موقفهم القانوني ولا من يختارون. كما أن الدفع لمحامٍ عبر الإنترنت فيه مخاطرة على الطرفين.')}</p></div>
+<div class="chapter" id="solution"><span class="eyebrow">03</span><h2>{t('Solution','الحل')}</h2><p class="rv">{t('The platform handles each step of a case in one place.','تتعامل المنصة مع كل خطوة في القضية داخل مكان واحد.')}</p>
+<div class="feat">{feats}</div><h3 style="margin:40px 0 8px;font-size:22px">{t('Architecture','البنية التقنية')}</h3><dl class="stack rv">{''.join(f'<dt>{a}</dt><dd>{esc(b)}</dd>' for a,b in stack)}</dl></div>
+<div class="chapter" id="results"><span class="eyebrow">04</span><h2>{t('Results','النتائج')}</h2><div class="results">{res}</div>
+<p class="rv" style="margin-top:24px"><span class="draft">{t('Add real numbers here','أضف أرقامًا حقيقية هنا')}</span> <span class="mute" style="font-size:15px">{t('For example the number of tests or screens. The CMS has none yet.','مثل عدد الاختبارات أو الشاشات. لا توجد أرقام في لوحة المحتوى بعد.')}</span></p></div>
+<div class="chapter" id="gallery"><span class="eyebrow">05</span><h2>{t('Gallery','معرض الصور')}</h2><div class="gallery">{gal}</div></div>
+</div></div>
+<div class="pn"><a href="projects.html"><small>{t('Previous','السابق')}</small><b><bdi>Freelance Brain</bdi></b></a><a href="projects.html"><small>{t('Next','التالي')}</small><b><bdi>Power Saving Systems</bdi></b></a></div></div>'''
+    return h+body+foot2(lang,d)
