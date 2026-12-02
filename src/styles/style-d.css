@@ -545,27 +545,37 @@ html[lang="ar"] .d-ct .lead {
 .d-clinks li { border-bottom: 1px solid var(--line); }
 .d-clinks a {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: center;
-  padding: 16px 0;
+  column-gap: 16px;
+  row-gap: 2px;
+  padding: 14px 0;
+  padding-inline-end: 28px;
   text-decoration: none;
   font-weight: 700;
   font-size: 18px;
-  gap: 16px;
   min-width: 0;
+  position: relative;
 }
-.d-clinks a > span { min-width: 0; margin-inline-end: auto; }
+.d-clinks a > span { flex: 0 0 auto; }
 .d-clinks a .cnum {
-  flex: none;
+  flex: 1 0 auto;
+  margin-inline-start: auto;
+  max-width: 100%;
   font-weight: 500;
   color: var(--mute);
   white-space: nowrap;
+  text-align: end;
   direction: ltr;
   unicode-bidi: isolate;
   font-variant-numeric: tabular-nums;
 }
 .d-clinks a::after {
   content: "\2197";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 16px;
   color: var(--mute);
   font-weight: 400;
   font-size: 16px;
