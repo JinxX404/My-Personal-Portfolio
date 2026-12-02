@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { isListedProject } from 'lib/styleD.mjs';
@@ -39,6 +39,7 @@ const HomeOrderEditor = () => {
     return { list, strip: published.map((project) => project.id).filter((id) => !list.includes(id)) };
   }, [published, siteSettings]);
   const [groups, setGroups] = useState(initial);
+  useEffect(() => { setGroups(initial); }, [initial]);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const titleOf = (id) => published.find((project) => project.id === id)?.title || id;

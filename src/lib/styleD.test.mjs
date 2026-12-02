@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CANONICAL_ROLE,
+  contactRows,
+  displayRole,
+  isListedProject,
+  jobTitle,
+  normalizeTechName,
+  partitionWork,
+  projectTitle,
+  shouldServeNotFound,
+  splitDisplayName,
+  timelineKind,
+  trainingLabel,
+} from './styleD.mjs';
+
+test('job title casing is the same fallback in both languages', () => {
+  assert.equal(displayRole(''), CANONICAL_ROLE);
+  assert.equal(displayRole('full-stack .net developer'), CANONICAL_ROLE);
+  assert.equal(displayRole('Full Stack .NET Developer'), CANONICAL_ROLE);
+  assert.equal(jobTitle({}, 'en'), CANONICAL_ROLE);
+  assert.equal(jobTitle({}, 'ar'), CANONICAL_ROLE);
+  assert.equal(jobTitle({ title: 'Full-stack .NET developer' }, 'ar'), CANONICAL_ROLE);
+  assert.equal(jobTitle({ title: 'Engineer', title_ar: 'مهندس' }, 'ar'), 'مهندس');
+  assert.equal(jobTitle({ title: 'Engineer', title_ar: 'مهندس' }, 'en'), 'Engineer');
+});
+
+test('stack names use C#, .NET, and SQL Server', () => {
+  assert.equal(normalizeTechName('c#'), 'C#');
+  assert.equal(normalizeTechName('csharp'), 'C#');
+  assert.equal(normalizeTechName('.net'), '.NET');
+  assert.equal(normalizeTechName('dotnet'), '.NET');
+  assert.equal(normalizeTechName('asp.net core'), 'ASP.NET Core');
+  assert.equal(normalizeTechName('sql server'), 'SQL Server');
+  assert.equal(normalizeTechName('Entity Framework Core'), 'Entity Framework Core');
+});
+
+test('homepage groups: columns, then settings, then featured', () => {
+  const projects = [
+    { id: 'a', title: 'A', publishing_status: 'published', visibility: 'public', featured: true, created_at: '2026-01-01' },
+    { id: 'b', title: 'B', publishing_status: 'published', visibility: 'public', featured: false, created_at: '2026-02-01' },
+    { id: 'c', title: 'C', publishing_status: 'draft', visibility: 'public', featured: true },
+    { id: 'd', title: 'D', publishing_status: 'published', visibility: 'private', featured: true },
+  ];
+  assert.equal(isListedProject(projects[2]), false);
+  const featured = partitionWork(projects);
+  assert.deepEqual(featured.list.map((p) => p.id), ['a']);
+  assert.deepEqual(featured.strip.map((p) => p.id), ['b']);
+
+  const fromSettings = partitionWork(projects, { list: ['b'], strip: ['a'] });
+  assert.deepEqual(fromSettings.list.map((p) => p.id), ['b']);
+  assert.deepEqual(fromSettings.strip.map((p) => p.id), ['a']);
+
+  const fromColumns = partitionWork(projects.map((p) => (
+    p.id === 'b' ? { ...p, home_placement: 'list', home_order: 0 } : p
+  )));
+  assert.deepEqual(fromColumns.list.map((p) => p.id), ['b']);
+  assert.ok(fromColumns.strip.some((p) => p.id === 'a'));
+});
+
+test('contact rows omit empty phone and WhatsApp and never invent a number', () => {
+  const rows = contactRows(
+    { email: 'me@example.com', phone: '', whatsapp: 'not a number', cv_url: 'https://cdn.example.com/cv.pdf' },
+    { github: 'https://github.com/example', linkedin: '' },
+    { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
+  );
+  assert.deepEqual(rows.map((row) => row.key), ['email', 'github', 'cv']);
+  assert.ok(rows.every((row) => !String(row.href).includes('1045678210')));
+
+  const withPhone = contactRows(
+    { email: 'me@example.com', phone: '+20 10 4567 8210', whatsapp: '+20 10 4567 8210' },
+    { linkedin: 'https://linkedin.com/in/example', github: 'https://github.com/example' },
+    { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
+  );
+  assert.deepEqual(withPhone.map((row) => row.key), ['email', 'phone', 'whatsapp', 'linkedin', 'github']);
+  assert.equal(withPhone.find((row) => row.key === 'phone').href, 'tel:+201045678210');
+  assert.match(withPhone.find((row) => row.key === 'whatsapp').href, /^https:\/\/wa\.me\/201045678210$/);
+});
+
+test('project titles and training names stay on the English field', () => {
+  assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }), 'Mostashar');
+  assert.equal(trainingLabel({ training: 'ITI, 2026', training_ar: 'معهد' }), 'ITI, 2026');
+  assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
+  assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
+  assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('unknown paths are 404s and real pages are not', () => {
+  assert.equal(shouldServeNotFound('/missing'), true);
+  assert.equal(shouldServeNotFound('/ar/nope'), true);
+  assert.equal(shouldServeNotFound('/'), false);
+  assert.equal(shouldServeNotFound('/ar'), false);
+  assert.equal(shouldServeNotFound('/ar/projects/abc'), false);
+  assert.equal(shouldServeNotFound('/projects'), false);
+  assert.equal(shouldServeNotFound('/assets/app.js'), false);
+  assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});

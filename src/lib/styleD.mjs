@@ -32,7 +32,7 @@ export function normalizeTechName(value) {
   text = text.replace(/\bentity\s+framework(\s+core)?\b/gi, (_, core) => (core ? 'Entity Framework Core' : 'Entity Framework'));
   text = text.replace(/\bsql\s*servers?\b|\bsqlserver\b/gi, 'SQL Server');
   text = text.replace(/\bdotnet\b/gi, '.NET');
-  text = text.replace(/\bc\s*#\b|\bcsharp\b/gi, 'C#');
+  text = text.replace(/\bc\s*#(?!\w)|\bcsharp\b/gi, 'C#');
   text = text.replace(/(^|[^A-Za-z.])\.?\s*net\b/gi, (_, pre) => `${pre}.NET`);
   return text;
 }
