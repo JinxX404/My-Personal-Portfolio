@@ -4,6 +4,7 @@ import { useI18n } from 'i18n/I18nContext';
 import { sideIntro } from 'lib/styleD.mjs';
 import { CareerBlocks } from 'components/style-d/InfoBlocks';
 import { PageMeta } from 'components/PageMeta';
+import BidiText from 'components/style-d/BidiText';
 
 const AboutStory = () => {
   const { settings } = usePortfolioSettings();
@@ -19,8 +20,10 @@ const AboutStory = () => {
     <div className="d-wrap d-page">
       <PageMeta />
       <h1 className="cond" style={{ fontSize: 'clamp(40px, 6vw, 72px)' }}>{t('nav.about')}</h1>
-      {intro && <p className="d-tagline">{intro}</p>}
-      {shownPhilosophy && shownPhilosophy !== intro && <p className="d-note" style={{ maxWidth: '40rem' }}>{shownPhilosophy}</p>}
+      {intro && <p className="d-tagline">{lang === 'ar' ? <BidiText text={intro} /> : intro}</p>}
+      {shownPhilosophy && shownPhilosophy !== intro && (
+        <p className="d-note" style={{ maxWidth: '40rem' }}>{lang === 'ar' ? <BidiText text={shownPhilosophy} /> : shownPhilosophy}</p>
+      )}
       <CareerBlocks />
     </div>
   );

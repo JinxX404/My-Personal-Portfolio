@@ -7,6 +7,7 @@ import { safeHref } from 'lib/safeUrl';
 import { SITE_ORIGIN, absoluteHttpsUrl } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
 import { isListedProject, projectTitle } from 'lib/styleD.mjs';
+import BidiText from 'components/style-d/BidiText';
 import { normalizeGalleryImages } from './ProjectGallery';
 
 const Chapter = ({ id, num, title, children }) => (
@@ -168,7 +169,7 @@ const CaseStudyView = ({
         <div style={{ minWidth: 0 }}>
           {chapters.map((chapter, index) => (
             <Chapter key={chapter.id} id={chapter.id} num={String(index + 1).padStart(2, '0')} title={chapter.title}>
-              <p className={index === 0 ? 'lead' : undefined}>{chapter.body}</p>
+              <p className={index === 0 ? 'lead' : undefined}>{lang === 'ar' ? <BidiText text={chapter.body} /> : chapter.body}</p>
             </Chapter>
           ))}
           {caseStudy.tags?.length > 0 && (

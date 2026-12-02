@@ -320,6 +320,24 @@ export function shouldServeNotFound(pathname = '/') {
  * A reveal target that is already on screen must become visible even if the
  * intersection observer never saw it mount. `rect` is { top, bottom }.
  */
+const LATIN_WORD = '[A-Za-z0-9](?:[A-Za-z0-9+#/&_-]|\\.(?=[A-Za-z0-9]))*';
+const LATIN_RUN = new RegExp(`${LATIN_WORD}(?:\\s+${LATIN_WORD})*`, 'g');
+
+/** Split prose so Latin terms (ASP.NET Core, SQL Server) can be isolated in RTL text. */
+export function bidiSegments(text) {
+  const value = typeof text === 'string' ? text : '';
+  if (!value) return [];
+  const parts = [];
+  let last = 0;
+  for (const match of value.matchAll(LATIN_RUN)) {
+    if (match.index > last) parts.push({ text: value.slice(last, match.index), latin: false });
+    parts.push({ text: match[0], latin: true });
+    last = match.index + match[0].length;
+  }
+  if (last < value.length) parts.push({ text: value.slice(last), latin: false });
+  return parts;
+}
+
 export function intersectsViewport(rect, viewportHeight) {
   if (!rect || !Number.isFinite(viewportHeight)) return false;
   return rect.bottom > 0 && rect.top < viewportHeight;

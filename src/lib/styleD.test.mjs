@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bidiSegments,
   CANONICAL_ROLE,
   contactRows,
   displayRole,
@@ -86,6 +87,13 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('Arabic prose keeps Latin terms in their own runs', () => {
+  const parts = bidiSegments('أبني الواجهات بـ ASP.NET Core و Angular و SQL Server.');
+  const latin = parts.filter((part) => part.latin).map((part) => part.text);
+  assert.deepEqual(latin, ['ASP.NET Core', 'Angular', 'SQL Server']);
+  assert.ok(parts.some((part) => !part.latin && part.text.includes('أبني')));
 });
 
 test('stack map gives every node its own slot', () => {

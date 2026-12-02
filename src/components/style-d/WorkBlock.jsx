@@ -6,6 +6,7 @@ import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import { coverForProject } from 'lib/projectMedia';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
+import BidiText from './BidiText';
 
 const WorkBlock = () => {
   const { projects } = useProjects();
@@ -37,7 +38,7 @@ const WorkBlock = () => {
               <h3><bdi>{title}</bdi></h3>
               <div className="m">
                 {meta && <b>{meta}</b>}
-                {summary}
+                {lang === 'ar' ? <BidiText text={summary} /> : summary}
               </div>
             </Link>
           );
@@ -64,7 +65,7 @@ const WorkBlock = () => {
                 >
                   <img src={coverForProject(project)} alt="" loading="lazy" width="640" height="400" />
                   <h3><bdi>{title}</bdi><span className="mono">{projectYear(project)}</span></h3>
-                  {summary && <p>{summary}</p>}
+                  {summary && <p>{lang === 'ar' ? <BidiText text={summary} /> : summary}</p>}
                 </Link>
               );
             })}

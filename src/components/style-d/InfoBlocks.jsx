@@ -5,6 +5,7 @@ import { usePublicServices } from 'hooks/usePublicServices';
 import { pick } from 'i18n/content.mjs';
 import { prepareServices } from 'lib/services.mjs';
 import { timelineKind } from 'lib/styleD.mjs';
+import BidiText from './BidiText';
 
 export const ServicesBlock = () => {
   const { services } = usePublicServices();
@@ -21,7 +22,7 @@ export const ServicesBlock = () => {
             <div key={service.id || index}>
               <div className="k cond">{String(index + 1).padStart(2, '0')}</div>
               <h3>{service.title}</h3>
-              {service.description && <p>{service.description}</p>}
+              {service.description && <p>{lang === 'ar' ? <BidiText text={service.description} /> : service.description}</p>}
             </div>
           ))}
         </div>
@@ -36,7 +37,7 @@ const Row = ({ when, title, org, body, english }) => (
     <div>
       <h3>{english ? <bdi>{title}</bdi> : title}</h3>
       {org && <div className="org">{english ? <bdi>{org}</bdi> : org}</div>}
-      {body && <p>{body}</p>}
+      {body && <p><BidiText text={body} /></p>}
     </div>
   </div>
 );

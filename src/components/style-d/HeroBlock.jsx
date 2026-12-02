@@ -2,6 +2,7 @@ import React from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
+import BidiText from './BidiText';
 import {
   experienceLabel,
   heroBio,
@@ -67,7 +68,7 @@ const HeroBlock = () => {
             ))}
           </ol>
         )}
-        {bio && <p className="bio">{bio}</p>}
+        {bio && <p className="bio">{lang === 'ar' ? <BidiText text={bio} /> : bio}</p>}
       </div>
       <div className="d-hero-row hero-row">
         <span className="role" style={{ '--i': 0 }}><bdi>{role}</bdi></span>

@@ -3,6 +3,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import { contactRows } from 'lib/styleD.mjs';
+import BidiText from './BidiText';
 
 const ContactSection = ({ numbered = true }) => {
   const { settings, socialLinks } = usePortfolioSettings();
@@ -23,7 +24,7 @@ const ContactSection = ({ numbered = true }) => {
         </div>
       )}
       <div className="body">
-        <h3 className="lead">{headline}</h3>
+        <h3 className="lead">{lang === 'ar' ? <BidiText text={headline} /> : headline}</h3>
         {rows.length > 0 && (
           <ul className="d-clinks">
             {rows.map((row) => (

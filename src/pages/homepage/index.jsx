@@ -7,6 +7,7 @@ import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
 import { CareerBlocks, ServicesBlock } from 'components/style-d/InfoBlocks';
 import ContactSection from 'components/style-d/ContactSection';
+import BidiText from 'components/style-d/BidiText';
 
 const SECTIONS = [
   ['work', 'd.work'],
@@ -35,7 +36,7 @@ const Homepage = () => {
       </nav>
       <div className="d-layout">
         <aside className="d-side">
-          {intro && <p>{intro}</p>}
+          {intro && <p>{lang === 'ar' ? <BidiText text={intro} /> : intro}</p>}
           <nav className="d-toc" aria-label={t('d.sections')}>
             <span className="ind" aria-hidden="true" />
             {SECTIONS.map(([id, key], index) => (

@@ -33,6 +33,17 @@ html[lang="ar"] .d-site {
   font-family: Alexandria, Archivo, sans-serif;
   font-size: 15.5px;
 }
+html[lang="ar"] .d-site .d-side p,
+html[lang="ar"] .d-site .bio,
+html[lang="ar"] .d-site .d-erow p,
+html[lang="ar"] .d-site .d-srv p,
+html[lang="ar"] .d-site .d-pl .m,
+html[lang="ar"] .d-site .d-strip p,
+html[lang="ar"] .d-site .d-ct .lead,
+html[lang="ar"] .d-site .d-tagline,
+html[lang="ar"] .d-site .d-chapter p {
+  unicode-bidi: plaintext;
+}
 .d-site *,
 .d-site *::before,
 .d-site *::after { box-sizing: border-box; }
