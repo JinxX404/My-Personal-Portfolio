@@ -5,6 +5,7 @@ import Icon from "components/AppIcon";
 
 import ContactForm from "./components/ContactForm";
 import ContactInfo from "./components/ContactInfo";
+import ContactSection from "components/style-d/ContactSection";
 import { usePortfolioSettings } from "context/PortfolioSettingsContext";
 import { safeHref } from "lib/safeUrl";
 import { useI18n } from "i18n/I18nContext";
@@ -48,53 +49,8 @@ const ContactHub = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background dark:bg-background">
-      {/* Hero Section */}
-      <section className="pt-24 lg:pt-32 pb-6 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto">
-          <motion.div
-            initial={false}
-            animate="visible"
-            variants={containerVariants}
-            className="text-center mb-12"
-          >
-            <motion.div variants={itemVariants} className="mb-6">
-              <div className="inline-flex items-center justify-center w-20 h-20 bg-accent rounded-2xl mb-6">
-                <Icon
-                  name="MessageSquare"
-                  size={32}
-                  color="white"
-                  strokeWidth={2}
-                />
-              </div>
-            </motion.div>
-
-            <motion.h1
-              variants={itemVariants}
-              className="text-4xl md:text-5xl lg:text-6xl font-bold text-text-primary mb-6"
-            >
-              {t("contact.titleLine1")}
-              <span className="text-gradient block">{t("contact.titleLine2")}</span>
-            </motion.h1>
-
-            <motion.p
-              variants={itemVariants}
-              className="text-xl text-text-secondary max-w-3xl mx-auto mb-8"
-            >
-              {t("contact.subtitle")}
-            </motion.p>
-
-            <motion.div
-              variants={itemVariants}
-              className="flex items-center justify-center space-x-2 rtl:space-x-reverse text-sm text-muted"
-            >
-              <Icon name="Clock" size={16} strokeWidth={2} />
-              <span>{t("contact.replyTime")}</span>
-            </motion.div>
-          </motion.div>
-
-        </div>
-      </section>
+    <div className="d-wrap d-page">
+      <ContactSection numbered={false} />
 
       {/* Main Content */}
       <section className="pb-16 px-4 sm:px-6 lg:px-8">

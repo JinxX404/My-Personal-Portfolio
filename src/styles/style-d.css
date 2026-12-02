@@ -788,6 +788,10 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
   .d-main { padding-top: 40px; }
   .d-sec { padding-bottom: 64px; scroll-margin-top: 56px; }
   .d-pl { display: none; }
+  .d-pl.keep { display: block; }
+  .d-pl.keep a { grid-template-columns: minmax(0, 1fr); }
+  .d-pl.keep .n { display: none; }
+  .d-pl.keep .m { text-align: start; }
   .d-more { margin-top: 18px; }
   .d-more-h { display: none; }
   .d-strip .sel { display: block; }
