@@ -3,6 +3,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { sideIntro, sideLinks } from 'lib/styleD.mjs';
 import HeroBlock from 'components/style-d/HeroBlock';
+import WorkBlock from 'components/style-d/WorkBlock';
 
 const SECTIONS = [
   ['work', 'd.work'],
@@ -12,6 +13,8 @@ const SECTIONS = [
   ['skills', 'd.skills'],
   ['contact', 'nav.contact'],
 ];
+
+const REST = SECTIONS.slice(1);
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
@@ -51,10 +54,11 @@ const Homepage = () => {
           )}
         </aside>
         <div className="d-main">
-          {SECTIONS.map(([id, key], index) => (
+          <WorkBlock />
+          {REST.map(([id, key], index) => (
             <section className="d-sec" id={id} key={id}>
               <div className="d-sh">
-                <h2 className="cond"><span className="num">{String(index + 1).padStart(2, '0')}</span>{t(key)}</h2>
+                <h2 className="cond"><span className="num">{String(index + 2).padStart(2, '0')}</span>{t(key)}</h2>
               </div>
             </section>
           ))}
