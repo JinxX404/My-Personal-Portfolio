@@ -2,6 +2,10 @@
    Palette, Archivo / Alexandria / JetBrains Mono, and the layout from the
    approved mockup (hero 11 on desktop, the original mobile hero below 901px). */
 
+.d-site main {
+  min-width: 0;
+  max-width: 100%;
+}
 .d-site {
   --bg: #EDEBE5;
   --ink: #141414;
@@ -797,18 +801,25 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
     position: sticky;
     top: 0;
     z-index: 8;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     background: var(--bg);
     border-bottom: 1px solid var(--line);
     overflow-x: auto;
-    gap: 18px;
-    padding: 12px 18px;
+    overscroll-behavior-x: contain;
+    gap: 10px;
+    padding: 10px 12px;
     scrollbar-width: none;
   }
+  .d-mbar::-webkit-scrollbar { display: none; }
   .d-mbar a {
-    flex: none;
+    flex: 0 0 auto;
     text-decoration: none;
     font-weight: 600;
-    font-size: 14px;
+    font-size: 13px;
+    white-space: nowrap;
     color: var(--mute);
     transition: color .3s, box-shadow .3s;
   }

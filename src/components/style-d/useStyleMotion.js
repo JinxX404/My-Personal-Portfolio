@@ -96,11 +96,7 @@ export function useStyleMotion(pathname) {
           indicator.style.transform = `translateY(${link.offsetTop}px)`;
         }
         if (on && link.parentNode?.classList.contains('d-mbar')) {
-          const bar = link.parentNode;
-          if (bar.scrollWidth > bar.clientWidth) {
-            const left = link.offsetLeft - bar.clientWidth / 2 + link.offsetWidth / 2;
-            bar.scrollTo({ left, behavior: reduce ? 'auto' : 'smooth' });
-          }
+          link.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
         }
       });
     };
