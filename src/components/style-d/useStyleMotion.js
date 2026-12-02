@@ -159,21 +159,25 @@ export function useStyleMotion(pathname) {
       document.addEventListener('pointerover', onOver);
     }
 
-    const enterRow = (event) => {
-      const row = event.currentTarget;
-      if (follow && follow.getAttribute('src') !== row.dataset.img) follow.src = row.dataset.img || '';
+    // Delegation: the project rows are inside the lazy page and do not exist
+    // when this effect first runs.
+    const projectRow = (target) => target?.closest?.('.d-pl a[data-img]');
+    const onRowOver = (event) => {
+      if (!desktop || !fine || reduce || !follow) return;
+      const row = projectRow(event.target);
+      if (!row || row.contains(event.relatedTarget)) return;
+      if (follow.getAttribute('src') !== row.dataset.img) follow.src = row.dataset.img || '';
       following = true;
-      follow?.classList.add('on');
+      follow.classList.add('on');
     };
-    const leaveRow = () => {
+    const onRowOut = (event) => {
+      const row = projectRow(event.target);
+      if (!row || row.contains(event.relatedTarget)) return;
       following = false;
       follow?.classList.remove('on');
     };
-    const rows = desktop && fine && !reduce && follow ? [...document.querySelectorAll('.d-pl a')] : [];
-    rows.forEach((row) => {
-      row.addEventListener('mouseenter', enterRow);
-      row.addEventListener('mouseleave', leaveRow);
-    });
+    document.addEventListener('mouseover', onRowOver);
+    document.addEventListener('mouseout', onRowOut);
 
     const magnets = fine && !reduce ? [...document.querySelectorAll('.d-site [data-mag]')] : [];
     const moveMagnet = (event) => {
@@ -314,10 +318,8 @@ export function useStyleMotion(pathname) {
       sections.disconnect();
       window.removeEventListener('pointermove', onPointer);
       document.removeEventListener('pointerover', onOver);
-      rows.forEach((row) => {
-        row.removeEventListener('mouseenter', enterRow);
-        row.removeEventListener('mouseleave', leaveRow);
-      });
+      document.removeEventListener('mouseover', onRowOver);
+      document.removeEventListener('mouseout', onRowOut);
       magnets.forEach((el) => {
         el.removeEventListener('pointermove', moveMagnet);
         el.removeEventListener('pointerleave', leaveMagnet);
