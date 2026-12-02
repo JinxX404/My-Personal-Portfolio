@@ -8,10 +8,12 @@ import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
 import { CareerBlocks, ServicesBlock } from 'components/style-d/InfoBlocks';
 import ContactSection from 'components/style-d/ContactSection';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
   const { t, lang } = useI18n();
+  const copy = useSiteCopy();
   const profile = settings?.profile || {};
   const intro = sideIntro(profile, lang);
   const links = sideLinks(profile, socialLinks || {}, { email: t('d.email'), cv: t('d.cv') });
@@ -27,7 +29,7 @@ const Homepage = () => {
       <SkillTicker />
       <nav className="d-mbar" aria-label={t('d.sections')}>
         {sections.map(({ id, key }) => (
-          <a key={id} href={`#${id}`}>{t(key)}</a>
+          <a key={id} href={`#${id}`}>{copy(id)}</a>
         ))}
       </nav>
       <div className="d-layout">
@@ -38,7 +40,7 @@ const Homepage = () => {
             {sections.map(({ id, key, num }) => (
               <a key={id} href={`#${id}`}>
                 <i>{num}</i>
-                {t(key)}
+                {copy(id)}
               </a>
             ))}
           </nav>

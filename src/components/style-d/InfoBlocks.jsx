@@ -5,15 +5,17 @@ import { usePublicServices } from 'hooks/usePublicServices';
 import { prepareServices } from 'lib/services.mjs';
 import { splitTimeline, yearPieces } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 
 export const ServicesBlock = ({ num = '02' }) => {
   const { services } = usePublicServices();
-  const { lang, t } = useI18n();
+  const { lang } = useI18n();
+  const copy = useSiteCopy();
   const rows = useMemo(() => prepareServices(services, lang), [services, lang]);
   return (
     <section className="d-sec" id="services">
       <div className="d-sh">
-        <h2 className="cond"><span className="num">{num}</span>{t('d.services')}</h2>
+        <h2 className="cond"><span className="num">{num}</span>{copy('services')}</h2>
       </div>
       {rows.length > 0 && (
         <div className="d-srv">
@@ -53,7 +55,8 @@ const Row = ({ when, title, org, body, english, arabic }) => (
 
 export const CareerBlocks = ({ experienceNum = '03', educationNum = '04' }) => {
   const { settings } = usePortfolioSettings();
-  const { lang, t } = useI18n();
+  const { lang } = useI18n();
+  const copy = useSiteCopy();
   const { experience, education } = useMemo(
     () => splitTimeline(settings?.career_data?.timeline, lang),
     [settings, lang],
@@ -64,14 +67,14 @@ export const CareerBlocks = ({ experienceNum = '03', educationNum = '04' }) => {
       {experience.length > 0 && (
         <section className="d-sec" id="experience">
           <div className="d-sh">
-            <h2 className="cond"><span className="num">{experienceNum}</span>{t('d.experience')}</h2>
+            <h2 className="cond"><span className="num">{experienceNum}</span>{copy('experience')}</h2>
           </div>
           {experience.map((row) => <Row key={row.key} {...row} arabic={lang === 'ar'} />)}
         </section>
       )}
       <section className="d-sec" id="education">
         <div className="d-sh">
-          <h2 className="cond"><span className="num">{educationNum}</span>{t('d.education')}</h2>
+          <h2 className="cond"><span className="num">{educationNum}</span>{copy('education')}</h2>
         </div>
         {education.map((row) => <Row key={row.key} {...row} arabic={lang === 'ar'} />)}
       </section>

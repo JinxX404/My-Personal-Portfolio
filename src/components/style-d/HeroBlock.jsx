@@ -3,6 +3,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import AboutExcerpt from './AboutExcerpt';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 import {
   heroBio,
   heroFacts,
@@ -17,6 +18,7 @@ const hasArabic = (value) => /[\u0600-\u06FF]/.test(value || '');
 const HeroBlock = () => {
   const { settings } = usePortfolioSettings();
   const { t, lang } = useI18n();
+  const copy = useSiteCopy();
   const profile = settings?.profile || {};
   const name = String(pick(profile, 'full_name', lang) || '').trim() || t('site.defaultName');
   const { first, rest } = splitDisplayName(name, t('site.defaultName'));
@@ -24,9 +26,9 @@ const HeroBlock = () => {
   const restGlyphs = nameGlyphs(rest, firstGlyphs.length);
   const role = jobTitle(profile, lang);
   const facts = heroFacts(profile, lang, {
-    role: t('d.role'),
-    experience: t('d.experience'),
-    basedIn: t('d.basedIn'),
+    role: copy('role'),
+    experience: copy('experience'),
+    basedIn: copy('basedIn'),
   });
   const bio = heroBio(profile, lang);
   const mobileLine = mobileFactLine(profile, lang);

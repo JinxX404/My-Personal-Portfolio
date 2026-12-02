@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useProjects } from 'context/ProjectsContext';
 import { useI18n } from 'i18n/I18nContext';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 import { pick } from 'i18n/content.mjs';
 import { isListedProject, projectMetaLine, projectTitle } from 'lib/styleD.mjs';
 import { PageMeta } from 'components/PageMeta';
@@ -9,6 +10,7 @@ import { PageMeta } from 'components/PageMeta';
 const PortfolioGallery = () => {
   const { projects, loading, error } = useProjects();
   const { t, lang, lp } = useI18n();
+  const copy = useSiteCopy();
   const list = useMemo(
     () => (projects || []).filter(isListedProject),
     [projects],
@@ -18,7 +20,7 @@ const PortfolioGallery = () => {
     <div className="d-wrap d-page">
       <PageMeta />
       <div className="d-sh">
-        <h1 className="cond" style={{ fontSize: 'clamp(40px, 6vw, 72px)' }}>{t('d.work')}</h1>
+        <h1 className="cond" style={{ fontSize: 'clamp(40px, 6vw, 72px)' }}>{copy('work')}</h1>
       </div>
       {loading && list.length === 0 && <p className="d-note mono">{t('common.loading')}</p>}
       {error && <p className="d-note">{error}</p>}

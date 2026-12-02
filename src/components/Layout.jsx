@@ -8,6 +8,7 @@ import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { stripLanguage } from 'i18n/paths.mjs';
+import { textForMetaKey } from 'lib/siteCopy.mjs';
 import {
   absoluteHttpsUrl,
   alternateUrls,
@@ -26,8 +27,8 @@ const Layout = ({ children }) => {
   const pageMeta = usePageMetaOverride();
   const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
-  const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : t(routeMeta.page));
-  const pageDescription = pageMeta?.override?.description || t(routeMeta.description);
+  const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : textForMetaKey(siteSettings, routeMeta.page, lang, t(routeMeta.page)));
+  const pageDescription = pageMeta?.override?.description || textForMetaKey(siteSettings, routeMeta.description, lang, t(routeMeta.description));
 
   // Google Analytics: load gtag once per ID, then report each route change.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';

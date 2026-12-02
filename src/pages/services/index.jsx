@@ -4,9 +4,11 @@ import { usePublicServices } from 'hooks/usePublicServices';
 import { prepareFaqs } from 'lib/services.mjs';
 import { ServicesBlock } from 'components/style-d/InfoBlocks';
 import { PageMeta } from 'components/PageMeta';
+import { useSiteCopy } from 'hooks/useSiteCopy';
 
 const ServicesPage = () => {
   const { t, lang } = useI18n();
+  const copy = useSiteCopy();
   const { faqs: rawFaqs, loaded } = usePublicServices();
   const faqs = useMemo(() => prepareFaqs(rawFaqs, lang), [rawFaqs, lang]);
 
@@ -17,7 +19,7 @@ const ServicesPage = () => {
       {faqs.length > 0 && (
         <section className="d-sec" aria-labelledby="faq-title">
           <div className="d-sh">
-            <h2 id="faq-title" className="cond">{t('services.faqTitle')}</h2>
+            <h2 id="faq-title" className="cond">{copy('faq')}</h2>
           </div>
           <div>
             {faqs.map((faq) => (
