@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bidiPieces,
   bidiSegments,
   CANONICAL_ROLE,
   contactRows,
@@ -107,6 +108,22 @@ test('Arabic prose keeps Latin terms in their own runs', () => {
   const latin = parts.filter((part) => part.latin).map((part) => part.text);
   assert.deepEqual(latin, ['ASP.NET Core', 'Angular', 'SQL Server']);
   assert.ok(parts.some((part) => !part.latin && part.text.includes('أبني')));
+});
+
+test('the conjunction و stays a separate token in front of each Latin term', () => {
+  const pieces = bidiPieces('أبني الواجهات بـ ASP.NET Core و Angular و SQL Server.');
+  const pairs = pieces.filter((part) => part.type === 'pair');
+  assert.deepEqual(pairs.map((part) => part.waw), ['و', 'و']);
+  assert.deepEqual(pairs.map((part) => part.latin), ['Angular', 'SQL Server']);
+  assert.ok(pieces.some((part) => part.type === 'latin' && part.text === 'ASP.NET Core'));
+  assert.ok(pieces.every((part) => part.latin !== 'و' && !String(part.latin || '').includes('و')));
+  assert.ok(pieces.some((part) => part.type === 'text' && part.text.includes('بـ')));
+  const bio = bidiPieces('في ASP.NET Core وEntity Framework Core وSQL Server وAngular، وفي .NET.');
+  assert.ok(bio.some((part) => part.type === 'latin' && part.text === '.NET'));
+  assert.deepEqual(
+    bio.filter((part) => part.type === 'pair').map((part) => part.latin),
+    ['Entity Framework Core', 'SQL Server', 'Angular'],
+  );
 });
 
 test('stack map gives every node its own slot', () => {

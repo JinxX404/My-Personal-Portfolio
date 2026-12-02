@@ -33,16 +33,20 @@ html[lang="ar"] .d-site {
   font-family: Alexandria, Archivo, sans-serif;
   font-size: 15.5px;
 }
-html[lang="ar"] .d-site .d-side p,
-html[lang="ar"] .d-site .bio,
-html[lang="ar"] .d-site .d-erow p,
-html[lang="ar"] .d-site .d-srv p,
-html[lang="ar"] .d-site .d-pl .m,
-html[lang="ar"] .d-site .d-strip p,
-html[lang="ar"] .d-site .d-ct .lead,
-html[lang="ar"] .d-site .d-tagline,
-html[lang="ar"] .d-site .d-chapter p {
-  unicode-bidi: plaintext;
+/* و plus the following English term stay on one line, so a wrap cannot glue them. */
+.d-site .bidi-pair {
+  display: inline-block;
+  direction: rtl;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+.d-site .bidi-waw {
+  padding-inline-end: 0.35em;
+}
+.d-site .bidi-pair bdi,
+.d-site bdi[dir="ltr"] {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 .d-site *,
 .d-site *::before,

@@ -1,15 +1,25 @@
 import React from 'react';
-import { bidiSegments } from 'lib/styleD.mjs';
+import { bidiPieces } from 'lib/styleD.mjs';
 
-/** Keep Latin terms such as ASP.NET Core in order inside Arabic sentences. */
+/** Keep Latin terms in order inside Arabic, and keep و from sticking to them when a line wraps. */
 const BidiText = ({ text }) => {
   const value = typeof text === 'string' ? text : '';
   if (!value) return null;
-  return bidiSegments(value).map((part, index) => (
-    part.latin
-      ? <bdi key={index} dir="ltr">{part.text}</bdi>
-      : <span key={index}>{part.text}</span>
-  ));
+  return bidiPieces(value).map((part, index) => {
+    if (part.type === 'pair') {
+      return (
+        <span className="bidi-pair" dir="rtl" key={index}>
+          <span className="bidi-waw">{part.waw}</span>
+          {' '}
+          <bdi dir="ltr">{part.latin}</bdi>
+        </span>
+      );
+    }
+    if (part.type === 'latin') {
+      return <bdi dir="ltr" key={index}>{part.text}</bdi>;
+    }
+    return <span key={index}>{part.text}</span>;
+  });
 };
 
 export default BidiText;

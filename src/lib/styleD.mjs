@@ -320,7 +320,7 @@ export function shouldServeNotFound(pathname = '/') {
  * A reveal target that is already on screen must become visible even if the
  * intersection observer never saw it mount. `rect` is { top, bottom }.
  */
-const LATIN_WORD = '[A-Za-z0-9](?:[A-Za-z0-9+#/&_-]|\\.(?=[A-Za-z0-9]))*';
+const LATIN_WORD = '\\.?[A-Za-z0-9](?:[A-Za-z0-9+#/&_-]|\\.(?=[A-Za-z0-9]))*';
 const LATIN_RUN = new RegExp(`${LATIN_WORD}(?:\\s+${LATIN_WORD})*`, 'g');
 
 /** Split prose so Latin terms (ASP.NET Core, SQL Server) can be isolated in RTL text. */
@@ -336,6 +336,43 @@ export function bidiSegments(text) {
   }
   if (last < value.length) parts.push({ text: value.slice(last), latin: false });
   return parts;
+}
+
+/**
+ * A standalone Arabic و before a Latin term. The و stays its own token, with a
+ * normal space, and the pair is rendered as one unbreakable unit so a line
+ * wrap cannot glue the و onto "Core" or "Angular".
+ */
+function peelWaw(text) {
+  const separated = text.match(/^(.*?)\sو\s*$/);
+  if (separated) {
+    const head = separated[1];
+    // Keep a real space before و so it cannot sit against the previous word.
+    return { before: head.endsWith(' ') ? head : `${head} `, waw: 'و' };
+  }
+  if (/^و\s*$/.test(text)) return { before: '', waw: 'و' };
+  return null;
+}
+
+export function bidiPieces(text) {
+  const segments = bidiSegments(text);
+  const pieces = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    const next = segments[index + 1];
+    if (!segment.latin && next?.latin) {
+      const peeled = peelWaw(segment.text);
+      if (peeled) {
+        const head = peeled.before || (pieces.length ? ' ' : '');
+        if (head) pieces.push({ type: 'text', text: head });
+        pieces.push({ type: 'pair', waw: 'و', latin: next.text });
+        index += 1;
+        continue;
+      }
+    }
+    pieces.push(segment.latin ? { type: 'latin', text: segment.text } : { type: 'text', text: segment.text });
+  }
+  return pieces;
 }
 
 export function intersectsViewport(rect, viewportHeight) {
