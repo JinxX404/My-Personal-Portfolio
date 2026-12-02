@@ -5,7 +5,10 @@ import { rememberLanguage, useI18n } from 'i18n/I18nContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useStyleMotion } from './useStyleMotion';
 
-const LANG = { en: { lang: 'ar', label: 'العربية' }, ar: { lang: 'en', label: 'English' } };
+const LANG = {
+  en: { lang: 'ar', label: 'العربية', short: 'ع' },
+  ar: { lang: 'en', label: 'English', short: 'EN' },
+};
 
 const PublicChrome = () => {
   const { pathname } = useLocation();
@@ -50,7 +53,8 @@ const PublicChrome = () => {
             onClick={() => rememberLanguage(other.lang)}
             aria-label={t('language.switchTo', { language: other.label })}
           >
-            <span lang={other.lang}>{other.label}</span>
+            <span className="lang-full" lang={other.lang}>{other.label}</span>
+            <span className="lang-short" lang={other.lang}>{other.short}</span>
           </Link>
           <button type="button" data-mag onClick={onTheme} aria-label={theme === 'dark' ? t('theme.toLight') : t('theme.toDark')}>
             {t('d.theme')}

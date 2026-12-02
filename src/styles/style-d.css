@@ -134,6 +134,8 @@ html[lang="ar"] .d-top a, html[lang="ar"] .d-top button {
 }
 .d-top .r { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .d-top a:hover, .d-top button:hover { color: var(--acc); }
+.d-top .lang-short { display: none; }
+.d-top > a { white-space: nowrap; }
 
 /* Original mobile hero. Desktop overrides live under min-width 901px. */
 .d-hero {
@@ -770,7 +772,13 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
 .d-note { color: var(--mute); margin-top: 12px; }
 
 @media (max-width: 900px) {
-  .d-top { padding: 14px 18px; }
+  .d-top { padding: 12px 14px; gap: 8px; flex-wrap: nowrap; }
+  .d-top .r { gap: 10px; flex-wrap: nowrap; }
+  .d-top a, .d-top button,
+  html[lang="ar"] .d-top a, html[lang="ar"] .d-top button { font-size: 11px; letter-spacing: .02em; }
+  .d-top .lang-full { display: none; }
+  .d-top .lang-short { display: inline; }
+  .d-hero.hero-11 .d-hero-row { display: flex; }
   .d-hero { min-height: auto; padding: 12vh 18px 28px; }
   .d-big { font-size: 19.5vw; line-height: .88; }
   html[lang="ar"] .d-big { font-size: 26vw; line-height: 1.15; }

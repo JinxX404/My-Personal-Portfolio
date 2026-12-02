@@ -8,6 +8,7 @@ import {
   intersectsViewport,
   isListedProject,
   jobTitle,
+  mobileFactLine,
   normalizeTechName,
   partitionWork,
   projectTitle,
@@ -87,6 +88,18 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('mobile hero line includes experience when that field is set', () => {
+  assert.equal(
+    mobileFactLine({ location: 'Assiut, Egypt', experience_detail: '3 years of experience' }, 'en'),
+    'Assiut, Egypt · 3 years of experience',
+  );
+  assert.equal(
+    mobileFactLine({ location: 'Assiut, Egypt', experience_label: '3 years of experience' }, 'en'),
+    'Assiut, Egypt · 3 years of experience',
+  );
+  assert.equal(mobileFactLine({ location: 'Assiut, Egypt' }, 'en'), 'Assiut, Egypt');
 });
 
 test('Arabic prose keeps Latin terms in their own runs', () => {
