@@ -6,6 +6,7 @@ import HeroBlock from 'components/style-d/HeroBlock';
 import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
 import { CareerBlocks, ServicesBlock } from 'components/style-d/InfoBlocks';
+import ContactSection from 'components/style-d/ContactSection';
 
 const SECTIONS = [
   ['work', 'd.work'],
@@ -59,11 +60,7 @@ const Homepage = () => {
           <ServicesBlock />
           <CareerBlocks />
           <SkillsBlock />
-          <section className="d-sec" id="contact">
-            <div className="d-sh">
-              <h2 className="cond"><span className="num">06</span>{t('nav.contact')}</h2>
-            </div>
-          </section>
+          <ContactSection />
         </div>
       </div>
     </>
