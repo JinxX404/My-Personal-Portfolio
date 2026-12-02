@@ -61,13 +61,13 @@ const defaultSettings = {
   site_settings: {
     site_title: 'Portfolio',
     site_description: 'Professional portfolio showcasing my work and expertise',
-    site_keywords: 'full-stack .NET developer, C#, ASP.NET, software engineer',
+    site_keywords: 'Full-Stack .NET Developer, C#, ASP.NET, SQL Server',
     enable_animations: true,
     enable_contact_form: true
   },
   seo_settings: {
     meta_title: 'Moataz Mohammed — Full-Stack .NET Developer',
-    meta_description: 'Portfolio of Moataz Mohammed, a Full-Stack .NET developer.',
+    meta_description: 'Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.',
     og_image: '',
     twitter_handle: '',
     google_analytics_id: '',
