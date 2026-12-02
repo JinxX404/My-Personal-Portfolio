@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   bidiPieces,
   bidiSegments,
@@ -181,4 +184,14 @@ test('unknown paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/projects'), false);
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
   assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});
+
+test('the CSP allows the Cloudflare Web Analytics beacon', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const config = readFileSync(join(root, 'netlify.toml'), 'utf8');
+  const policy = config.match(/Content-Security-Policy = """([^"]+)"""/)?.[1] || '';
+  const script = policy.match(/script-src[^;]*/)?.[0] || '';
+  const connect = policy.match(/connect-src[^;]*/)?.[0] || '';
+  assert.match(script, /https:\/\/static\.cloudflareinsights\.com/);
+  assert.match(connect, /https:\/\/cloudflareinsights\.com/);
 });
