@@ -1,20 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   bidiPieces,
   bidiSegments,
   CANONICAL_ROLE,
+  contactPayload,
   contactRows,
+  defaultStackEdges,
   displayRole,
+  heroFacts,
+  homeAbout,
   intersectsViewport,
+  isDateRange,
   isListedProject,
   jobTitle,
   mobileFactLine,
   normalizeTechName,
   partitionWork,
+  resolveStack,
+  separateBoxes,
   projectTitle,
   shouldServeNotFound,
   splitDisplayName,
+  splitTimeline,
+  visibleHomeSections,
+  yearPieces,
   stackPositions,
   timelineKind,
   trainingLabel,
@@ -64,6 +77,23 @@ test('homepage groups: columns, then settings, then featured', () => {
   assert.ok(fromColumns.strip.some((p) => p.id === 'a'));
 });
 
+test('the contact panel requires name, email and message, and subject is optional', () => {
+  const missing = contactPayload({ name: '', email: 'nope', message: '' });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.errors.name, 'contact.form.errName');
+  assert.equal(missing.errors.email, 'contact.form.errEmailInvalid');
+  assert.equal(missing.errors.message, 'contact.form.errMessage');
+  const sent = contactPayload(
+    { name: 'Ada', email: 'ada@example.com', message: 'Hello' },
+    { subjectFallback: 'Website message' },
+  );
+  assert.equal(sent.ok, true);
+  assert.equal(sent.payload.subject, 'Website message');
+  assert.equal(sent.payload.inquiryType, 'general');
+  const named = contactPayload({ name: 'Ada', email: 'ada@example.com', subject: 'A project', message: 'Hello' });
+  assert.equal(named.payload.subject, 'A project');
+});
+
 test('contact rows omit empty phone and WhatsApp and never invent a number', () => {
   const rows = contactRows(
     { email: 'me@example.com', phone: '', whatsapp: 'not a number', cv_url: 'https://cdn.example.com/cv.pdf' },
@@ -89,6 +119,68 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('one freelance entry shows Experience with the date kept together', () => {
+  const items = [
+    { kind: 'experience', title: 'Freelance', year: '2024 – 2026', description: 'I build web apps for clients.' },
+    { title: 'Professional Web Development Track', company: 'ITI', description: 'Nine months.' },
+  ];
+  const { experience, education } = splitTimeline(items, 'ar');
+  assert.equal(experience.length, 1);
+  assert.equal(experience[0].title, 'Freelance');
+  assert.equal(experience[0].when, '2024 – 2026');
+  assert.equal(education.length, 1);
+  const sections = visibleHomeSections(true);
+  assert.equal(sections.find((section) => section.id === 'experience').num, '03');
+  assert.equal(sections.find((section) => section.id === 'education').num, '04');
+  assert.deepEqual(
+    bidiSegments(experience[0].when).filter((part) => part.latin).map((part) => part.text),
+    ['2024 – 2026'],
+  );
+});
+
+test('an all-education timeline hides Experience and renumbers the rest', () => {
+  const items = [
+    { title: 'Professional Web Development Track', company: 'ITI', description: 'Nine months.' },
+    { kind: 'education', title: 'Bachelor', company: 'University', description: 'Degree.' },
+  ];
+  const { experience, education } = splitTimeline(items, 'en');
+  assert.equal(experience.length, 0);
+  assert.equal(education.length, 2);
+  const hidden = visibleHomeSections(false).map((section) => `${section.num} ${section.id}`);
+  assert.deepEqual(hidden, ['01 work', '02 services', '03 education', '04 skills', '05 contact']);
+  const shown = visibleHomeSections(true).map((section) => section.id);
+  assert.ok(shown.includes('experience'));
+  assert.equal(visibleHomeSections(true).find((section) => section.id === 'education').num, '04');
+});
+
+test('home about keeps the first paragraph and flags a long bio', () => {
+  assert.deepEqual(homeAbout(''), { text: '', more: false });
+  assert.deepEqual(homeAbout('I build web apps.'), { text: 'I build web apps.', more: false });
+  const long = 'I build web apps for clients. '.repeat(8).trim();
+  assert.equal(homeAbout(long).more, true);
+  assert.equal(homeAbout(long).text, long);
+  const split = homeAbout('First paragraph stays.\n\nSecond paragraph is only on the about page.');
+  assert.equal(split.text, 'First paragraph stays.');
+  assert.equal(split.more, true);
+});
+
+test('hero facts leave out training on desktop and mobile', () => {
+  const profile = {
+    title: 'Full-Stack .NET Developer',
+    title_ar: 'مطوّر',
+    experience_label: '3 years',
+    location: 'Assiut, Egypt',
+    training: 'ITI, 2026',
+  };
+  const labels = heroFacts(profile, 'en', { role: 'Role', experience: 'Experience', basedIn: 'Based in' });
+  assert.deepEqual(labels.map((fact) => fact[0]), ['Role', 'Experience', 'Based in']);
+  assert.equal(heroFacts(profile, 'ar', { role: 'الدور', experience: 'الخبرة', basedIn: 'المكان' }).length, 3);
+  assert.equal(
+    mobileFactLine({ ...profile, experience_detail: '3 years of experience' }, 'en'),
+    'Assiut, Egypt · 3 years of experience',
+  );
 });
 
 test('mobile hero line includes experience when that field is set', () => {
@@ -126,6 +218,77 @@ test('the conjunction و stays a separate token in front of each Latin term', ()
   );
 });
 
+test('a date range stays one left-to-right run', () => {
+  const parts = bidiSegments('أكملت ITI (Oct. 2025 – Aug. 2026).');
+  const latin = parts.filter((part) => part.latin).map((part) => part.text);
+  assert.deepEqual(latin, ['ITI (Oct. 2025 – Aug. 2026)']);
+  assert.ok(parts.some((part) => !part.latin && part.text.includes('أكملت')));
+  assert.equal(parts[parts.length - 1].text, '.');
+  assert.equal(isDateRange(latin[0]), true);
+});
+
+test('a date range does not swallow the prose after it', () => {
+  const text = 'Completed the track (Oct. 2025 – Aug. 2026). Specialized in full-stack web development using .NET.';
+  const latin = bidiSegments(text).filter((part) => part.latin).map((part) => part.text);
+  assert.ok(latin[0].includes('Oct. 2025 – Aug. 2026'));
+  assert.ok(!latin[0].includes('Specialized'));
+  assert.ok(latin.some((part) => part.includes('Specialized')));
+  assert.equal(isDateRange('Specialized in full-stack web development using .NET'), false);
+});
+
+test('existing isolates around a company name stay one و pair', () => {
+  const sample = 'منها مواقع شركات و⁦Rainbow Kidz⁩ و⁦Power Saving Systems⁩ و⁦Lamsa Printing⁩.';
+  const pairs = bidiPieces(sample).filter((part) => part.type === 'pair').map((part) => part.latin);
+  assert.deepEqual(pairs, ['Rainbow Kidz', 'Power Saving Systems', 'Lamsa Printing']);
+  assert.ok(bidiPieces(sample).every((part) => !String(part.text || part.latin || '').includes('\u2066')));
+});
+
+test('a month stays with its year', () => {
+  const parts = yearPieces('أكتوبر 2025 إلى أغسطس 2026');
+  assert.deepEqual(parts.filter((part) => part.pair).map((part) => part.text), ['أكتوبر\u00A02025', 'أغسطس\u00A02026']);
+});
+
+test('stack lines connect front end, C# and databases', () => {
+  const names = ['HTML', 'CSS3', 'JavaScript', 'React', 'ASP.NET MVC', 'ASP.NET API', 'Entity Framework Core', 'LINQ', 'PostgreSQL', 'SQL Server', 'Redis'];
+  const nodes = names.map((label) => ({ id: label, label }));
+  const edges = defaultStackEdges(nodes);
+  const pair = (a, b) => edges.some(([from, to]) => (from === a && to === b) || (from === b && to === a));
+  assert.ok(pair('HTML', 'CSS3'));
+  assert.ok(pair('ASP.NET MVC', 'ASP.NET API'));
+  assert.ok(pair('Entity Framework Core', 'SQL Server'));
+  assert.ok(pair('PostgreSQL', 'SQL Server'));
+  assert.ok(pair('SQL Server', 'Redis'));
+  const custom = defaultStackEdges([
+    { id: 'a', label: 'Django', related: ['Redis'] },
+    { id: 'b', label: 'Redis' },
+  ]);
+  assert.ok(custom.some(([from, to]) => (from === 'a' && to === 'b') || (from === 'b' && to === 'a')));
+});
+
+test('saved stack links win, and an empty map derives them', () => {
+  const saved = resolveStack({
+    nodes: [{ id: 'a', label: 'React', group: 'fe' }, { id: 'b', label: 'HTML', group: 'fe' }],
+    edges: [['a', 'b']],
+  }, {});
+  assert.deepEqual(saved.edges, [['a', 'b']]);
+  const derived = resolveStack(null, {
+    fe: { title: 'Frontend', skills: [{ id: 'h', name: 'HTML' }, { id: 'c', name: 'CSS3' }] },
+  });
+  assert.deepEqual(derived.edges, [['h', 'c']]);
+});
+
+test('stack boxes are pushed apart when their labels would overlap', () => {
+  const boxes = [
+    { id: 'a', x: 40, y: 40, w: 80, h: 28 },
+    { id: 'b', x: 50, y: 44, w: 80, h: 28 },
+  ];
+  const placed = separateBoxes(boxes, 400, 240, 8);
+  const [a, b] = placed;
+  const overlapX = (a.w + b.w) / 2 + 8 - Math.abs(b.x - a.x);
+  const overlapY = (a.h + b.h) / 2 + 8 - Math.abs(b.y - a.y);
+  assert.ok(overlapX <= 0.5 || overlapY <= 0.5);
+});
+
 test('stack map gives every node its own slot', () => {
   const nodes = Array.from({ length: 9 }, (_, index) => ({ id: `fe${index}`, group: 'fe', label: `Skill ${index}` }));
   nodes.push({ id: 'db', group: 'db', label: 'SQL Server' }, { id: 'be', group: 'be', label: 'ASP.NET Core' });
@@ -156,4 +319,14 @@ test('unknown paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/projects'), false);
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
   assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});
+
+test('the CSP allows the Cloudflare Web Analytics beacon', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const config = readFileSync(join(root, 'netlify.toml'), 'utf8');
+  const policy = config.match(/Content-Security-Policy = """([^"]+)"""/)?.[1] || '';
+  const script = policy.match(/script-src[^;]*/)?.[0] || '';
+  const connect = policy.match(/connect-src[^;]*/)?.[0] || '';
+  assert.match(script, /https:\/\/static\.cloudflareinsights\.com/);
+  assert.match(connect, /https:\/\/cloudflareinsights\.com/);
 });

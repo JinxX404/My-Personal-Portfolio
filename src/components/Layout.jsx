@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
+import { ContactProvider } from 'components/style-d/ContactPanel';
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
@@ -110,6 +111,7 @@ const Layout = ({ children }) => {
 
       {shouldHide ? children : (
         <div className="d-site">
+          <ContactProvider>
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[var(--ink)] focus:text-[var(--bg)]"
@@ -129,6 +131,7 @@ const Layout = ({ children }) => {
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
+          </ContactProvider>
         </div>
       )}
     </>

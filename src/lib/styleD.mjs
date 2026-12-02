@@ -76,6 +76,26 @@ export function locationLabel(profile, lang) {
   return String(pick(profile, 'location', lang) || '').trim();
 }
 
+/**
+ * Home shows a short about. A second paragraph, or a paragraph longer than
+ * about three lines, is clamped and links to the about page.
+ */
+export function homeAbout(text) {
+  const value = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!value) return { text: '', more: false };
+  const first = value.split(/\n\s*\n/).map((part) => part.trim()).find(Boolean) || value;
+  return { text: first, more: first !== value || first.length > 140 };
+}
+
+/** Desktop hero facts. Training is not one of them. */
+export function heroFacts(profile, lang, labels) {
+  return [
+    [labels.role, jobTitle(profile, lang), true],
+    [labels.experience, experienceLabel(profile, lang), false],
+    [labels.basedIn, locationLabel(profile, lang), false],
+  ].filter(([, value]) => value);
+}
+
 /** "Assiut, Egypt · 3 years of experience" for the mobile hero. Either half can be missing. */
 export function mobileFactLine(profile, lang) {
   const place = locationLabel(profile, lang);
@@ -89,6 +109,45 @@ export function timelineKind(item) {
   if (item?.kind === 'education' || item?.kind === 'experience') return item.kind;
   const blob = `${item?.title || ''} ${item?.company || ''}`;
   return EDUCATION_HINT.test(blob) ? 'education' : 'experience';
+}
+
+/** Timeline rows split into experience and education. Empty title and body are dropped. */
+export function splitTimeline(items, lang = 'en') {
+  const experience = [];
+  const education = [];
+  (Array.isArray(items) ? items : []).forEach((raw, index) => {
+    if (!raw || typeof raw !== 'object') return;
+    const kind = timelineKind(raw);
+    const when = String(pick(raw, 'year', lang) || '').trim();
+    const body = String(pick(raw, 'description', lang) || '').trim();
+    const row = {
+      key: raw.id || index,
+      when,
+      title: kind === 'education' ? String(raw.title || '').trim() : String(pick(raw, 'title', lang) || '').trim(),
+      org: kind === 'education' ? String(raw.company || '').trim() : String(pick(raw, 'company', lang) || '').trim(),
+      body,
+      english: kind === 'education',
+    };
+    if (!row.title && !row.body) return;
+    (kind === 'education' ? education : experience).push(row);
+  });
+  return { experience, education };
+}
+
+const HOME_SECTION_DEFS = [
+  ['work', 'd.work'],
+  ['services', 'd.services'],
+  ['experience', 'd.experience'],
+  ['education', 'd.education'],
+  ['skills', 'd.skills'],
+  ['contact', 'nav.contact'],
+];
+
+/** Section nav with experience omitted, and numbers closed up, when that list is empty. */
+export function visibleHomeSections(hasExperience) {
+  return HOME_SECTION_DEFS
+    .filter(([id]) => id !== 'experience' || hasExperience)
+    .map(([id, key], index) => ({ id, key, num: String(index + 1).padStart(2, '0') }));
 }
 
 export function isListedProject(project) {
@@ -229,7 +288,7 @@ export function groupForCategory(category) {
 }
 
 /**
- * Stack map nodes. A saved map wins. Otherwise the skill list is laid out by category, with no invented edges.
+ * Stack map nodes. A saved map wins. Links come from the saved edges, or from each skill's related list and the known families.
  */
 export function resolveStack(stackMap, categories) {
   const saved = Array.isArray(stackMap?.nodes) ? stackMap.nodes : [];
@@ -238,14 +297,15 @@ export function resolveStack(stackMap, categories) {
       id: String(node?.id || `n${index}`),
       label: normalizeTechName(node?.label || ''),
       group: ['fe', 'be', 'db', 'ops'].includes(node?.group) ? node.group : 'ops',
+      related: Array.isArray(node?.related) ? node.related : [],
     })).filter((node) => node.label);
     const ids = new Set(nodes.map((node) => node.id));
-    const edges = (Array.isArray(stackMap?.edges) ? stackMap.edges : [])
+    const savedEdges = (Array.isArray(stackMap?.edges) ? stackMap.edges : [])
       .map((edge) => (Array.isArray(edge) ? [String(edge[0]), String(edge[1])] : null))
       .filter((edge) => edge && ids.has(edge[0]) && ids.has(edge[1]) && edge[0] !== edge[1]);
     return {
       nodes,
-      edges,
+      edges: savedEdges.length ? savedEdges : defaultStackEdges(nodes),
       caption: String(stackMap?.caption || '').trim(),
       captionAr: String(stackMap?.caption_ar || '').trim(),
     };
@@ -258,12 +318,137 @@ export function resolveStack(stackMap, categories) {
     for (const skill of skills) {
       const label = normalizeTechName(skill?.name || '');
       if (!label) continue;
-      nodes.push({ id: String(skill.id || label), label, group });
-      if (nodes.length >= 12) break;
+      nodes.push({
+        id: String(skill.id || label),
+        label,
+        group,
+        related: Array.isArray(skill.related) ? skill.related : [],
+      });
     }
-    if (nodes.length >= 12) break;
   }
-  return { nodes, edges: [], caption: '', captionAr: '' };
+  return { nodes, edges: defaultStackEdges(nodes), caption: '', captionAr: '' };
+}
+
+const STACK_ORDERS = [
+  ['html', 'css3', 'css', 'javascript', 'typescript', 'react', 'angular', 'tailwindcss', 'tailwind', 'bootstrap'],
+  ['asp.net mvc', 'asp.net api', 'asp.net core', 'entity framework core', 'linq'],
+  ['postgresql', 'postgres', 'sql server', 'redis'],
+];
+
+const STACK_BRIDGES = [
+  ['entity framework core', 'sql server'],
+  ['asp.net api', 'react'],
+  ['asp.net api', 'angular'],
+  ['javascript', 'ajax'],
+];
+
+function stackKey(label) {
+  return normalizeTechName(String(label || '')).toLowerCase();
+}
+
+/** Lines between related tools. A node can name its own `related` labels. Otherwise the known families are linked in order. */
+export function defaultStackEdges(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const byKey = new Map();
+  list.forEach((node) => {
+    const key = stackKey(node.label);
+    if (key && !byKey.has(key)) byKey.set(key, node.id);
+  });
+  const idFor = (value) => {
+    const key = stackKey(value);
+    if (byKey.has(key)) return byKey.get(key);
+    return list.find((node) => node.id === value)?.id || null;
+  };
+  const edges = [];
+  const seen = new Set();
+  const add = (from, to) => {
+    if (!from || !to || from === to) return;
+    const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push([from, to]);
+  };
+  list.forEach((node) => {
+    (Array.isArray(node.related) ? node.related : []).forEach((other) => add(node.id, idFor(other)));
+  });
+  const linkOrder = (order) => {
+    const ids = order.map((key) => byKey.get(key)).filter(Boolean);
+    for (let index = 0; index < ids.length - 1; index += 1) add(ids[index], ids[index + 1]);
+  };
+  STACK_ORDERS.forEach(linkOrder);
+  STACK_BRIDGES.forEach(([from, to]) => add(byKey.get(from), byKey.get(to)));
+  return edges;
+}
+
+/** Push box centers apart so the rectangles do not sit on each other. */
+export function separateBoxes(boxes, width, height, gap = 8) {
+  const list = (Array.isArray(boxes) ? boxes : []).map((box) => ({ ...box }));
+  const pad = 6;
+  for (let pass = 0; pass < 80; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i];
+        const b = list[j];
+        const overlapX = (a.w + b.w) / 2 + gap - Math.abs(b.x - a.x);
+        const overlapY = (a.h + b.h) / 2 + gap - Math.abs(b.y - a.y);
+        if (overlapX <= 0 || overlapY <= 0) continue;
+        moved = true;
+        if (overlapX < overlapY) {
+          const push = overlapX / 2 + 0.25;
+          const sign = b.x === a.x ? (i % 2 ? 1 : -1) : Math.sign(b.x - a.x);
+          a.x -= sign * push;
+          b.x += sign * push;
+        } else {
+          const push = overlapY / 2 + 0.25;
+          const sign = b.y === a.y ? 1 : Math.sign(b.y - a.y);
+          a.y -= sign * push;
+          b.y += sign * push;
+        }
+      }
+    }
+    list.forEach((box) => {
+      const minX = pad + box.w / 2;
+      const maxX = Math.max(minX, width - pad - box.w / 2);
+      const minY = pad + box.h / 2;
+      const maxY = Math.max(minY, height - pad - box.h / 2);
+      const x = Math.min(Math.max(box.x, minX), maxX);
+      const y = Math.min(Math.max(box.y, minY), maxY);
+      if (x !== box.x || y !== box.y) moved = true;
+      box.x = x;
+      box.y = y;
+    });
+    if (!moved) break;
+  }
+  return list;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Fields for the header contact panel. Subject is optional and falls back to a plain line. */
+export function contactPayload(fields, { subjectFallback = 'Website message', captchaRequired = false } = {}) {
+  const name = String(fields?.name || '').trim();
+  const email = String(fields?.email || '').trim();
+  const message = String(fields?.message || '').trim();
+  const subject = String(fields?.subject || '').trim() || subjectFallback;
+  const errors = {};
+  if (!name) errors.name = 'contact.form.errName';
+  if (!email) errors.email = 'contact.form.errEmail';
+  else if (!EMAIL_RE.test(email)) errors.email = 'contact.form.errEmailInvalid';
+  if (!message) errors.message = 'contact.form.errMessage';
+  if (captchaRequired && !String(fields?.turnstileToken || '').trim()) errors.captcha = 'contact.form.errCaptcha';
+  return {
+    ok: Object.keys(errors).length === 0,
+    errors,
+    payload: {
+      name,
+      email,
+      subject,
+      message,
+      inquiryType: 'general',
+      turnstileToken: String(fields?.turnstileToken || '').trim(),
+    },
+  };
 }
 
 export function stackCaption(stack, lang, fallback) {
@@ -316,25 +501,137 @@ export function shouldServeNotFound(pathname = '/') {
   return !isAppRoute(pathname);
 }
 
-/**
- * A reveal target that is already on screen must become visible even if the
- * intersection observer never saw it mount. `rect` is { top, bottom }.
- */
-const LATIN_WORD = '\\.?[A-Za-z0-9](?:[A-Za-z0-9+#/&_-]|\\.(?=[A-Za-z0-9]))*';
-const LATIN_RUN = new RegExp(`${LATIN_WORD}(?:\\s+${LATIN_WORD})*`, 'g');
+const LATIN_CHAR = /[A-Za-z0-9]/;
+const WORD_MARK = /[+/#&_]/;
+const RANGE_DASH = /[-–—]/;
+const BIDI_ISOLATE = /[\u2066\u2067\u2068\u2069\u200e\u200f]/g;
 
-/** Split prose so Latin terms (ASP.NET Core, SQL Server) can be isolated in RTL text. */
-export function bidiSegments(text) {
-  const value = typeof text === 'string' ? text : '';
-  if (!value) return [];
+/** Drop directional isolates so a later pass can re-isolate each Latin run once. */
+function stripIsolates(text) {
+  return text.replace(BIDI_ISOLATE, '');
+}
+
+function isDatePrefix(text) {
+  return /(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*$/.test(text);
+}
+
+function dateSuffixLength(value, index) {
+  const match = value.slice(index).match(/^\s*(?:[A-Za-z]{3,9}\.?\s+)?\d{4}/);
+  return match ? match[0].length : 0;
+}
+
+function completedRange(text) {
+  return /(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*[–—-]\s*(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*\)?\s*$/.test(text);
+}
+
+/** A short run that is itself a date range, safe to keep on one line. */
+export function isDateRange(text) {
+  const value = String(text || '').trim();
+  return value.length <= 48 && /(?:[A-Za-z]{3,9}\.?\s+)?\d{4}\s*[–—-]\s*(?:[A-Za-z]{3,9}\.?\s+)?\d{4}/.test(value);
+}
+
+/** Month and year stay on one line: "أكتوبر 2025" does not leave the year behind. */
+export function yearPieces(text) {
+  const value = String(text || '');
   const parts = [];
+  const pattern = /(\S+)\s+(\d{4})/g;
   let last = 0;
-  for (const match of value.matchAll(LATIN_RUN)) {
-    if (match.index > last) parts.push({ text: value.slice(last, match.index), latin: false });
-    parts.push({ text: match[0], latin: true });
+  for (const match of value.matchAll(pattern)) {
+    if (match.index > last) parts.push({ text: value.slice(last, match.index), pair: false });
+    parts.push({ text: `${match[1]}\u00A0${match[2]}`, pair: true });
     last = match.index + match[0].length;
   }
-  if (last < value.length) parts.push({ text: value.slice(last), latin: false });
+  if (!parts.length) return [{ text: value, pair: false }];
+  if (last < value.length) parts.push({ text: value.slice(last), pair: false });
+  return parts;
+}
+
+/** True when more Latin (a word, .NET, or a date after a dash) still follows. */
+function latinAhead(value, index) {
+  let i = index;
+  while (i < value.length && /[\s(]/.test(value[i])) i += 1;
+  if (RANGE_DASH.test(value[i] || '') && latinAhead(value, i + 1)) return true;
+  if (value[i] === '.' && LATIN_CHAR.test(value[i + 1] || '')) return true;
+  return LATIN_CHAR.test(value[i] || '');
+}
+
+/** Index of the next Latin run, including a leading dot (.NET) or opening parenthesis. */
+function latinStart(value, from) {
+  for (let i = from; i < value.length; i += 1) {
+    const ch = value[i];
+    if (LATIN_CHAR.test(ch)) return i;
+    if (ch === '.' && LATIN_CHAR.test(value[i + 1] || '')) return i;
+    if (ch === '(' && latinAhead(value, i + 1)) return i;
+  }
+  return -1;
+}
+
+/**
+ * Split prose so Latin terms, including date ranges like "Oct. 2025 – Aug. 2026",
+ * stay one left-to-right run inside Arabic text.
+ */
+export function bidiSegments(text) {
+  const value = stripIsolates(typeof text === 'string' ? text : '');
+  if (!value) return [];
+  const parts = [];
+  let i = 0;
+  while (i < value.length) {
+    const start = latinStart(value, i);
+    if (start < 0) {
+      parts.push({ text: value.slice(i), latin: false });
+      break;
+    }
+    if (start > i) parts.push({ text: value.slice(i, start), latin: false });
+    let end = start;
+    while (end < value.length) {
+      const ch = value[end];
+      const soFar = value.slice(start, end);
+      if (completedRange(soFar) && ch !== ')') break;
+      if (LATIN_CHAR.test(ch) || WORD_MARK.test(ch) || ch === '#') {
+        end += 1;
+        continue;
+      }
+      if (ch === '(' && latinAhead(value, end + 1)) {
+        end += 1;
+        continue;
+      }
+      if (ch === ')') {
+        end += 1;
+        continue;
+      }
+      if (RANGE_DASH.test(ch)) {
+        const suffix = dateSuffixLength(value, end + 1);
+        if (isDatePrefix(soFar) && suffix) {
+          end += 1 + suffix;
+          continue;
+        }
+        if (LATIN_CHAR.test(value[end + 1] || '')) {
+          end += 1;
+          continue;
+        }
+        break;
+      }
+      if (ch === '.') {
+        if (LATIN_CHAR.test(value[end + 1] || '')) {
+          end += 1;
+          continue;
+        }
+        const year = /[A-Za-z]{2,9}$/.test(soFar) ? value.slice(end + 1).match(/^\s+\d{4}/) : null;
+        if (year) {
+          end += 1 + year[0].length;
+          continue;
+        }
+        break;
+      }
+      if (/\s/.test(ch) && latinAhead(value, end)) {
+        end += 1;
+        continue;
+      }
+      break;
+    }
+    parts.push({ text: value.slice(start, end), latin: true });
+    i = end;
+  }
   return parts;
 }
 
@@ -375,6 +672,10 @@ export function bidiPieces(text) {
   return pieces;
 }
 
+/**
+ * A reveal target that is already on screen must become visible even if the
+ * intersection observer never saw it mount. `rect` is { top, bottom }.
+ */
 export function intersectsViewport(rect, viewportHeight) {
   if (!rect || !Number.isFinite(viewportHeight)) return false;
   return rect.bottom > 0 && rect.top < viewportHeight;

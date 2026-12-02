@@ -23,7 +23,7 @@ const StackMapTab = ({ settings, onChange }) => {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold mb-2">Stack map</h2>
-        <p className="text-sm text-secondary-600 dark:text-muted">Boxes on the skills diagram. Leave this empty and the site uses the skill list, with no links drawn between them. Names stay in English.</p>
+        <p className="text-sm text-secondary-600 dark:text-muted">Boxes on the skills diagram. Leave this empty and the site uses the skill list and draws links between related tools. Add links here to replace those. Names stay in English.</p>
       </div>
       <label className="block text-sm font-semibold">Caption
         <input className="mt-1 w-full rounded-lg border px-3 py-2 dark:border-border dark:bg-background" value={map.caption || ''} onChange={(e) => write({ ...map, caption: e.target.value })} placeholder="How my stack fits together. You can drag the boxes." />

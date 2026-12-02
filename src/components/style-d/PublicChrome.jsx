@@ -4,6 +4,7 @@ import { useTheme } from 'context/ThemeContext';
 import { rememberLanguage, useI18n } from 'i18n/I18nContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useStyleMotion } from './useStyleMotion';
+import { useContactPanel } from './ContactPanel';
 
 const LANG = {
   en: { lang: 'ar', label: 'العربية', short: 'ع' },
@@ -15,6 +16,7 @@ const PublicChrome = () => {
   const { t, lang, lp, switchPath } = useI18n();
   const { toggleTheme, theme } = useTheme();
   const { profile } = usePortfolioSettings();
+  const openContact = useContactPanel();
   useStyleMotion(pathname);
   const other = LANG[lang] || LANG.en;
   const name = profile?.full_name?.trim() || t('site.defaultName');
@@ -45,7 +47,7 @@ const PublicChrome = () => {
         <Link to={lp('/')} data-mag>{name}</Link>
         <div className="r">
           <Link to={lp('/#work')} data-mag>{t('d.work')}</Link>
-          <Link to={lp('/#contact')} data-mag>{t('nav.contact')}</Link>
+          <button type="button" data-mag onClick={openContact}>{t('nav.contact')}</button>
           <Link
             to={switchPath(other.lang)}
             hrefLang={other.lang}

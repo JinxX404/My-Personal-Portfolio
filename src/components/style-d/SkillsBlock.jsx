@@ -29,7 +29,7 @@ export const SkillTicker = () => {
   );
 };
 
-const SkillsBlock = () => {
+const SkillsBlock = ({ num = '05' }) => {
   const { skillCategories } = useSkills();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang } = useI18n();
@@ -43,7 +43,7 @@ const SkillsBlock = () => {
   return (
     <section className="d-sec" id="skills">
       <div className="d-sh">
-        <h2 className="cond"><span className="num">05</span>{t('d.skills')}</h2>
+        <h2 className="cond"><span className="num">{num}</span>{t('d.skills')}</h2>
       </div>
       <StackMap nodes={stack.nodes} edges={stack.edges} label={t('d.stackLabel')} />
       {stack.nodes.length > 0 && <div className="d-cap cap mono">{caption}</div>}

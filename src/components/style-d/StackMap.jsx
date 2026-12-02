@@ -1,184 +1,151 @@
-import React, { useEffect, useRef } from 'react';
-import { useTheme } from 'context/ThemeContext';
-import { stackPositions } from 'lib/styleD.mjs';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useI18n } from 'i18n/I18nContext';
+import { separateBoxes, stackPositions } from 'lib/styleD.mjs';
 
-function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    || getComputedStyle(document.querySelector('.d-site') || document.body).getPropertyValue(name).trim();
-}
-
-/** Draggable 2D canvas of the stack. No WebGL. Reduced motion draws once. */
+/** Draggable boxes with SVG lines between related skills. No WebGL. */
 const StackMap = ({ nodes, edges, label }) => {
-  const ref = useRef(null);
-  const { theme } = useTheme();
+  const wrapRef = useRef(null);
+  const dragRef = useRef(null);
+  const { t } = useI18n();
+  const [spots, setSpots] = useState({});
+  const [active, setActive] = useState(null);
 
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas || !nodes?.length) return undefined;
-    const context = canvas.getContext('2d');
-    let width = 0;
-    let height = 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const rtl = document.dir === 'rtl';
-    const homes = stackPositions(nodes, { rtl });
-    const points = nodes.map((node, index) => ({
-      label: node.label,
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      hx: homes[index]?.x ?? 0.5,
-      hy: homes[index]?.y ?? 0.5,
-      placed: false,
-    }));
-    const indexOf = new Map(nodes.map((node, index) => [node.id, index]));
-    const lines = (edges || [])
-      .map(([from, to]) => [indexOf.get(from), indexOf.get(to)])
-      .filter(([from, to]) => from !== undefined && to !== undefined);
-
-    let drag = null;
-    const mouse = { x: -1e3, y: -1e3 };
-    let frame = 0;
-    let time = 0;
-
-    const size = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.max(1, width * dpr);
-      canvas.height = Math.max(1, height * dpr);
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
-      points.forEach((point) => {
-        if (!point.placed) {
-          point.x = width * point.hx;
-          point.y = height * point.hy;
-          point.placed = width > 0 && height > 0;
-        }
+  useLayoutEffect(() => {
+    const root = wrapRef.current;
+    if (!root || !nodes?.length) return undefined;
+    const place = () => {
+      if (dragRef.current) return;
+      const width = root.clientWidth;
+      const height = root.clientHeight;
+      if (!width || !height) return;
+      const rtl = document.dir === 'rtl';
+      const homes = stackPositions(nodes, { rtl, maxRows: width < 560 ? 4 : 5 });
+      const boxes = nodes.map((node, index) => {
+        const button = root.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+        const rect = button?.getBoundingClientRect();
+        return {
+          id: node.id,
+          x: (homes[index]?.x ?? 0.5) * width,
+          y: (homes[index]?.y ?? 0.5) * height,
+          w: rect?.width || 72,
+          h: rect?.height || 28,
+        };
       });
+      const placed = separateBoxes(boxes, width, height);
+      setSpots(Object.fromEntries(placed.map((box) => [box.id, box])));
     };
-    size();
-
-    const draw = () => {
-      const ink = cssVar('--node') || '#141414';
-      const accent = cssVar('--acc') || '#E4471B';
-      const line = cssVar('--line') || '#CFCCC4';
-      const card = cssVar('--card') || '#F6F5F1';
-      context.clearRect(0, 0, width, height);
-      for (let gx = 0; gx < width; gx += 28) {
-        for (let gy = 0; gy < height; gy += 28) {
-          context.fillStyle = line;
-          context.fillRect(gx, gy, 1.2, 1.2);
-        }
-      }
-      lines.forEach(([from, to]) => {
-        const a = points[from];
-        const b = points[to];
-        const near = Math.hypot((a.x + b.x) / 2 - mouse.x, (a.y + b.y) / 2 - mouse.y) < 120;
-        context.strokeStyle = near ? accent : line;
-        context.lineWidth = near ? 2 : 1.4;
-        context.beginPath();
-        context.moveTo(a.x, a.y);
-        const mid = (a.x + b.x) / 2;
-        context.bezierCurveTo(mid, a.y, mid, b.y, b.x, b.y);
-        context.stroke();
-      });
-      const fontSize = width < 520 ? 11 : 13;
-      context.font = `500 ${fontSize}px JetBrains Mono, monospace`;
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      points.forEach((point) => {
-        const boxW = context.measureText(point.label).width + (width < 520 ? 14 : 22);
-        const boxH = width < 520 ? 24 : 28;
-        const hot = Math.hypot(point.x - mouse.x, point.y - mouse.y) < 50 || point === drag;
-        context.fillStyle = hot ? accent : card;
-        context.strokeStyle = hot ? accent : ink;
-        context.lineWidth = 1.2;
-        const radius = 8;
-        const x = point.x - boxW / 2;
-        const y = point.y - boxH / 2;
-        context.beginPath();
-        context.moveTo(x + radius, y);
-        context.arcTo(x + boxW, y, x + boxW, y + boxH, radius);
-        context.arcTo(x + boxW, y + boxH, x, y + boxH, radius);
-        context.arcTo(x, y + boxH, x, y, radius);
-        context.arcTo(x, y, x + boxW, y, radius);
-        context.fill();
-        context.stroke();
-        context.fillStyle = hot ? card : ink;
-        context.fillText(point.label, point.x, point.y + 1);
-      });
-    };
-
-    const step = () => {
-      time += 0.012;
-      points.forEach((point, index) => {
-        if (point === drag) return;
-        const tx = width * point.hx + Math.sin(time + index) * 4;
-        const ty = height * point.hy + Math.cos(time * 1.3 + index) * 4;
-        const dx = point.x - mouse.x;
-        const dy = point.y - mouse.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance < 90 && distance > 0) {
-          point.vx += (dx / distance) * 1.2;
-          point.vy += (dy / distance) * 1.2;
-        }
-        point.vx += (tx - point.x) * 0.04;
-        point.vy += (ty - point.y) * 0.04;
-        point.vx *= 0.82;
-        point.vy *= 0.82;
-        point.x += point.vx;
-        point.y += point.vy;
-      });
-      draw();
-      frame = requestAnimationFrame(step);
-    };
-
-    const pos = (event) => {
-      const rect = canvas.getBoundingClientRect();
-      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    };
-    const down = (event) => {
-      const p = pos(event);
-      drag = points.find((point) => Math.hypot(point.x - p.x, point.y - p.y) < 46) || null;
-      if (drag) canvas.setPointerCapture?.(event.pointerId);
-    };
-    const move = (event) => {
-      const p = pos(event);
-      mouse.x = p.x;
-      mouse.y = p.y;
-      if (drag) {
-        drag.x = p.x;
-        drag.y = p.y;
-        drag.hx = width ? p.x / width : drag.hx;
-        drag.hy = height ? p.y / height : drag.hy;
-      }
-      if (reduce) draw();
-    };
-    const up = () => { drag = null; };
-    const leave = () => { mouse.x = -1e3; mouse.y = -1e3; if (reduce) draw(); };
-    canvas.addEventListener('pointerdown', down);
-    canvas.addEventListener('pointermove', move);
-    canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointerleave', leave);
-    window.addEventListener('resize', size);
-    if (reduce) draw();
-    else frame = requestAnimationFrame(step);
-
-    return () => {
-      cancelAnimationFrame(frame);
-      canvas.removeEventListener('pointerdown', down);
-      canvas.removeEventListener('pointermove', move);
-      canvas.removeEventListener('pointerup', up);
-      canvas.removeEventListener('pointerleave', leave);
-      window.removeEventListener('resize', size);
-    };
-  }, [nodes, edges, theme]);
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [nodes]);
 
   if (!nodes?.length) return null;
+
+  const linked = new Set();
+  (edges || []).forEach(([from, to]) => {
+    if (from === active || to === active) {
+      linked.add(from);
+      linked.add(to);
+    }
+  });
+
+  const move = (id, dx, dy) => {
+    const root = wrapRef.current;
+    const spot = spots[id];
+    if (!root || !spot) return;
+    const width = root.clientWidth;
+    const height = root.clientHeight;
+    const x = Math.min(Math.max(spot.x + dx, spot.w / 2 + 6), width - spot.w / 2 - 6);
+    const y = Math.min(Math.max(spot.y + dy, spot.h / 2 + 6), height - spot.h / 2 - 6);
+    setSpots((current) => ({ ...current, [id]: { ...spot, x, y } }));
+  };
+
+  const onPointerDown = (event, id) => {
+    const spot = spots[id];
+    const root = wrapRef.current;
+    if (!spot || !root) return;
+    const rect = root.getBoundingClientRect();
+    dragRef.current = {
+      id,
+      dx: event.clientX - rect.left - spot.x,
+      dy: event.clientY - rect.top - spot.y,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const onPointerMove = (event) => {
+    const drag = dragRef.current;
+    const root = wrapRef.current;
+    if (!drag || !root) return;
+    const rect = root.getBoundingClientRect();
+    setSpots((current) => {
+      const spot = current[drag.id];
+      if (!spot) return current;
+      const x = Math.min(Math.max(event.clientX - rect.left - drag.dx, spot.w / 2 + 6), rect.width - spot.w / 2 - 6);
+      const y = Math.min(Math.max(event.clientY - rect.top - drag.dy, spot.h / 2 + 6), rect.height - spot.h / 2 - 6);
+      return { ...current, [drag.id]: { ...spot, x, y } };
+    });
+  };
+  const onPointerUp = () => { dragRef.current = null; };
+
+  const onKey = (event, id) => {
+    const step = event.shiftKey ? 28 : 14;
+    const keys = { ArrowRight: [step, 0], ArrowLeft: [-step, 0], ArrowDown: [0, step], ArrowUp: [0, -step] };
+    const delta = keys[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    move(id, delta[0], delta[1]);
+  };
+
   return (
-    <figure className="d-map map">
-      <canvas ref={ref} role="img" aria-label={label} />
+    <figure className="d-map map" ref={wrapRef} aria-label={label}>
+      <svg aria-hidden="true">
+        {(edges || []).map(([from, to]) => {
+          const a = spots[from];
+          const b = spots[to];
+          if (!a || !b) return null;
+          const mid = (a.x + b.x) / 2;
+          const on = active && (from === active || to === active);
+          return (
+            <path
+              key={`${from}-${to}`}
+              d={`M ${a.x} ${a.y} C ${mid} ${a.y}, ${mid} ${b.y}, ${b.x} ${b.y}`}
+              className={on ? 'on' : undefined}
+            />
+          );
+        })}
+      </svg>
+      {nodes.map((node) => {
+        const spot = spots[node.id];
+        const names = (edges || [])
+          .filter(([from, to]) => from === node.id || to === node.id)
+          .map(([from, to]) => nodes.find((item) => item.id === (from === node.id ? to : from))?.label)
+          .filter(Boolean);
+        return (
+          <button
+            key={node.id}
+            type="button"
+            className={`d-map-node${linked.has(node.id) ? ' on' : ''}`}
+            data-id={node.id}
+            style={spot ? { left: spot.x, top: spot.y } : undefined}
+            aria-label={t('d.stackMove', { name: names.length ? `${node.label}, ${names.join(', ')}` : node.label })}
+            onPointerDown={(event) => onPointerDown(event, node.id)}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onKeyDown={(event) => onKey(event, node.id)}
+            onFocus={() => setActive(node.id)}
+            onBlur={() => setActive((current) => (current === node.id ? null : current))}
+            onPointerEnter={() => setActive(node.id)}
+            onPointerLeave={() => {
+              if (dragRef.current) return;
+              setActive((current) => (current === node.id ? null : current));
+            }}
+          >
+            <bdi>{node.label}</bdi>
+          </button>
+        );
+      })}
     </figure>
   );
 };

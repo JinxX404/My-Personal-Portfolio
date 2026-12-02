@@ -8,7 +8,7 @@ import { coverForProject } from 'lib/projectMedia';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 
-const WorkBlock = () => {
+const WorkBlock = ({ num = '01' }) => {
   const { projects } = useProjects();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang, lp, dir } = useI18n();
@@ -24,7 +24,7 @@ const WorkBlock = () => {
   return (
     <section className="d-sec" id="work">
       <div className="d-sh">
-        <h2 className="cond"><span className="num">01</span>{t('d.work')}</h2>
+        <h2 className="cond"><span className="num">{num}</span>{t('d.work')}</h2>
         {total > 0 && <Link to={lp('/projects')}>{t('d.allCount', { n: total })}</Link>}
       </div>
       <div className="d-pl pl">

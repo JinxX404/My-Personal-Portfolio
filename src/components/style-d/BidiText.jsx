@@ -1,5 +1,5 @@
 import React from 'react';
-import { bidiPieces } from 'lib/styleD.mjs';
+import { bidiPieces, isDateRange } from 'lib/styleD.mjs';
 
 /** Keep Latin terms in order inside Arabic, and keep و from sticking to them when a line wraps. */
 const BidiText = ({ text }) => {
@@ -16,7 +16,7 @@ const BidiText = ({ text }) => {
       );
     }
     if (part.type === 'latin') {
-      return <bdi dir="ltr" key={index}>{part.text}</bdi>;
+      return <bdi dir="ltr" className={isDateRange(part.text) ? 'bidi-range' : undefined} key={index}>{part.text}</bdi>;
     }
     return <span key={index}>{part.text}</span>;
   });

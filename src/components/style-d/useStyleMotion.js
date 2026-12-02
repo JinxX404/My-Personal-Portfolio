@@ -53,7 +53,7 @@ export function useStyleMotion(pathname) {
     // missed the mount (the page is lazy and arrives after this effect).
     const revealStuck = () => {
       const height = window.innerHeight;
-      document.querySelectorAll('.d-hero.hero-11 .tl, .d-hero.hero-11 .tl li, .d-hero.hero-11 .bio, .d-site .d-sh, .d-site .d-rv').forEach((el) => {
+      document.querySelectorAll('.d-hero.hero-11 .tl, .d-hero.hero-11 .tl li, .d-hero.hero-11 .bio, .d-hero.hero-11 .d-read, .d-site .d-sh, .d-site .d-rv').forEach((el) => {
         if (el.classList.contains('in')) return;
         const rect = el.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) return;
@@ -66,7 +66,7 @@ export function useStyleMotion(pathname) {
       document.querySelectorAll('.d-site .d-rv, .d-site .d-sh').forEach(watch);
       const heroFacts = document.querySelector('.d-hero.hero-11');
       if (heroFacts) {
-        heroFacts.querySelectorAll('.tl, .tl li, .bio').forEach((el) => {
+        heroFacts.querySelectorAll('.tl, .tl li, .bio, .d-read').forEach((el) => {
           if (!desktop || reduce) el.classList.add('in');
           else watch(el);
         });
@@ -117,7 +117,7 @@ export function useStyleMotion(pathname) {
     const revealTimers = [400, 1200].map((ms) => window.setTimeout(revealStuck, ms));
     // Last resort: nothing that motion hid is allowed to stay invisible.
     const hardReveal = window.setTimeout(() => {
-      document.querySelectorAll('.d-hero.hero-11 .tl, .d-hero.hero-11 .tl li, .d-hero.hero-11 .bio, .d-site .d-sh, .d-site .d-rv').forEach((el) => {
+      document.querySelectorAll('.d-hero.hero-11 .tl, .d-hero.hero-11 .tl li, .d-hero.hero-11 .bio, .d-hero.hero-11 .d-read, .d-site .d-sh, .d-site .d-rv').forEach((el) => {
         el.classList.add('in');
       });
     }, 4000);
