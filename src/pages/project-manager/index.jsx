@@ -89,6 +89,8 @@ const ProjectManager = () => {
     password: '',
     category: '',
     featured: false,
+    homePlacement: '',
+    homeOrder: '',
     tags: [],
     metaTitle: '',
     metaDescription: '',
@@ -144,6 +146,8 @@ const ProjectManager = () => {
             password: '',
             category: p.category || '',
             featured: p.featured || false,
+            homePlacement: p.home_placement === 'list' || p.home_placement === 'strip' ? p.home_placement : '',
+            homeOrder: p.home_order ?? '',
             tags: p.tags || [],
             metaTitle: p.meta_title || '',
             metaDescription: p.meta_description || '',
@@ -296,6 +300,10 @@ const ProjectManager = () => {
         technologies: formData.technologies?.length > 0 ? formData.technologies : [],
         publishing_status: isEditing ? (formData.publishingStatus || 'draft') : (isDraft ? 'draft' : (formData.publishingStatus || 'draft')),
         featured: formData.featured || false,
+        home_placement: formData.homePlacement === 'list' || formData.homePlacement === 'strip' ? formData.homePlacement : null,
+        home_order: formData.homeOrder === '' || formData.homeOrder === null || formData.homeOrder === undefined
+          ? null
+          : Number(formData.homeOrder),
         status: formData.status || 'draft',
         client: formData.client || null,
         project_type: formData.projectType || null,

@@ -53,6 +53,8 @@ export const projectSchema = z.object({
     .enum(["draft", "published", "archived"])
     .default("draft"),
   featured: z.boolean().default(false),
+  home_placement: z.enum(['list', 'strip']).optional().nullable().or(z.literal('')),
+  home_order: z.number().int().optional().nullable(),
   visibility: z.enum(["public", "private", "password"]).default("public"),
   tags: z.array(z.string()).optional().default([]),
   meta_title: z

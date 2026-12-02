@@ -120,6 +120,28 @@ export const fetchProjectBySlug = async (slug) => {
   }
 };
 
+const HOME_COLUMNS = ['home_placement', 'home_order'];
+
+/** Migration 011 is optional. A missing home_* column is stripped and the save is retried. */
+async function writeProjectRow(row, write) {
+  let result = await writeWithArabicFallback(row, write);
+  const text = `${result?.error?.code || ''} ${result?.error?.message || ''}`;
+  if (!result?.error || !/PGRST204|column/i.test(text)) return result;
+  const next = { ...row };
+  let changed = false;
+  for (const key of HOME_COLUMNS) {
+    if (key in next && text.includes(key)) {
+      delete next[key];
+      changed = true;
+    }
+  }
+  if (!changed) return result;
+  console.warn('Homepage placement columns are missing. Apply supabase/migrations/011_style_d.sql. Saved the rest of the project.');
+  result = await writeWithArabicFallback(next, write);
+  if (!result?.error) result.homeColumnsSkipped = true;
+  return result;
+}
+
 // ==================== CREATE OPERATIONS ====================
 
 export const createProject = async (projectData) => {
@@ -144,7 +166,7 @@ export const createProject = async (projectData) => {
   }
 
   try {
-    const result = await writeWithArabicFallback(projectData, (row) =>
+    const result = await writeProjectRow(projectData, (row) =>
       supabase.from("projects").insert([row]).select().single()
     );
 
@@ -178,7 +200,7 @@ export const updateProject = async (projectId, updates) => {
   }
 
   try {
-    const result = await writeWithArabicFallback(updates, (row) =>
+    const result = await writeProjectRow(updates, (row) =>
       supabase.from("projects").update(row).eq("id", projectId).select().single()
     );
 
