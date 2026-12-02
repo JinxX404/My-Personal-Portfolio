@@ -91,6 +91,45 @@ export function timelineKind(item) {
   return EDUCATION_HINT.test(blob) ? 'education' : 'experience';
 }
 
+/** Timeline rows split into experience and education. Empty title and body are dropped. */
+export function splitTimeline(items, lang = 'en') {
+  const experience = [];
+  const education = [];
+  (Array.isArray(items) ? items : []).forEach((raw, index) => {
+    if (!raw || typeof raw !== 'object') return;
+    const kind = timelineKind(raw);
+    const when = String(pick(raw, 'year', lang) || '').trim();
+    const body = String(pick(raw, 'description', lang) || '').trim();
+    const row = {
+      key: raw.id || index,
+      when,
+      title: kind === 'education' ? String(raw.title || '').trim() : String(pick(raw, 'title', lang) || '').trim(),
+      org: kind === 'education' ? String(raw.company || '').trim() : String(pick(raw, 'company', lang) || '').trim(),
+      body,
+      english: kind === 'education',
+    };
+    if (!row.title && !row.body) return;
+    (kind === 'education' ? education : experience).push(row);
+  });
+  return { experience, education };
+}
+
+const HOME_SECTION_DEFS = [
+  ['work', 'd.work'],
+  ['services', 'd.services'],
+  ['experience', 'd.experience'],
+  ['education', 'd.education'],
+  ['skills', 'd.skills'],
+  ['contact', 'nav.contact'],
+];
+
+/** Section nav with experience omitted, and numbers closed up, when that list is empty. */
+export function visibleHomeSections(hasExperience) {
+  return HOME_SECTION_DEFS
+    .filter(([id]) => id !== 'experience' || hasExperience)
+    .map(([id, key], index) => ({ id, key, num: String(index + 1).padStart(2, '0') }));
+}
+
 export function isListedProject(project) {
   return Boolean(project)
     && project.visibility !== 'private'

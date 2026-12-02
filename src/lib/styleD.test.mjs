@@ -15,6 +15,8 @@ import {
   projectTitle,
   shouldServeNotFound,
   splitDisplayName,
+  splitTimeline,
+  visibleHomeSections,
   stackPositions,
   timelineKind,
   trainingLabel,
@@ -89,6 +91,21 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('an all-education timeline hides Experience and renumbers the rest', () => {
+  const items = [
+    { title: 'Professional Web Development Track', company: 'ITI', description: 'Nine months.' },
+    { kind: 'education', title: 'Bachelor', company: 'University', description: 'Degree.' },
+  ];
+  const { experience, education } = splitTimeline(items, 'en');
+  assert.equal(experience.length, 0);
+  assert.equal(education.length, 2);
+  const hidden = visibleHomeSections(false).map((section) => `${section.num} ${section.id}`);
+  assert.deepEqual(hidden, ['01 work', '02 services', '03 education', '04 skills', '05 contact']);
+  const shown = visibleHomeSections(true).map((section) => section.id);
+  assert.ok(shown.includes('experience'));
+  assert.equal(visibleHomeSections(true).find((section) => section.id === 'education').num, '04');
 });
 
 test('mobile hero line includes experience when that field is set', () => {

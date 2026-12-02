@@ -5,7 +5,7 @@ import { pick } from 'i18n/content.mjs';
 import { contactRows } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 
-const ContactSection = ({ numbered = true }) => {
+const ContactSection = ({ numbered = true, num = '06' }) => {
   const { settings, socialLinks } = usePortfolioSettings();
   const { t, lang } = useI18n();
   const profile = settings?.profile || {};
@@ -20,7 +20,7 @@ const ContactSection = ({ numbered = true }) => {
     <section className={`d-sec d-ct${numbered ? '' : ' d-page'}`} id={numbered ? 'contact' : undefined}>
       {numbered && (
         <div className="d-sh">
-          <h2 className="cond"><span className="num">06</span>{t('nav.contact')}</h2>
+          <h2 className="cond"><span className="num">{num}</span>{t('nav.contact')}</h2>
         </div>
       )}
       <div className="body">
