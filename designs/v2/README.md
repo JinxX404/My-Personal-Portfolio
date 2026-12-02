@@ -18,12 +18,8 @@ The draft banner links to v1 at [https://mockup.moatazz.site/v1/](https://mockup
 
 ## Images
 
-The shared `site2/img/` directory was left out of the archive. Pages still reference it:
+Screenshots for this mockup are in `img/`. English pages load `img/<file>`. Arabic pages load `../img/<file>`.
 
-- English pages: `img/<file>`
-- Arabic pages: `../img/<file>`
-
-Files the HTML asks for: `avatar.jpg`, `f2827b86-hero.jpg`, `2a6ea3f4-hero.jpg`, `34e9d75c-hero.jpg`, `b2ff9f67-hero.jpg`, `2d61ed77-hero.jpg`, `4009f7f9-hero.jpg`, `71d67c99-hero.jpg`, `b15d7e3b-hero.jpg`, `6fa1ad60-hero.jpg`, `1e0bbd91-hero.jpg`, `eb422442-hero.jpg`, and `mostashar-1.jpg` through `mostashar-9.jpg`. The same filenames ship inside the v1 mockup's `img/` folder. Drop them in `img/` here and the screenshots show up. The HTML does not use Supabase storage URLs.
 
 ## Source
 
