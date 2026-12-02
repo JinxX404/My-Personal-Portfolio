@@ -1,6 +1,7 @@
 import React from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
+import { pick } from 'i18n/content.mjs';
 import {
   experienceLabel,
   heroBio,
@@ -12,11 +13,13 @@ import {
   trainingLabel,
 } from 'lib/styleD.mjs';
 
+const hasArabic = (value) => /[\u0600-\u06FF]/.test(value || '');
+
 const HeroBlock = () => {
   const { settings } = usePortfolioSettings();
   const { t, lang } = useI18n();
   const profile = settings?.profile || {};
-  const name = profile.full_name?.trim() || t('site.defaultName');
+  const name = String(pick(profile, 'full_name', lang) || '').trim() || t('site.defaultName');
   const { first, rest } = splitDisplayName(name, t('site.defaultName'));
   const firstGlyphs = nameGlyphs(first, 0);
   const restGlyphs = nameGlyphs(rest, firstGlyphs.length);
@@ -36,13 +39,13 @@ const HeroBlock = () => {
         <div className="d-bigwrap bigwrap">
           <h1 className="d-big big cond" aria-label={name}>
             <span aria-hidden="true">
-              <span className="w w1">
+              <span className="w w1" dir={hasArabic(first) ? undefined : 'ltr'}>
                 {firstGlyphs.map((glyph) => (
                   <span className="ch" style={{ '--i': glyph.i }} key={`a${glyph.i}`}>{glyph.ch}</span>
                 ))}
               </span>
               {rest && (
-                <span className="w w2">
+                <span className="w w2" dir={hasArabic(rest) ? undefined : 'ltr'}>
                   {restGlyphs.map((glyph) => (
                     <span className="ch" style={{ '--i': glyph.i }} key={`b${glyph.i}`}>{glyph.ch}</span>
                   ))}

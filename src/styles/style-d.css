@@ -147,6 +147,7 @@ html[lang="ar"] .d-big { font-size: clamp(64px, 13vw, 240px); line-height: 1.2; 
   overflow: hidden;
   vertical-align: top;
   padding-bottom: .04em;
+  unicode-bidi: isolate;
 }
 .d-big .w + .w { margin-inline-start: .16em; color: var(--acc); }
 .d-big .ch { display: inline-block; }
