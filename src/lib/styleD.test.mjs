@@ -8,6 +8,7 @@ import {
   bidiSegments,
   CANONICAL_ROLE,
   contactRows,
+  defaultStackEdges,
   displayRole,
   heroFacts,
   homeAbout,
@@ -17,6 +18,8 @@ import {
   mobileFactLine,
   normalizeTechName,
   partitionWork,
+  resolveStack,
+  separateBoxes,
   projectTitle,
   shouldServeNotFound,
   splitDisplayName,
@@ -201,6 +204,47 @@ test('a date range stays one left-to-right run', () => {
   assert.deepEqual(latin, ['ITI (Oct. 2025 – Aug. 2026)']);
   assert.ok(parts.some((part) => !part.latin && part.text.includes('أكملت')));
   assert.equal(parts[parts.length - 1].text, '.');
+});
+
+test('stack lines connect front end, C# and databases', () => {
+  const names = ['HTML', 'CSS3', 'JavaScript', 'React', 'ASP.NET MVC', 'ASP.NET API', 'Entity Framework Core', 'LINQ', 'PostgreSQL', 'SQL Server', 'Redis'];
+  const nodes = names.map((label) => ({ id: label, label }));
+  const edges = defaultStackEdges(nodes);
+  const pair = (a, b) => edges.some(([from, to]) => (from === a && to === b) || (from === b && to === a));
+  assert.ok(pair('HTML', 'CSS3'));
+  assert.ok(pair('ASP.NET MVC', 'ASP.NET API'));
+  assert.ok(pair('Entity Framework Core', 'SQL Server'));
+  assert.ok(pair('PostgreSQL', 'SQL Server'));
+  assert.ok(pair('SQL Server', 'Redis'));
+  const custom = defaultStackEdges([
+    { id: 'a', label: 'Django', related: ['Redis'] },
+    { id: 'b', label: 'Redis' },
+  ]);
+  assert.ok(custom.some(([from, to]) => (from === 'a' && to === 'b') || (from === 'b' && to === 'a')));
+});
+
+test('saved stack links win, and an empty map derives them', () => {
+  const saved = resolveStack({
+    nodes: [{ id: 'a', label: 'React', group: 'fe' }, { id: 'b', label: 'HTML', group: 'fe' }],
+    edges: [['a', 'b']],
+  }, {});
+  assert.deepEqual(saved.edges, [['a', 'b']]);
+  const derived = resolveStack(null, {
+    fe: { title: 'Frontend', skills: [{ id: 'h', name: 'HTML' }, { id: 'c', name: 'CSS3' }] },
+  });
+  assert.deepEqual(derived.edges, [['h', 'c']]);
+});
+
+test('stack boxes are pushed apart when their labels would overlap', () => {
+  const boxes = [
+    { id: 'a', x: 40, y: 40, w: 80, h: 28 },
+    { id: 'b', x: 50, y: 44, w: 80, h: 28 },
+  ];
+  const placed = separateBoxes(boxes, 400, 240, 8);
+  const [a, b] = placed;
+  const overlapX = (a.w + b.w) / 2 + 8 - Math.abs(b.x - a.x);
+  const overlapY = (a.h + b.h) / 2 + 8 - Math.abs(b.y - a.y);
+  assert.ok(overlapX <= 0.5 || overlapY <= 0.5);
 });
 
 test('stack map gives every node its own slot', () => {

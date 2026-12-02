@@ -505,11 +505,42 @@ html.anim .d-site .d-strip a.d-rv.in img { clip-path: inset(0 0 0 0); }
   aspect-ratio: 16/9;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--card);
+  background-color: var(--card);
+  background-image: radial-gradient(var(--line) 1.1px, transparent 1.2px);
+  background-size: 28px 28px;
   overflow: hidden;
   margin-top: 18px;
 }
-.d-map canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.d-map svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.d-map path { fill: none; stroke: var(--line); stroke-width: 1.4; }
+.d-map path.on { stroke: var(--acc); stroke-width: 2; }
+.d-map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 1.2px solid var(--node);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 4px 11px;
+  font: 500 13px 'JetBrains Mono', monospace;
+  cursor: grab;
+  white-space: nowrap;
+  touch-action: none;
+  user-select: none;
+  z-index: 1;
+}
+.d-map-node.on,
+.d-map-node:hover,
+.d-map-node:focus-visible {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--bg);
+  outline: none;
+  z-index: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .d-map path, .d-map-node { transition: none; }
+}
 .d-cap { margin-top: 8px; }
 .d-skl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-top: 22px; }
 .d-skl ul { margin-top: 8px; display: grid; gap: 3px; font-size: 15px; }
@@ -876,7 +907,8 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
   .d-srv { grid-template-columns: 1fr; }
   .d-erow { grid-template-columns: 1fr; gap: 4px; }
   .d-skl { grid-template-columns: 1fr 1fr; }
-  .d-map { aspect-ratio: 1/1; }
+  .d-map { aspect-ratio: auto; height: 640px; }
+  .d-map-node { font-size: 11px; padding: 3px 7px; }
   .d-ct .body { grid-template-columns: 1fr; gap: 20px; }
   .d-wrap { padding: 0 18px; }
   .d-summary { grid-template-columns: 1fr 1fr; }

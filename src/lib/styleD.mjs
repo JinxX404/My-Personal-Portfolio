@@ -288,7 +288,7 @@ export function groupForCategory(category) {
 }
 
 /**
- * Stack map nodes. A saved map wins. Otherwise the skill list is laid out by category, with no invented edges.
+ * Stack map nodes. A saved map wins. Links come from the saved edges, or from each skill's related list and the known families.
  */
 export function resolveStack(stackMap, categories) {
   const saved = Array.isArray(stackMap?.nodes) ? stackMap.nodes : [];
@@ -297,14 +297,15 @@ export function resolveStack(stackMap, categories) {
       id: String(node?.id || `n${index}`),
       label: normalizeTechName(node?.label || ''),
       group: ['fe', 'be', 'db', 'ops'].includes(node?.group) ? node.group : 'ops',
+      related: Array.isArray(node?.related) ? node.related : [],
     })).filter((node) => node.label);
     const ids = new Set(nodes.map((node) => node.id));
-    const edges = (Array.isArray(stackMap?.edges) ? stackMap.edges : [])
+    const savedEdges = (Array.isArray(stackMap?.edges) ? stackMap.edges : [])
       .map((edge) => (Array.isArray(edge) ? [String(edge[0]), String(edge[1])] : null))
       .filter((edge) => edge && ids.has(edge[0]) && ids.has(edge[1]) && edge[0] !== edge[1]);
     return {
       nodes,
-      edges,
+      edges: savedEdges.length ? savedEdges : defaultStackEdges(nodes),
       caption: String(stackMap?.caption || '').trim(),
       captionAr: String(stackMap?.caption_ar || '').trim(),
     };
@@ -317,12 +318,109 @@ export function resolveStack(stackMap, categories) {
     for (const skill of skills) {
       const label = normalizeTechName(skill?.name || '');
       if (!label) continue;
-      nodes.push({ id: String(skill.id || label), label, group });
-      if (nodes.length >= 12) break;
+      nodes.push({
+        id: String(skill.id || label),
+        label,
+        group,
+        related: Array.isArray(skill.related) ? skill.related : [],
+      });
     }
-    if (nodes.length >= 12) break;
   }
-  return { nodes, edges: [], caption: '', captionAr: '' };
+  return { nodes, edges: defaultStackEdges(nodes), caption: '', captionAr: '' };
+}
+
+const STACK_ORDERS = [
+  ['html', 'css3', 'css', 'javascript', 'typescript', 'react', 'angular', 'tailwindcss', 'tailwind', 'bootstrap'],
+  ['asp.net mvc', 'asp.net api', 'asp.net core', 'entity framework core', 'linq'],
+  ['postgresql', 'postgres', 'sql server', 'redis'],
+];
+
+const STACK_BRIDGES = [
+  ['entity framework core', 'sql server'],
+  ['asp.net api', 'react'],
+  ['asp.net api', 'angular'],
+  ['javascript', 'ajax'],
+];
+
+function stackKey(label) {
+  return normalizeTechName(String(label || '')).toLowerCase();
+}
+
+/** Lines between related tools. A node can name its own `related` labels. Otherwise the known families are linked in order. */
+export function defaultStackEdges(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const byKey = new Map();
+  list.forEach((node) => {
+    const key = stackKey(node.label);
+    if (key && !byKey.has(key)) byKey.set(key, node.id);
+  });
+  const idFor = (value) => {
+    const key = stackKey(value);
+    if (byKey.has(key)) return byKey.get(key);
+    return list.find((node) => node.id === value)?.id || null;
+  };
+  const edges = [];
+  const seen = new Set();
+  const add = (from, to) => {
+    if (!from || !to || from === to) return;
+    const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push([from, to]);
+  };
+  list.forEach((node) => {
+    (Array.isArray(node.related) ? node.related : []).forEach((other) => add(node.id, idFor(other)));
+  });
+  const linkOrder = (order) => {
+    const ids = order.map((key) => byKey.get(key)).filter(Boolean);
+    for (let index = 0; index < ids.length - 1; index += 1) add(ids[index], ids[index + 1]);
+  };
+  STACK_ORDERS.forEach(linkOrder);
+  STACK_BRIDGES.forEach(([from, to]) => add(byKey.get(from), byKey.get(to)));
+  return edges;
+}
+
+/** Push box centers apart so the rectangles do not sit on each other. */
+export function separateBoxes(boxes, width, height, gap = 8) {
+  const list = (Array.isArray(boxes) ? boxes : []).map((box) => ({ ...box }));
+  const pad = 6;
+  for (let pass = 0; pass < 80; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i];
+        const b = list[j];
+        const overlapX = (a.w + b.w) / 2 + gap - Math.abs(b.x - a.x);
+        const overlapY = (a.h + b.h) / 2 + gap - Math.abs(b.y - a.y);
+        if (overlapX <= 0 || overlapY <= 0) continue;
+        moved = true;
+        if (overlapX < overlapY) {
+          const push = overlapX / 2 + 0.25;
+          const sign = b.x === a.x ? (i % 2 ? 1 : -1) : Math.sign(b.x - a.x);
+          a.x -= sign * push;
+          b.x += sign * push;
+        } else {
+          const push = overlapY / 2 + 0.25;
+          const sign = b.y === a.y ? 1 : Math.sign(b.y - a.y);
+          a.y -= sign * push;
+          b.y += sign * push;
+        }
+      }
+    }
+    list.forEach((box) => {
+      const minX = pad + box.w / 2;
+      const maxX = Math.max(minX, width - pad - box.w / 2);
+      const minY = pad + box.h / 2;
+      const maxY = Math.max(minY, height - pad - box.h / 2);
+      const x = Math.min(Math.max(box.x, minX), maxX);
+      const y = Math.min(Math.max(box.y, minY), maxY);
+      if (x !== box.x || y !== box.y) moved = true;
+      box.x = x;
+      box.y = y;
+    });
+    if (!moved) break;
+  }
+  return list;
 }
 
 export function stackCaption(stack, lang, fallback) {
