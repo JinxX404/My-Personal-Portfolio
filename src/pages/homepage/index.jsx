@@ -5,6 +5,7 @@ import { sideIntro, sideLinks } from 'lib/styleD.mjs';
 import HeroBlock from 'components/style-d/HeroBlock';
 import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
+import { CareerBlocks, ServicesBlock } from 'components/style-d/InfoBlocks';
 
 const SECTIONS = [
   ['work', 'd.work'],
@@ -14,8 +15,6 @@ const SECTIONS = [
   ['skills', 'd.skills'],
   ['contact', 'nav.contact'],
 ];
-
-const BEFORE_SKILLS = ['services', 'experience', 'education'];
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
@@ -57,16 +56,8 @@ const Homepage = () => {
         </aside>
         <div className="d-main">
           <WorkBlock />
-          {BEFORE_SKILLS.map((id) => {
-            const index = SECTIONS.findIndex((section) => section[0] === id);
-            return (
-              <section className="d-sec" id={id} key={id}>
-                <div className="d-sh">
-                  <h2 className="cond"><span className="num">{String(index + 1).padStart(2, '0')}</span>{t(SECTIONS[index][1])}</h2>
-                </div>
-              </section>
-            );
-          })}
+          <ServicesBlock />
+          <CareerBlocks />
           <SkillsBlock />
           <section className="d-sec" id="contact">
             <div className="d-sh">
