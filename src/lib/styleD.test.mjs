@@ -9,6 +9,7 @@ import {
   CANONICAL_ROLE,
   contactRows,
   displayRole,
+  heroFacts,
   intersectsViewport,
   isListedProject,
   jobTitle,
@@ -128,6 +129,23 @@ test('an all-education timeline hides Experience and renumbers the rest', () => 
   const shown = visibleHomeSections(true).map((section) => section.id);
   assert.ok(shown.includes('experience'));
   assert.equal(visibleHomeSections(true).find((section) => section.id === 'education').num, '04');
+});
+
+test('hero facts leave out training on desktop and mobile', () => {
+  const profile = {
+    title: 'Full-Stack .NET Developer',
+    title_ar: 'مطوّر',
+    experience_label: '3 years',
+    location: 'Assiut, Egypt',
+    training: 'ITI, 2026',
+  };
+  const labels = heroFacts(profile, 'en', { role: 'Role', experience: 'Experience', basedIn: 'Based in' });
+  assert.deepEqual(labels.map((fact) => fact[0]), ['Role', 'Experience', 'Based in']);
+  assert.equal(heroFacts(profile, 'ar', { role: 'الدور', experience: 'الخبرة', basedIn: 'المكان' }).length, 3);
+  assert.equal(
+    mobileFactLine({ ...profile, experience_detail: '3 years of experience' }, 'en'),
+    'Assiut, Egypt · 3 years of experience',
+  );
 });
 
 test('mobile hero line includes experience when that field is set', () => {

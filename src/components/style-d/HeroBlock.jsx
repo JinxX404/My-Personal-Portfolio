@@ -4,14 +4,12 @@ import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import BidiText from './BidiText';
 import {
-  experienceLabel,
   heroBio,
+  heroFacts,
   jobTitle,
-  locationLabel,
   mobileFactLine,
   nameGlyphs,
   splitDisplayName,
-  trainingLabel,
 } from 'lib/styleD.mjs';
 
 const hasArabic = (value) => /[\u0600-\u06FF]/.test(value || '');
@@ -25,12 +23,11 @@ const HeroBlock = () => {
   const firstGlyphs = nameGlyphs(first, 0);
   const restGlyphs = nameGlyphs(rest, firstGlyphs.length);
   const role = jobTitle(profile, lang);
-  const facts = [
-    [t('d.role'), role, true],
-    [t('d.experience'), experienceLabel(profile, lang), false],
-    [t('d.basedIn'), locationLabel(profile, lang), false],
-    [t('d.training'), trainingLabel(profile), true],
-  ].filter(([, value]) => value);
+  const facts = heroFacts(profile, lang, {
+    role: t('d.role'),
+    experience: t('d.experience'),
+    basedIn: t('d.basedIn'),
+  });
   const bio = heroBio(profile, lang);
   const mobileLine = mobileFactLine(profile, lang);
 

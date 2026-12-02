@@ -76,6 +76,15 @@ export function locationLabel(profile, lang) {
   return String(pick(profile, 'location', lang) || '').trim();
 }
 
+/** Desktop hero facts. Training is not one of them. */
+export function heroFacts(profile, lang, labels) {
+  return [
+    [labels.role, jobTitle(profile, lang), true],
+    [labels.experience, experienceLabel(profile, lang), false],
+    [labels.basedIn, locationLabel(profile, lang), false],
+  ].filter(([, value]) => value);
+}
+
 /** "Assiut, Egypt · 3 years of experience" for the mobile hero. Either half can be missing. */
 export function mobileFactLine(profile, lang) {
   const place = locationLabel(profile, lang);
