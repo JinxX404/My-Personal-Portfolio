@@ -624,6 +624,17 @@ html[lang="ar"] .d-ct .lead {
   position: relative;
 }
 .d-clinks a > span { flex: 0 0 auto; }
+.d-clinks a .clabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.d-clinks a .cicon {
+  color: var(--mute);
+  flex-shrink: 0;
+  transition: color .2s;
+}
+.d-clinks a:hover .cicon { color: var(--acc); }
 .d-clinks a .cnum {
   flex: 1 0 auto;
   margin-inline-start: auto;

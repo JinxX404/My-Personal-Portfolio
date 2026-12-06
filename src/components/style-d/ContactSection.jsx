@@ -1,10 +1,20 @@
 import React from 'react';
+import { FileText, Github, Linkedin, Mail, MessageCircle, Phone } from 'lucide-react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import { contactRows } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 import { useContactPanel } from './ContactPanel';
+
+const ROW_ICONS = {
+  email: Mail,
+  cv: FileText,
+  linkedin: Linkedin,
+  github: Github,
+  phone: Phone,
+  whatsapp: MessageCircle,
+};
 
 const AVAILABILITY_KEYS = {
   available: 'availability.open',
@@ -44,18 +54,24 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
         </div>
         {rows.length > 0 && (
           <ul className="d-clinks">
-            {rows.map((row) => (
-              <li key={row.key}>
-                <a
-                  data-mag
-                  href={row.href}
-                  {...(row.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
-                >
-                  <span>{row.label}</span>
-                  {row.value && <bdi className="cnum" dir="ltr">{row.value}</bdi>}
-                </a>
-              </li>
-            ))}
+            {rows.map((row) => {
+              const Icon = ROW_ICONS[row.key];
+              return (
+                <li key={row.key}>
+                  <a
+                    data-mag
+                    href={row.href}
+                    {...(row.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
+                  >
+                    <span className="clabel">
+                      {Icon && <Icon size={17} strokeWidth={1.75} className="cicon" aria-hidden="true" />}
+                      <span>{row.label}</span>
+                    </span>
+                    {row.value && <bdi className="cnum" dir="ltr">{row.value}</bdi>}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         )}
         <button type="button" className="d-send" onClick={openContact}>{t('d.sendMessage')}</button>
