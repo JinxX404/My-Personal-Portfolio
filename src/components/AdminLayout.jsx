@@ -1,13 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import 'styles/admin-d.css';
 import Sidebar from 'pages/admin-dashboard/components/Sidebar';
 import Icon from 'components/AppIcon';
 import { useTheme } from 'context/ThemeContext';
+import { prefetchAdminPagesWhenIdle } from 'lib/routeChunks';
 
 const AdminLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { isDark, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    prefetchAdminPagesWhenIdle();
+  }, []);
 
   return (
     <div className="a-site">

@@ -33,19 +33,26 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [isConfigured] = useState(isSupabaseConfigured());
   const adminRequest = useRef(0);
+  const verifiedUserRef = useRef({ id: null, isAdmin: false });
 
-  const syncAdmin = useCallback((currentUser) => {
+  const syncAdmin = useCallback((currentUser, { silent = false } = {}) => {
     const requestId = ++adminRequest.current;
 
     if (!currentUser) {
+      verifiedUserRef.current = { id: null, isAdmin: false };
       setIsAdmin(false);
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    const alreadyVerifiedSameUser = verifiedUserRef.current.id === currentUser.id;
+    if (!silent && !alreadyVerifiedSameUser) {
+      setLoading(true);
+    }
+
     userIsAdmin(currentUser).then((admin) => {
       if (requestId !== adminRequest.current) return;
+      verifiedUserRef.current = { id: currentUser.id, isAdmin: admin };
       setIsAdmin(admin);
       setLoading(false);
     });
@@ -70,10 +77,14 @@ export const AuthProvider = ({ children }) => {
 
     getInitialSession();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, currentSession) => {
       setSession(currentSession);
       setUser(currentSession?.user ?? null);
-      syncAdmin(currentSession?.user ?? null);
+      // Browser tab focus / token refresh re-emits SIGNED_IN or TOKEN_REFRESHED for
+      // the same user; verify silently so AdminLayout never unmounts mid-edit.
+      syncAdmin(currentSession?.user ?? null, {
+        silent: event === 'TOKEN_REFRESHED' || verifiedUserRef.current.id === currentSession?.user?.id,
+      });
     });
 
     return () => {

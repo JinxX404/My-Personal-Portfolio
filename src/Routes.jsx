@@ -1,12 +1,12 @@
 // src/Routes.jsx
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes as RouterRoutes, Route, Navigate, Outlet, useParams, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Routes as RouterRoutes, Route, Navigate, Outlet, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Layout from "components/Layout";
 import AdminLayout from "components/AdminLayout";
 import ScrollToTop from "components/ScrollToTop";
 import ErrorBoundary from "components/ErrorBoundary";
 import RequireAuth from "components/RequireAuth";
-import { pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
+import { adminLoaders, pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
 import { I18nProvider, useI18n } from "i18n/I18nContext";
 
 // Lazy-loaded page imports for code splitting
@@ -21,14 +21,14 @@ const ForgotPassword = lazy(() => import("pages/forgot-password"));
 const NotFound = lazy(() => import("pages/not-found"));
 
 // Admin pages (protected)
-const AdminDashboard = lazy(() => import("pages/admin-dashboard"));
-const ProjectManager = lazy(() => import("pages/project-manager"));
-const SkillsManager = lazy(() => import("pages/admin-dashboard/components/SkillsManager"));
-const ProjectsManager = lazy(() => import("pages/admin-dashboard/components/ProjectsManager"));
-const SettingsManager = lazy(() => import("pages/admin-dashboard/components/SettingsManager"));
+const AdminDashboard = lazy(adminLoaders.overview);
+const ProjectManager = lazy(adminLoaders.projectEditor);
+const SkillsManager = lazy(adminLoaders.skills);
+const ProjectsManager = lazy(adminLoaders.projects);
+const SettingsManager = lazy(adminLoaders.settings);
 
-const MessagesManager = lazy(() => import("pages/admin-dashboard/components/MessagesManager"));
-const ServicesManager = lazy(() => import("pages/admin-dashboard/components/ServicesManager"));
+const MessagesManager = lazy(adminLoaders.messages);
+const ServicesManager = lazy(adminLoaders.services);
 
 // Old project URLs keep working but send visitors to the canonical address.
 const LegacyProjectRedirect = () => {
@@ -47,9 +47,17 @@ const LegacyProjectManagerRedirect = () => {
 // the next one is ready instead of being swapped for this spinner.
 const PageLoader = () => {
   const { t } = useI18n();
+  const { pathname } = useLocation();
+  const isAdminRoute = ['/admin', '/admin-dashboard', '/projects-manager', '/project-manager', '/messages-manager', '/skills-manager', '/services-manager', '/settings-manager'].some(
+    (prefix) => pathname.startsWith(prefix)
+  );
   return (
-    <div className="d-site min-h-screen flex items-center justify-center" role="status" aria-label={t('common.loading')}>
-      <p className="mono">{t('common.loading')}</p>
+    <div
+      className={`${isAdminRoute ? 'a-site' : 'd-site'} min-h-screen flex items-center justify-center`}
+      role="status"
+      aria-label={t('common.loading')}
+    >
+      <p className={isAdminRoute ? 'a-mono' : 'mono'}>{t('common.loading')}</p>
     </div>
   );
 };
@@ -94,7 +102,9 @@ const Routes = () => {
                 element={
                   <RequireAuth>
                     <AdminLayout>
-                      <Outlet />
+                      <Suspense fallback={<div className="py-20 text-center"><p className="a-mono">Loading…</p></div>}>
+                        <Outlet />
+                      </Suspense>
                     </AdminLayout>
                   </RequireAuth>
                 }

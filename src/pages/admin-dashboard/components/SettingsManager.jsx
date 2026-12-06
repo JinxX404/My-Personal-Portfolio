@@ -8,16 +8,14 @@ import SocialLinksTabDynamic from './settings-tabs/SocialLinksTabDynamic';
 import SiteSettingsTab from './settings-tabs/SiteSettingsTab';
 import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
-import StackMapTab from './settings-tabs/StackMapTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
 
 const TABS = [
   { id: 'profile', label: 'Profile', slice: 'profile', placement: '/about-story', placementLabel: 'ABOUT & HOME', bilingual: true },
   { id: 'social', label: 'Social Links', slice: 'social_links', placement: '/contact-hub', placementLabel: 'CONTACT HUB', bilingual: false },
-  { id: 'site', label: 'Site & Flags', slice: 'site_settings', placement: '/', placementLabel: 'HOME & GLOBAL', bilingual: true },
+  { id: 'site', label: 'Site Identity', slice: 'site_settings', placement: '/', placementLabel: 'HOME & GLOBAL', bilingual: true },
   { id: 'seo', label: 'SEO', slice: 'seo_settings', placement: '/', placementLabel: 'META & OG', bilingual: true },
   { id: 'career', label: 'Career', slice: 'career_data', placement: '/about-story', placementLabel: 'TIMELINE', bilingual: true },
-  { id: 'stack', label: 'Stack Map', slice: 'site_settings', placement: '/#skills', placementLabel: 'SKILLS CANVAS', bilingual: true },
 ];
 
 const SettingsManager = () => {
@@ -68,7 +66,6 @@ const SettingsManager = () => {
         site: { site_settings: siteSettings },
         seo: { seo_settings: seoSettings },
         career: { career_data: careerData },
-        stack: { site_settings: siteSettings },
       };
 
       const result = await updateSettings({
@@ -192,9 +189,6 @@ const SettingsManager = () => {
       )}
       {activeTab === 'career' && (
         <CareerDataTab careerData={careerData} onChange={setCareerData} langMode={langMode} />
-      )}
-      {activeTab === 'stack' && (
-        <StackMapTab settings={siteSettings} onChange={setSiteSettings} langMode={langMode} />
       )}
 
       <ConfirmSheet

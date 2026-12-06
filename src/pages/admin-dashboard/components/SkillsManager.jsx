@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import BilingualField, { ArabicMissingBadge } from 'components/admin/BilingualField';
 import { missingArabic, SKILL_CATEGORY_SPEC } from '../../../i18n/content.mjs';
@@ -9,10 +10,13 @@ import {
   Sheet,
 } from 'components/admin/AdminPrimitives';
 import { useSkills } from 'context/SkillsContext';
+import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useToast } from 'context/ToastContext';
+import StackMapTab, { EMPTY_STACK_MAP } from './settings-tabs/StackMapTab';
 
 const SkillsManager = () => {
-  const { success } = useToast();
+  const location = useLocation();
+  const toast = useToast();
   const {
     skillCategories,
     addCategory,
@@ -23,6 +27,15 @@ const SkillsManager = () => {
     deleteSkill,
     resyncFromDatabase,
   } = useSkills();
+  const { settings, updateSettings } = usePortfolioSettings();
+
+  const [tab, setTab] = useState(location.state?.tab === 'stack' ? 'stack' : 'skills');
+  const [langMode, setLangMode] = useState('both');
+  const [stackDraft, setStackDraft] = useState(() => ({
+    ...EMPTY_STACK_MAP,
+    ...(settings?.site_settings?.stack_map || {}),
+  }));
+  const [savingStack, setSavingStack] = useState(false);
 
   const [editingCategory, setEditingCategory] = useState(null);
   const [editingSkill, setEditingSkill] = useState(null);
@@ -44,6 +57,67 @@ const SkillsManager = () => {
     name_ar: '',
   });
 
+  useEffect(() => {
+    if (location.state?.tab === 'stack' || location.state?.tab === 'skills') {
+      setTab(location.state.tab);
+    }
+  }, [location.state?.tab]);
+
+  useEffect(() => {
+    setStackDraft({
+      ...EMPTY_STACK_MAP,
+      ...(settings?.site_settings?.stack_map || {}),
+    });
+  }, [settings?.site_settings?.stack_map]);
+
+  const handleSaveStackMap = async () => {
+    setSavingStack(true);
+    try {
+      const cleanNodes = (stackDraft.nodes || [])
+        .map((n, index) => ({
+          id: String(n?.id || `n${index}`),
+          label: String(n?.label || '').trim(),
+          group: ['fe', 'be', 'db', 'ops'].includes(n?.group) ? n.group : 'ops',
+        }))
+        .filter((n) => n.label.length > 0);
+
+      const validIds = new Set(cleanNodes.map((n) => n.id));
+      const cleanEdges = (stackDraft.edges || []).filter(
+        (e) => Array.isArray(e) && validIds.has(e[0]) && validIds.has(e[1]) && e[0] !== e[1]
+      );
+
+      const cleanedMap = {
+        nodes: cleanNodes,
+        edges: cleanEdges,
+        caption: String(stackDraft.caption || '').trim(),
+        caption_ar: String(stackDraft.caption_ar || '').trim(),
+      };
+
+      const result = await updateSettings({
+        ...settings,
+        site_settings: {
+          ...(settings.site_settings || {}),
+          stack_map: cleanedMap,
+        },
+      });
+
+      if (!result?.success) {
+        throw new Error(result?.error || 'Could not save Stack Map.');
+      }
+
+      setStackDraft(cleanedMap);
+      toast.success(
+        cleanNodes.length
+          ? `Stack Map saved (${cleanNodes.length} nodes · ${cleanEdges.length} links).`
+          : 'Stack Map saved (using automatic layout from Skills).'
+      );
+    } catch (error) {
+      toast.error(error.message || 'Failed to save Stack Map.');
+    } finally {
+      setSavingStack(false);
+    }
+  };
+
   const handleAddCategory = () => {
     if (categoryForm.key && categoryForm.title) {
       addCategory(categoryForm.key, {
@@ -55,7 +129,7 @@ const SkillsManager = () => {
       });
       setCategoryForm({ key: '', title: '', title_ar: '' });
       setShowCategorySheet(false);
-      success('Skill category added.');
+      toast.success('Skill category added.');
     }
   };
 
@@ -68,7 +142,7 @@ const SkillsManager = () => {
       setEditingCategory(null);
       setCategoryForm({ key: '', title: '', title_ar: '' });
       setShowCategorySheet(false);
-      success('Skill category updated.');
+      toast.success('Skill category updated.');
     }
   };
 
@@ -88,7 +162,7 @@ const SkillsManager = () => {
       addSkill(selectedCategory, { ...skillForm, level: 50, icon: 'Code' });
       setSkillForm({ name: '', name_ar: '' });
       setShowSkillSheet(false);
-      success('Skill added.');
+      toast.success('Skill added.');
     }
   };
 
@@ -98,7 +172,7 @@ const SkillsManager = () => {
       setEditingSkill(null);
       setSkillForm({ name: '', name_ar: '' });
       setShowSkillSheet(false);
-      success('Skill updated.');
+      toast.success('Skill updated.');
     }
   };
 
@@ -125,13 +199,19 @@ const SkillsManager = () => {
     try {
       if (confirmState.type === 'resync') {
         await resyncFromDatabase();
-        success('Skills resynced from Supabase.');
+        toast.success('Skills resynced from Supabase.');
       } else if (confirmState.type === 'delete-category') {
         deleteCategory(confirmState.categoryKey);
-        success('Category deleted.');
+        toast.success('Category deleted.');
       } else if (confirmState.type === 'delete-skill') {
         deleteSkill(confirmState.categoryKey, confirmState.skillId);
-        success('Skill removed.');
+        toast.success('Skill removed.');
+      } else if (confirmState.type === 'revert-stack') {
+        setStackDraft({
+          ...EMPTY_STACK_MAP,
+          ...(settings?.site_settings?.stack_map || {}),
+        });
+        toast.info('Reverted Stack Map changes.');
       }
       setConfirmState(null);
     } finally {
@@ -149,32 +229,100 @@ const SkillsManager = () => {
         placement="/#skills"
         placementLabel="SKILLS CANVAS"
         right={
-          <>
-            <button
-              type="button"
-              onClick={() => setConfirmState({ type: 'resync' })}
-              className="a-btn a-btn-secondary"
-            >
-              <Icon name="RefreshCw" size={14} />
-              <span>Resync DB</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCategoryForm({ key: '', title: '', title_ar: '' });
-                setEditingCategory(null);
-                setShowCategorySheet(true);
-              }}
-              className="a-btn a-btn-primary"
-            >
-              <Icon name="Plus" size={14} />
-              <span>Add Category</span>
-            </button>
-          </>
+          tab === 'skills' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setConfirmState({ type: 'resync' })}
+                className="a-btn a-btn-secondary"
+              >
+                <Icon name="RefreshCw" size={14} />
+                <span>Resync DB</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryForm({ key: '', title: '', title_ar: '' });
+                  setEditingCategory(null);
+                  setShowCategorySheet(true);
+                }}
+                className="a-btn a-btn-primary"
+              >
+                <Icon name="Plus" size={14} />
+                <span>Add Category</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="a-seg" role="group" aria-label="Language view">
+                {[
+                  { id: 'both', label: 'EN + AR' },
+                  { id: 'en', label: 'EN' },
+                  { id: 'ar', label: 'AR' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLangMode(opt.id)}
+                    className={langMode === opt.id ? 'is-active' : ''}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmState({ type: 'revert-stack' })}
+                className="a-btn a-btn-secondary"
+              >
+                Revert
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveStackMap}
+                disabled={savingStack}
+                className="a-btn a-btn-primary"
+              >
+                {savingStack ? 'Saving…' : 'Save Stack Map'}
+              </button>
+            </>
+          )
         }
       />
 
-      {categoryEntries.length === 0 ? (
+      <div className="a-tabs" role="tablist" aria-label="Skills views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'skills'}
+          onClick={() => setTab('skills')}
+          className={`a-tab ${tab === 'skills' ? 'is-active' : ''}`}
+        >
+          <span>Categories &amp; Skills</span>
+          <span className="a-mono">({categoryEntries.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'stack'}
+          onClick={() => setTab('stack')}
+          className={`a-tab ${tab === 'stack' ? 'is-active' : ''}`}
+        >
+          <span>Stack Map</span>
+          {stackDraft.nodes?.length > 0 && (
+            <span className="a-mono">({stackDraft.nodes.length})</span>
+          )}
+        </button>
+      </div>
+
+      {tab === 'stack' ? (
+        <StackMapTab
+          stackMap={stackDraft}
+          onChange={setStackDraft}
+          skillCategories={skillCategories}
+          langMode={langMode}
+        />
+      ) : categoryEntries.length === 0 ? (
         <AdminEmpty
           title="NO SKILL CATEGORIES YET"
           description="Group technical capabilities into clear categories rendered in Home #skills."
@@ -401,19 +549,29 @@ const SkillsManager = () => {
         title={
           confirmState?.type === 'resync'
             ? 'Resync Skills from Database'
-            : confirmState?.type === 'delete-category'
-              ? 'Delete Skill Category'
-              : 'Remove Skill'
+            : confirmState?.type === 'revert-stack'
+              ? 'Revert Stack Map'
+              : confirmState?.type === 'delete-category'
+                ? 'Delete Skill Category'
+                : 'Remove Skill'
         }
         description={
           confirmState?.type === 'resync'
             ? 'Clear local cached skill state and reload categories directly from Supabase?'
-            : confirmState?.type === 'delete-category'
-              ? `Permanently delete category "${confirmState.label}" and all skills inside it?`
-              : `Remove "${confirmState?.label || 'this skill'}" from the category?`
+            : confirmState?.type === 'revert-stack'
+              ? 'Discard unsaved Stack Map edits and restore the last saved map?'
+              : confirmState?.type === 'delete-category'
+                ? `Permanently delete category "${confirmState.label}" and all skills inside it?`
+                : `Remove "${confirmState?.label || 'this skill'}" from the category?`
         }
-        confirmLabel={confirmState?.type === 'resync' ? 'Resync DB' : 'Delete'}
-        danger={confirmState?.type !== 'resync'}
+        confirmLabel={
+          confirmState?.type === 'resync'
+            ? 'Resync DB'
+            : confirmState?.type === 'revert-stack'
+              ? 'Revert'
+              : 'Delete'
+        }
+        danger={confirmState?.type !== 'resync' && confirmState?.type !== 'revert-stack'}
         busy={confirmBusy}
       />
     </div>

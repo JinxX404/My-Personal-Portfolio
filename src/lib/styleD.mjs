@@ -426,7 +426,12 @@ export function resolveStack(stackMap, categories) {
       });
     }
   }
-  return { nodes, edges: defaultStackEdges(nodes), caption: '', captionAr: '' };
+  return {
+    nodes,
+    edges: defaultStackEdges(nodes),
+    caption: String(stackMap?.caption || '').trim(),
+    captionAr: String(stackMap?.caption_ar || '').trim(),
+  };
 }
 
 const STACK_ORDERS = [

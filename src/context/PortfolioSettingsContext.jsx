@@ -143,7 +143,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
     loadSettings();
   }, [loadSettings]);
 
-  const updateSettings = async (newSettings) => {
+  const updateSettings = useCallback(async (newSettings) => {
     try {
       // Get the existing record
       const { data: existing, error: fetchError } = await supabase
@@ -189,7 +189,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
     } catch (err) {
       return { success: false, error: err.message };
     }
-  };
+  }, []);
 
   const value = useMemo(() => ({
     settings,
