@@ -91,7 +91,7 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   // Defaults are Helmet-owned, so the app replaces them (no duplicate English description on /ar).
   for (const line of block.split('\n').filter((l) => l.includes('<meta'))) assert.ok(line.includes('data-rh="true"'), line);
   const out = injectHead(html, buildPreview({ pathname: '/ar/services', settings: SETTINGS }));
-  assert.ok(out.startsWith('<!doctype html>\n<html lang="ar" dir="rtl">'));
+  assert.ok(out.replace(/\r\n/g, '\n').startsWith('<!doctype html>\n<html lang="ar" dir="rtl">'));
   assert.equal((out.match(/name="description"/g) || []).length, 1);
   assert.equal((out.match(/<title>/g) || []).length, 1);
   assert.ok(out.includes('الخدمات — شخص تجريبي'));
