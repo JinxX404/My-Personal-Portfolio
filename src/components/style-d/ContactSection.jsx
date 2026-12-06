@@ -6,12 +6,19 @@ import { contactRows } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 import { useContactPanel } from './ContactPanel';
 
+const AVAILABILITY_KEYS = {
+  available: 'availability.open',
+  busy: 'availability.busy',
+  unavailable: 'availability.closed',
+};
+
 const ContactSection = ({ numbered = true, num = '06' }) => {
   const { settings, socialLinks } = usePortfolioSettings();
   const { t, lang } = useI18n();
   const openContact = useContactPanel();
   const profile = settings?.profile || {};
   const headline = String(pick(profile, 'contact_headline', lang) || '').trim() || t('d.emailLead');
+  const availability = profile?.availability && AVAILABILITY_KEYS[profile.availability] ? profile.availability : null;
   const rows = contactRows(profile, socialLinks || {}, {
     email: t('d.email'),
     phone: t('d.phone'),
@@ -26,7 +33,15 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
         </div>
       )}
       <div className="body">
-        <h3 className="lead">{lang === 'ar' ? <BidiText text={headline} /> : headline}</h3>
+        <div>
+          {availability && (
+            <p className="d-avail mono" data-state={availability}>
+              <i aria-hidden="true" />
+              <span>{t(AVAILABILITY_KEYS[availability])}</span>
+            </p>
+          )}
+          <h3 className="lead">{lang === 'ar' ? <BidiText text={headline} /> : headline}</h3>
+        </div>
         {rows.length > 0 && (
           <ul className="d-clinks">
             {rows.map((row) => (

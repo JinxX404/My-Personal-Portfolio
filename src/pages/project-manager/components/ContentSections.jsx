@@ -50,7 +50,7 @@ const ContentSections = ({ formData, setFormData, langMode = 'both' }) => {
   };
 
   return (
-    <div className="a-panel mt-6">
+    <div className="a-panel">
       <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
         <div>
           <h2 className="a-cond text-lg">Custom Sections</h2>

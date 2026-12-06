@@ -12,14 +12,12 @@ import { SectionHeader, StatusMark } from 'components/admin/AdminPrimitives';
 import BasicInformation from './components/BasicInformation';
 import VisualAssets from './components/VisualAssets';
 import TechnicalDetails from './components/TechnicalDetails';
-import CaseStudyContent from './components/CaseStudyContent';
 import PublishingOptions from './components/PublishingOptions';
 import ShareImagePanel from './components/ShareImagePanel';
 import ContentSections from './components/ContentSections';
 
 const AR_FIELDS = [
   'title_ar', 'description_ar', 'client_ar',
-  'problem_ar', 'solution_ar', 'results_ar',
   'meta_title_ar', 'meta_description_ar',
 ];
 const emptyArabic = () => Object.fromEntries(AR_FIELDS.map((key) => [key, '']));
@@ -29,7 +27,6 @@ const arabicOrNull = (value) => (typeof value === 'string' && value.trim() ? val
 const SECTION_OF_FIELD = {
   title: 'basic', description: 'basic', client: 'basic',
   content_sections: 'story',
-  problem: 'story', solution: 'story', results: 'story', testimonials: 'story',
   meta_title: 'publish', meta_description: 'publish',
 };
 const sectionOfPath = (path) => SECTION_OF_FIELD[path.split(/[.[]/)[0]] || 'basic';
@@ -61,11 +58,6 @@ const ProjectManager = () => {
     technologies: [],
     repositoryUrl: '',
     demoUrl: '',
-    problem: '',
-    solution: '',
-    results: '',
-    testimonials: [],
-    enableCaseStudy: false,
     publishingStatus: 'draft',
     visibility: 'public',
     category: '',
@@ -107,10 +99,6 @@ const ProjectManager = () => {
             technologies: p.technologies || [],
             repositoryUrl: p.repository_url || '',
             demoUrl: p.demo_url || '',
-            problem: p.problem || '',
-            solution: p.solution || '',
-            results: p.results || '',
-            testimonials: p.testimonials || [],
             publishingStatus: p.publishing_status || 'draft',
             visibility: p.visibility === 'private' ? 'private' : 'public',
             category: p.category || '',
@@ -121,7 +109,6 @@ const ProjectManager = () => {
             metaTitle: p.meta_title || '',
             metaDescription: p.meta_description || '',
             content_sections: p.content_sections || [],
-            enableCaseStudy: p.enable_case_study || false,
             shareImage: p.share_image || '',
             shareImageAr: p.share_image_ar || '',
             ...Object.fromEntries(AR_FIELDS.map((key) => [key, p[key] || ''])),
@@ -143,7 +130,7 @@ const ProjectManager = () => {
   const sections = [
     { id: 'basic', num: '01', label: 'Identity & Stack' },
     { id: 'media', num: '02', label: 'Media' },
-    { id: 'story', num: '03', label: 'Case Study & Sections' },
+    { id: 'story', num: '03', label: 'Sections' },
     { id: 'publish', num: '04', label: 'Placement & SEO' },
   ];
 
@@ -155,12 +142,6 @@ const ProjectManager = () => {
     description_ar: formData.description_ar,
     client: formData.client,
     client_ar: formData.client_ar,
-    ...(formData.enableCaseStudy ? {
-      problem: formData.problem, problem_ar: formData.problem_ar,
-      solution: formData.solution, solution_ar: formData.solution_ar,
-      results: formData.results, results_ar: formData.results_ar,
-      testimonials: formData.testimonials,
-    } : {}),
     meta_title: formData.metaTitle,
     meta_title_ar: formData.meta_title_ar,
     meta_description: formData.metaDescription,
@@ -252,10 +233,6 @@ const ProjectManager = () => {
         end_date: formData.endDate || null,
         repository_url: formData.repositoryUrl || null,
         demo_url: formData.demoUrl || null,
-        enable_case_study: formData.enableCaseStudy || false,
-        problem: formData.enableCaseStudy ? (formData.problem || null) : null,
-        solution: formData.enableCaseStudy ? (formData.solution || null) : null,
-        results: formData.enableCaseStudy ? (formData.results || null) : null,
         visibility: formData.visibility || 'public',
         tags: formData.tags?.length > 0 ? formData.tags : [],
         meta_title: formData.metaTitle || null,
@@ -263,13 +240,9 @@ const ProjectManager = () => {
         hero_images: heroImages,
         screenshots,
         content_sections: formData.content_sections || [],
-        testimonials: formData.testimonials || [],
         title_ar: arabicOrNull(formData.title_ar),
         description_ar: arabicOrNull(formData.description_ar),
         client_ar: arabicOrNull(formData.client_ar),
-        problem_ar: formData.enableCaseStudy ? arabicOrNull(formData.problem_ar) : null,
-        solution_ar: formData.enableCaseStudy ? arabicOrNull(formData.solution_ar) : null,
-        results_ar: formData.enableCaseStudy ? arabicOrNull(formData.results_ar) : null,
         meta_title_ar: arabicOrNull(formData.meta_title_ar),
         meta_description_ar: arabicOrNull(formData.meta_description_ar),
       };
@@ -472,10 +445,7 @@ const ProjectManager = () => {
           )}
 
           {activeSection === 'story' && (
-            <>
-              <CaseStudyContent formData={formData} setFormData={setFormData} langMode={langMode} />
-              <ContentSections formData={formData} setFormData={setFormData} langMode={langMode} />
-            </>
+            <ContentSections formData={formData} setFormData={setFormData} langMode={langMode} />
           )}
 
           {activeSection === 'publish' && (

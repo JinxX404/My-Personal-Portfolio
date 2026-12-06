@@ -31,7 +31,7 @@ export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {},
   projects
     .filter((project) => project.publishing_status !== 'draft')
     .forEach((project) => {
-      const source = project.enable_case_study ? project : { ...project, problem: null, solution: null, results: null, testimonials: [] };
+      const source = { ...project, problem: null, solution: null, results: null, testimonials: [] };
       const missing = missingArabic(source, PROJECT_SPEC);
       if (missing.length) items.push({ key: `project-${project.id}`, kind: 'project', label: project.title || 'Untitled project', missing, to: `/admin/projects/${project.id}` });
     });

@@ -209,22 +209,6 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           placeholderAr="3 سنوات خبرة"
         />
 
-        <div className="md:col-span-2">
-          <BilingualField
-            mode={langMode}
-            label="Training"
-            value={settings.training}
-            valueAr={settings.training_ar}
-            onChange={(value) => onChange({ ...settings, training: value })}
-            onChangeAr={(value) => onChange({ ...settings, training_ar: value })}
-            placeholder="ITI, 2026"
-            placeholderAr="يبقى الاسم بالإنجليزية في الموقع العربي"
-          />
-          <p className="text-xs mt-1">
-            Shown as written on both English and Arabic pages so names like ITI stay exact.
-          </p>
-        </div>
-
         <BilingualField
           className="md:col-span-2"
           mode={langMode}

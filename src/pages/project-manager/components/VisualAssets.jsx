@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import Icon from 'components/AppIcon';
 import { useToast } from 'context/ToastContext';
-import { explicitLayout, MAX_SCREENSHOTS } from 'lib/screenshotLayout.mjs';
+import { MAX_SCREENSHOTS } from 'lib/screenshotLayout.mjs';
 
 const assetSource = (image) => {
   if (typeof image === 'string') return image.trim();
@@ -27,14 +27,7 @@ const assetLabel = (item, idx) => {
   return `Image ${idx + 1}`;
 };
 
-const LAYOUT_OPTIONS = [
-  { value: 'auto', label: 'Auto', title: 'Detect frame automatically' },
-  { value: 'scroll', label: 'Scroll', title: 'Full-page scroll frame' },
-  { value: 'phone', label: 'Phone', title: 'Phone frame' },
-  { value: 'tile', label: 'Tile', title: 'Standard tile' },
-];
-
-const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, setFormData, allowLayout = false }) => {
+const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, setFormData, reorderable = false }) => {
   const toast = useToast();
   const [dragActive, setDragActive] = useState(false);
   const images = formData?.[zone] || [];
@@ -92,19 +85,6 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
       const target = index + direction;
       if (target < 0 || target >= imgs.length) return prev;
       [imgs[index], imgs[target]] = [imgs[target], imgs[index]];
-      return { ...prev, [zone]: imgs };
-    });
-  }, [zone, setFormData]);
-
-  const setImageLayout = useCallback((index, layout) => {
-    setFormData((prev) => {
-      const imgs = [...(prev?.[zone] || [])];
-      const current = imgs[index];
-      if (typeof current === 'string') {
-        imgs[index] = layout && layout !== 'auto' ? { url: current, layout } : current;
-      } else if (current && typeof current === 'object') {
-        imgs[index] = { ...current, layout: layout || 'auto' };
-      }
       return { ...prev, [zone]: imgs };
     });
   }, [zone, setFormData]);
@@ -217,7 +197,7 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
 
                 <div className="p-2.5 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--line)', background: 'var(--card)' }}>
                   <p className="a-mono truncate">{label}</p>
-                  {allowLayout && (
+                  {reorderable && (
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
@@ -242,30 +222,6 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
                     </div>
                   )}
                 </div>
-
-                {allowLayout && (
-                  <div className="px-2.5 pb-2.5 flex items-center gap-1" style={{ background: 'var(--card)' }}>
-                    {LAYOUT_OPTIONS.map((opt) => {
-                      const active = (explicitLayout(image) || 'auto') === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setImageLayout(idx, opt.value)}
-                          title={opt.title}
-                          className="flex-1 py-1 text-[10px] a-mono border transition-colors"
-                          style={
-                            active
-                              ? { background: 'var(--ink)', color: 'var(--bg)', borderColor: 'var(--ink)', borderRadius: '6px' }
-                              : { background: 'transparent', color: 'var(--mute)', borderColor: 'var(--line)', borderRadius: '6px' }
-                          }
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             );
           })}
@@ -293,12 +249,12 @@ const VisualAssets = ({ formData, setFormData }) => (
     <DropZone
       zone="screenshots"
       title="Screenshots"
-      description="Case study gallery shots; set Full / Wide / Pair layout per shot"
+      description="Case study gallery shots"
       accept="image/*"
       maxFiles={MAX_SCREENSHOTS}
       formData={formData}
       setFormData={setFormData}
-      allowLayout
+      reorderable
     />
   </div>
 );

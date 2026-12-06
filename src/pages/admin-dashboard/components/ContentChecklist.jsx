@@ -13,9 +13,6 @@ export const projectGaps = (project) => {
   if (!projectCover(project)) gaps.push('cover image');
   if (!hasText(project.description, 40)) gaps.push('short description');
   if (!hasItems(project.technologies)) gaps.push('tech stack');
-  if (project.enable_case_study !== false && (!hasText(project.problem) || !hasText(project.solution))) {
-    gaps.push('problem and solution');
-  }
   if (!hasItems(project.screenshots)) gaps.push('screenshots');
   return gaps;
 };
