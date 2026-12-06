@@ -5,12 +5,41 @@ import { useLocation } from "react-router-dom";
 // at the old scroll position and then jumps. `instant` overrides the site-wide
 // `scroll-behavior: smooth`, which otherwise animated every page change from
 // the old position (and could be cut short, leaving the new page mid-way).
+// When the URL carries a #hash (for example `/#work`), scroll to that section
+// once it exists in the DOM (including after lazy-loaded routes mount).
 const ScrollToTop = () => {
-  const { pathname } = useLocation();
+  const { pathname, hash, key } = useLocation();
 
   useLayoutEffect(() => {
+    if (!hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      return undefined;
+    }
+
+    const id = decodeURIComponent(hash.slice(1));
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const scrollToTarget = () => {
+      const target = id ? document.getElementById(id) : null;
+      if (!target) return false;
+      target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      return true;
+    };
+
+    if (scrollToTarget()) return undefined;
+
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [pathname]);
+    const root = document.getElementById('main-content') || document.body;
+    const observer = new MutationObserver(() => {
+      if (scrollToTarget()) observer.disconnect();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    const timeout = window.setTimeout(() => observer.disconnect(), 4000);
+
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timeout);
+    };
+  }, [pathname, hash, key]);
 
   return null;
 };

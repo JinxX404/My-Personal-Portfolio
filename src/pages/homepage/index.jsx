@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
-import { sideIntro, sideLinks, splitTimeline, visibleHomeSections } from 'lib/styleD.mjs';
+import { sideIntro, sideLinks, sideSlogan, splitTimeline, visibleHomeSections } from 'lib/styleD.mjs';
 import AboutExcerpt from 'components/style-d/AboutExcerpt';
+import BidiText from 'components/style-d/BidiText';
 import HeroBlock from 'components/style-d/HeroBlock';
 import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
@@ -14,6 +15,7 @@ const Homepage = () => {
   const { t, lang } = useI18n();
   const profile = settings?.profile || {};
   const intro = sideIntro(profile, lang);
+  const slogan = sideSlogan(profile, lang);
   const links = sideLinks(profile, socialLinks || {}, { email: t('d.email'), cv: t('d.cv') });
   const sections = useMemo(() => {
     const { experience } = splitTimeline(settings?.career_data?.timeline, lang);
@@ -32,7 +34,7 @@ const Homepage = () => {
       </nav>
       <div className="d-layout">
         <aside className="d-side">
-          <AboutExcerpt text={intro} lang={lang} />
+          <AboutExcerpt text={intro} lang={lang} full />
           <nav className="d-toc" aria-label={t('d.sections')}>
             <span className="ind" aria-hidden="true" />
             {sections.map(({ id, key, num }) => (
@@ -42,14 +44,21 @@ const Homepage = () => {
               </a>
             ))}
           </nav>
-          {links.length > 0 && (
-            <ul className="lk">
-              {links.map((link) => (
-                <li key={link.key}>
-                  <a href={link.href} {...(link.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
-                </li>
-              ))}
-            </ul>
+          {(slogan || links.length > 0) && (
+            <div className="d-side-foot">
+              {slogan && (
+                <p className="d-side-slogan">{lang === 'ar' ? <BidiText text={slogan} /> : slogan}</p>
+              )}
+              {links.length > 0 && (
+                <ul className="lk">
+                  {links.map((link) => (
+                    <li key={link.key}>
+                      <a href={link.href} {...(link.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </aside>
         <div className="d-main">

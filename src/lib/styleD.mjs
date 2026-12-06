@@ -55,6 +55,10 @@ export function sideIntro(profile, lang) {
   return String(pick(profile, 'intro', lang) || pick(profile, 'bio', lang) || '').trim();
 }
 
+export function sideSlogan(profile, lang) {
+  return String(pick(profile, 'tagline', lang) || '').trim();
+}
+
 export function heroBio(profile, lang) {
   return String(pick(profile, 'hero_bio', lang) || pick(profile, 'intro', lang) || pick(profile, 'bio', lang) || '').trim();
 }
@@ -211,9 +215,105 @@ export function projectYear(project) {
   return match ? match[0] : '';
 }
 
+function parseIsoDay(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || '').trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = Date.UTC(year, month - 1, day);
+  const check = new Date(utc);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    return null;
+  }
+  return utc;
+}
+
+function formatUnit(count, unit, lang) {
+  if (lang === 'ar') {
+    const ar = {
+      day: ['يوم واحد', 'يومان', 'أيام', 'يومًا'],
+      week: ['أسبوع واحد', 'أسبوعان', 'أسابيع', 'أسبوعًا'],
+      month: ['شهر واحد', 'شهران', 'أشهر', 'شهرًا'],
+    }[unit];
+    if (count === 1) return ar[0];
+    if (count === 2) return ar[1];
+    if (count >= 3 && count <= 10) return `${count} ${ar[2]}`;
+    return `${count} ${ar[3]}`;
+  }
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+/** Human-readable project duration, preferring an explicit duration or formatting start_date–end_date. */
+export function projectDuration(project, lang = 'en') {
+  const explicit = typeof project?.duration === 'string' ? project.duration.trim() : '';
+  if (explicit) return explicit;
+  const start = parseIsoDay(project?.start_date);
+  const end = parseIsoDay(project?.end_date);
+  if (start !== null && end !== null && end >= start) {
+    const days = Math.round((end - start) / 86400000);
+    if (days < 7) return formatUnit(Math.max(1, days), 'day', lang);
+    if (days < 28) return formatUnit(Math.max(1, Math.round(days / 7)), 'week', lang);
+    const months = days < 45 ? 1 : Math.round(days / 30.4375);
+    return formatUnit(months, 'month', lang);
+  }
+  if (start !== null) {
+    const label = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(start));
+    return lang === 'ar' ? `منذ ${label}` : `Since ${label}`;
+  }
+  return '';
+}
+
 /** English project title. Proper names stay in English on /ar. */
 export function projectTitle(project) {
   return String(project?.title || '').trim();
+}
+
+const BULLET_LINE = /^\s*[-•]\s+(.*)$/;
+
+/** Split chapter prose into paragraphs and bullet lists so newline-separated bullets do not collapse. */
+export function chapterBlocks(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = [];
+  let current = null;
+
+  const flush = () => {
+    if (!current) return;
+    if (current.type === 'list' && current.items.length) blocks.push(current);
+    if (current.type === 'paragraph') {
+      const value = current.lines.join('\n').trim();
+      if (value) blocks.push({ type: 'paragraph', text: value });
+    }
+    current = null;
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flush();
+      continue;
+    }
+    const bullet = BULLET_LINE.exec(rawLine);
+    if (bullet) {
+      if (current?.type !== 'list') {
+        flush();
+        current = { type: 'list', items: [] };
+      }
+      if (bullet[1].trim()) current.items.push(bullet[1].trim());
+      continue;
+    }
+    if (current?.type !== 'paragraph') {
+      flush();
+      current = { type: 'paragraph', lines: [] };
+    }
+    current.lines.push(trimmed);
+  }
+  flush();
+  return blocks;
 }
 
 export function projectKindLabel(project, lang) {
@@ -245,6 +345,12 @@ export function contactRows(profile, social, labels) {
   if (email && email.includes('@')) {
     rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   }
+  const cv = safeHref(profile?.cv_url || profile?.resume_url);
+  if (cv) rows.push({ key: 'cv', label: labels.cv, href: cv });
+  const linkedin = safeHref(social?.linkedin);
+  if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
+  const github = safeHref(social?.github);
+  if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
   const phone = phoneLink(profile?.phone);
   if (phone) rows.push({ key: 'phone', label: labels.phone, href: phone.href, value: phone.display });
   const whatsapp = whatsappUrl(profile?.whatsapp || '');
@@ -252,12 +358,6 @@ export function contactRows(profile, social, labels) {
     const shown = phoneLink(profile.whatsapp);
     rows.push({ key: 'whatsapp', label: 'WhatsApp', href: whatsapp, value: shown?.display || String(profile.whatsapp).trim() });
   }
-  const linkedin = safeHref(social?.linkedin);
-  if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
-  const github = safeHref(social?.github);
-  if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
-  const cv = safeHref(profile?.cv_url || profile?.resume_url);
-  if (cv) rows.push({ key: 'cv', label: labels.cv, href: cv });
   return rows;
 }
 

@@ -7,6 +7,7 @@ import {
   bidiPieces,
   bidiSegments,
   CANONICAL_ROLE,
+  chapterBlocks,
   contactPayload,
   contactRows,
   defaultStackEdges,
@@ -20,10 +21,12 @@ import {
   mobileFactLine,
   normalizeTechName,
   partitionWork,
+  projectDuration,
   resolveStack,
   separateBoxes,
   projectTitle,
   shouldServeNotFound,
+  sideSlogan,
   splitDisplayName,
   splitTimeline,
   visibleHomeSections,
@@ -100,15 +103,15 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
     { github: 'https://github.com/example', linkedin: '' },
     { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
   );
-  assert.deepEqual(rows.map((row) => row.key), ['email', 'github', 'cv']);
+  assert.deepEqual(rows.map((row) => row.key), ['email', 'cv', 'github']);
   assert.ok(rows.every((row) => !String(row.href).includes('1045678210')));
 
   const withPhone = contactRows(
-    { email: 'me@example.com', phone: '+20 10 4567 8210', whatsapp: '+20 10 4567 8210' },
+    { email: 'me@example.com', phone: '+20 10 4567 8210', whatsapp: '+20 10 4567 8210', cv_url: 'https://cdn.example.com/cv.pdf' },
     { linkedin: 'https://linkedin.com/in/example', github: 'https://github.com/example' },
     { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
   );
-  assert.deepEqual(withPhone.map((row) => row.key), ['email', 'phone', 'whatsapp', 'linkedin', 'github']);
+  assert.deepEqual(withPhone.map((row) => row.key), ['email', 'cv', 'linkedin', 'github', 'phone', 'whatsapp']);
   assert.equal(withPhone.find((row) => row.key === 'phone').href, 'tel:+201045678210');
   assert.match(withPhone.find((row) => row.key === 'whatsapp').href, /^https:\/\/wa\.me\/201045678210$/);
 });
@@ -164,6 +167,13 @@ test('home about keeps the first paragraph and flags a long bio', () => {
   const split = homeAbout('First paragraph stays.\n\nSecond paragraph is only on the about page.');
   assert.equal(split.text, 'First paragraph stays.');
   assert.equal(split.more, true);
+});
+
+test('side slogan reads localized tagline from profile settings', () => {
+  assert.equal(sideSlogan({}, 'en'), '');
+  assert.equal(sideSlogan({ tagline: '  Build what lasts.  ' }, 'en'), 'Build what lasts.');
+  assert.equal(sideSlogan({ tagline: 'Build what lasts.', tagline_ar: 'نبني ما يدوم.' }, 'ar'), 'نبني ما يدوم.');
+  assert.equal(sideSlogan({ tagline: 'Build what lasts.', tagline_ar: '' }, 'ar'), 'Build what lasts.');
 });
 
 test('hero facts leave out training on desktop and mobile', () => {
@@ -329,4 +339,29 @@ test('the CSP allows the Cloudflare Web Analytics beacon', () => {
   const connect = policy.match(/connect-src[^;]*/)?.[0] || '';
   assert.match(script, /https:\/\/static\.cloudflareinsights\.com/);
   assert.match(connect, /https:\/\/cloudflareinsights\.com/);
+});
+
+test('projectDuration formats explicit durations and date spans in English and Arabic', () => {
+  assert.equal(projectDuration({ duration: ' 3 months ', start_date: '2026-01-01', end_date: '2026-02-01' }, 'en'), '3 months');
+  assert.equal(projectDuration({ start_date: '2026-07-11', end_date: '2026-07-27' }, 'en'), '2 weeks');
+  assert.equal(projectDuration({ start_date: '2026-07-11', end_date: '2026-07-27' }, 'ar'), 'أسبوعان');
+  assert.equal(projectDuration({ start_date: '2026-01-01', end_date: '2026-02-01' }, 'en'), '1 month');
+  assert.equal(projectDuration({ start_date: '2026-01-01', end_date: '2026-02-01' }, 'ar'), 'شهر واحد');
+  assert.equal(projectDuration({ start_date: '2026-07-05', end_date: '2026-08-20' }, 'en'), '2 months');
+  assert.equal(projectDuration({ start_date: '2026-07-05', end_date: '2026-08-20' }, 'ar'), 'شهران');
+  assert.equal(projectDuration({ start_date: '2026-04-27', end_date: '2026-07-27' }, 'en'), '3 months');
+  assert.equal(projectDuration({ start_date: '2026-04-27', end_date: '2026-07-27' }, 'ar'), '3 أشهر');
+  assert.equal(projectDuration({ start_date: '2026-07-05' }, 'en'), 'Since Jul 2026');
+  assert.equal(projectDuration({}, 'en'), '');
+});
+
+test('chapterBlocks splits paragraphs and bullet lists cleanly', () => {
+  const sample = 'First paragraph.\n\nSecond paragraph.\n- Feature one\n- Feature two\nClosing note.';
+  assert.deepEqual(chapterBlocks(sample), [
+    { type: 'paragraph', text: 'First paragraph.' },
+    { type: 'paragraph', text: 'Second paragraph.' },
+    { type: 'list', items: ['Feature one', 'Feature two'] },
+    { type: 'paragraph', text: 'Closing note.' },
+  ]);
+  assert.deepEqual(chapterBlocks(''), []);
 });

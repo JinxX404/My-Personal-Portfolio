@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { intersectsViewport } from 'lib/styleD.mjs';
 
 /**
@@ -7,6 +7,8 @@ import { intersectsViewport } from 'lib/styleD.mjs';
  * Touch and prefers-reduced-motion get none of the pointer effects.
  */
 export function useStyleMotion(pathname) {
+  const pointerRef = useRef(null);
+
   useEffect(() => {
     const root = document.documentElement;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -113,7 +115,6 @@ export function useStyleMotion(pathname) {
     const mutations = new MutationObserver(scheduleScan);
     if (main) mutations.observe(main, { childList: true, subtree: true });
     scan();
-    window.addEventListener('scroll', revealStuck, { passive: true });
     const revealTimers = [400, 1200].map((ms) => window.setTimeout(revealStuck, ms));
     // Last resort: nothing that motion hid is allowed to stay invisible.
     const hardReveal = window.setTimeout(() => {
@@ -127,8 +128,9 @@ export function useStyleMotion(pathname) {
     const hero = document.querySelector('.d-hero');
     const follow = document.querySelector('.d-follow');
     const cursor = document.querySelector('.d-cur');
-    let mx = window.innerWidth / 2;
-    let my = window.innerHeight / 2;
+    const savedPointer = pointerRef.current;
+    let mx = savedPointer ? savedPointer.x : window.innerWidth / 2;
+    let my = savedPointer ? savedPointer.y : window.innerHeight / 2;
     let fx = mx;
     let fy = my;
     let cx = mx;
@@ -139,10 +141,40 @@ export function useStyleMotion(pathname) {
     let prevX = mx;
     let frame = 0;
 
+    // Delegation: the project rows are inside the lazy page and do not exist
+    // when this effect first runs.
+    const projectRow = (target) => target?.closest?.('.d-pl a[data-img]');
+    const hideFollow = () => {
+      following = false;
+      follow?.classList.remove('on');
+    };
+    const showFollow = (row) => {
+      if (!desktop || !fine || reduce || !follow || !row) return;
+      const img = row.dataset.img || '';
+      if (follow.getAttribute('src') !== img) follow.src = img;
+      following = true;
+      follow.classList.add('on');
+    };
+
+    // PublicChrome stays mounted across routes, so reset any stale hover state
+    // left on .d-follow or .d-cur from the previous page.
+    hideFollow();
+    cursor?.classList.remove('big');
+
     const onPointer = (event) => {
       if (event.pointerType !== 'mouse') return;
       mx = event.clientX;
       my = event.clientY;
+      pointerRef.current = { x: mx, y: my };
+      if (!desktop || !fine || reduce || !follow) return;
+      const row = projectRow(event.target);
+      if (row) {
+        if (!following || follow.getAttribute('src') !== (row.dataset.img || '')) {
+          showFollow(row);
+        }
+      } else if (following) {
+        hideFollow();
+      }
     };
     window.addEventListener('pointermove', onPointer, { passive: true });
 
@@ -155,25 +187,33 @@ export function useStyleMotion(pathname) {
       document.addEventListener('pointerover', onOver);
     }
 
-    // Delegation: the project rows are inside the lazy page and do not exist
-    // when this effect first runs.
-    const projectRow = (target) => target?.closest?.('.d-pl a[data-img]');
     const onRowOver = (event) => {
-      if (!desktop || !fine || reduce || !follow) return;
       const row = projectRow(event.target);
       if (!row || row.contains(event.relatedTarget)) return;
-      if (follow.getAttribute('src') !== row.dataset.img) follow.src = row.dataset.img || '';
-      following = true;
-      follow.classList.add('on');
+      showFollow(row);
     };
     const onRowOut = (event) => {
       const row = projectRow(event.target);
       if (!row || row.contains(event.relatedTarget)) return;
-      following = false;
-      follow?.classList.remove('on');
+      hideFollow();
     };
+    const onDocClick = (event) => {
+      if (projectRow(event.target)) hideFollow();
+    };
+    const onLeaveWindow = () => {
+      hideFollow();
+      cursor?.classList.remove('big');
+    };
+    const onScroll = () => {
+      revealStuck();
+      if (following || follow?.classList.contains('on')) hideFollow();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('blur', onLeaveWindow);
+    document.addEventListener('mouseleave', onLeaveWindow);
     document.addEventListener('mouseover', onRowOver);
     document.addEventListener('mouseout', onRowOut);
+    document.addEventListener('click', onDocClick);
 
     const magnets = fine && !reduce ? [...document.querySelectorAll('.d-site [data-mag]')] : [];
     const moveMagnet = (event) => {
@@ -242,20 +282,30 @@ export function useStyleMotion(pathname) {
         lastX = event.clientX;
         velocity = 0;
         cancelAnimationFrame(inertia);
-        strip.setPointerCapture?.(event.pointerId);
       };
       const moveHandler = (event) => {
         if (!down) return;
         const dx = event.clientX - lastX;
         lastX = event.clientX;
         moved += Math.abs(dx);
-        if (moved > 4) strip.classList.add('drag');
+        if (moved <= 4) return;
+        strip.classList.add('drag');
+        if (!strip.hasPointerCapture?.(event.pointerId)) {
+          try {
+            strip.setPointerCapture?.(event.pointerId);
+          } catch {}
+        }
         strip.scrollLeft -= dx;
         velocity = dx;
       };
-      const end = () => {
+      const end = (event) => {
         if (!down) return;
         down = false;
+        try {
+          if (strip.hasPointerCapture?.(event.pointerId)) {
+            strip.releasePointerCapture?.(event.pointerId);
+          }
+        } catch {}
         if (reduce) {
           strip.classList.remove('drag');
           return;
@@ -275,19 +325,23 @@ export function useStyleMotion(pathname) {
         if (moved > 4) {
           event.preventDefault();
           event.stopPropagation();
+          moved = 0;
         }
       };
+      const preventDrag = (event) => event.preventDefault();
       strip.addEventListener('pointerdown', downHandler);
       strip.addEventListener('pointermove', moveHandler);
       strip.addEventListener('pointerup', end);
       strip.addEventListener('pointercancel', end);
       strip.addEventListener('click', click, true);
+      strip.addEventListener('dragstart', preventDrag);
       cleanups.push(() => {
         strip.removeEventListener('pointerdown', downHandler);
         strip.removeEventListener('pointermove', moveHandler);
         strip.removeEventListener('pointerup', end);
         strip.removeEventListener('pointercancel', end);
         strip.removeEventListener('click', click, true);
+        strip.removeEventListener('dragstart', preventDrag);
         cancelAnimationFrame(inertia);
       });
     });
@@ -307,20 +361,25 @@ export function useStyleMotion(pathname) {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(scheduled);
       mutations.disconnect();
-      window.removeEventListener('scroll', revealStuck);
+      window.removeEventListener('scroll', onScroll);
       revealTimers.forEach((id) => window.clearTimeout(id));
       window.clearTimeout(hardReveal);
       seen.disconnect();
       sections.disconnect();
       window.removeEventListener('pointermove', onPointer);
+      window.removeEventListener('blur', onLeaveWindow);
+      document.removeEventListener('mouseleave', onLeaveWindow);
       document.removeEventListener('pointerover', onOver);
       document.removeEventListener('mouseover', onRowOver);
       document.removeEventListener('mouseout', onRowOut);
+      document.removeEventListener('click', onDocClick);
       magnets.forEach((el) => {
         el.removeEventListener('pointermove', moveMagnet);
         el.removeEventListener('pointerleave', leaveMagnet);
       });
       cleanups.forEach((fn) => fn());
+      hideFollow();
+      cursor?.classList.remove('big');
       root.classList.remove('has-cur');
     };
   }, [pathname]);

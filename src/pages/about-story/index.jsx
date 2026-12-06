@@ -22,12 +22,12 @@ const AboutStory = () => {
   const numOf = (id) => sections.find((section) => section.id === id)?.num;
 
   return (
-    <div className="d-wrap d-page">
+    <div className="d-wrap d-page d-about-page">
       <PageMeta />
       <h1 className="cond" style={{ fontSize: 'clamp(40px, 6vw, 72px)' }}>{t('nav.about')}</h1>
       {intro && <p className="d-tagline">{lang === 'ar' ? <BidiText text={intro} /> : intro}</p>}
       {shownPhilosophy && shownPhilosophy !== intro && (
-        <p className="d-note" style={{ maxWidth: '40rem' }}>{lang === 'ar' ? <BidiText text={shownPhilosophy} /> : shownPhilosophy}</p>
+        <p className="d-note d-about-note">{lang === 'ar' ? <BidiText text={shownPhilosophy} /> : shownPhilosophy}</p>
       )}
       <CareerBlocks experienceNum={numOf('experience')} educationNum={numOf('education')} />
     </div>

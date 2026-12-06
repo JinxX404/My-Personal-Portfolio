@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ExternalLink, Github } from 'lucide-react';
 import { PageMeta } from 'components/PageMeta';
 import LoadError from 'components/ui/LoadError';
 import { useI18n } from 'i18n/I18nContext';
 import { safeHref } from 'lib/safeUrl';
 import { SITE_ORIGIN, absoluteHttpsUrl } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
-import { isListedProject, projectTitle } from 'lib/styleD.mjs';
+import { chapterBlocks, isListedProject, projectTitle } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
 import { normalizeGalleryImages } from './ProjectGallery';
 
@@ -143,16 +144,35 @@ const CaseStudyView = ({
                 <dt>{label}</dt>
                 <dd>
                   {value || (
-                    <>
-                      {repo && <a href={repo} dir="ltr">{t('caseStudy.viewCode')}</a>}
-                      {repo && demo ? ' · ' : null}
-                      {demo && <a href={demo}>{t('project.liveDemo')}</a>}
-                    </>
+                    <span className="d-summary-links">
+                      {repo && (
+                        <a href={repo} target="_blank" rel="noopener noreferrer">
+                          <Github size={15} strokeWidth={2} aria-hidden="true" />
+                          <span>{t('caseStudy.viewCode')}</span>
+                        </a>
+                      )}
+                      {demo && (
+                        <a href={demo} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
+                          <span>{t('project.liveDemo')}</span>
+                        </a>
+                      )}
+                    </span>
                   )}
                 </dd>
               </div>
             ))}
           </dl>
+        )}
+        {caseStudy.tags?.length > 0 && (
+          <div className="d-case-stack">
+            <span className="d-case-stack-label">{t('project.techStack')}</span>
+            <ul className="d-stack-chips">
+              {caseStudy.tags.map((tag, index) => (
+                <li key={`${tag}-${index}`} dir="ltr">{tag}</li>
+              ))}
+            </ul>
+          </div>
         )}
         {caseStudy.heroImage && (
           <div className="d-case-hero">
@@ -169,15 +189,25 @@ const CaseStudyView = ({
         <div style={{ minWidth: 0 }}>
           {chapters.map((chapter, index) => (
             <Chapter key={chapter.id} id={chapter.id} num={String(index + 1).padStart(2, '0')} title={chapter.title}>
-              <p className={index === 0 ? 'lead' : undefined}>{lang === 'ar' ? <BidiText text={chapter.body} /> : chapter.body}</p>
+              {chapterBlocks(chapter.body).map((block, blockIndex) => {
+                if (block.type === 'list') {
+                  return (
+                    <ul className="d-chapter-list" key={blockIndex}>
+                      {block.items.map((item, itemIndex) => (
+                        <li key={itemIndex}>{lang === 'ar' ? <BidiText text={item} /> : item}</li>
+                      ))}
+                    </ul>
+                  );
+                }
+                const isLead = index === 0 && blockIndex === 0;
+                return (
+                  <p className={isLead ? 'lead' : undefined} key={blockIndex}>
+                    {lang === 'ar' ? <BidiText text={block.text} /> : block.text}
+                  </p>
+                );
+              })}
             </Chapter>
           ))}
-          {caseStudy.tags?.length > 0 && (
-            <dl className="d-stack">
-              <dt>{t('project.techStack')}</dt>
-              <dd dir="ltr">{caseStudy.tags.map((tag) => tag).join(' · ')}</dd>
-            </dl>
-          )}
           {gallery.length > 0 && (
             <Chapter id="gallery" num={String(chapters.length + 1).padStart(2, '0')} title={t('d.gallery')}>
               <div className="d-gallery">

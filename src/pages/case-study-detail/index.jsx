@@ -1,15 +1,20 @@
 import React, { useState, useLayoutEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useProjects } from "context/ProjectsContext";
+import { usePortfolioSettings } from "context/PortfolioSettingsContext";
 import CaseStudyView from "./CaseStudyView";
 import { coverForProject, projectShareImage } from "lib/projectMedia";
+import { jobTitle, projectDuration } from "lib/styleD.mjs";
 import { useI18n } from "i18n/I18nContext";
 import { localizeProject } from "i18n/content.mjs";
 
 // Shape a project record for the detail page, in the page language (Arabic
 // fields on /ar where filled in, English otherwise).
-const toCaseStudy = (raw, lang) => {
+const toCaseStudy = (raw, lang, profile) => {
   const project = localizeProject(raw, lang);
+  const role = typeof project.role === "string" && project.role.trim()
+    ? project.role.trim()
+    : jobTitle(profile, lang);
   return {
     id: project.id,
     title: project.title || "",
@@ -20,8 +25,8 @@ const toCaseStudy = (raw, lang) => {
       project.description ||
       "",
     client: project.client,
-    duration: project.duration,
-    role: project.role,
+    duration: projectDuration(raw, lang),
+    role,
     team: Array.isArray(project.team_members)
       ? project.team_members
       : null,
@@ -75,6 +80,7 @@ const CaseStudyDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { getProjectById, projects } = useProjects();
+  const { profile } = usePortfolioSettings();
   const { t, lp, lang } = useI18n();
 
   // Start from the project the app already holds (list cache), so opening a
@@ -83,7 +89,7 @@ const CaseStudyDetail = () => {
     () => (projects || []).find((project) => project?.id === id) || null,
     [projects, id]
   );
-  const [caseStudy, setCaseStudy] = useState(() => (knownProject ? toCaseStudy(knownProject, lang) : null));
+  const [rawProject, setRawProject] = useState(() => knownProject);
   const [isLoading, setIsLoading] = useState(() => !knownProject);
   const [loadError, setLoadError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -105,10 +111,11 @@ const CaseStudyDetail = () => {
 
       const cached = knownProjectRef.current;
       if (cached) {
-        setCaseStudy(toCaseStudy(cached, lang));
+        setRawProject(cached);
         setLoadError(null);
         setIsLoading(false);
       } else {
+        setRawProject(null);
         setIsLoading(true);
       }
 
@@ -117,19 +124,19 @@ const CaseStudyDetail = () => {
         if (cancelled) return;
 
         if (result.success && result.data) {
-          setCaseStudy(toCaseStudy(result.data, lang));
+          setRawProject(result.data);
           setLoadError(null);
         } else if (result?.success) {
-          setCaseStudy(null);
+          setRawProject(null);
           setLoadError(null);
         } else if (!cached) {
-          setCaseStudy(null);
+          setRawProject(null);
           setLoadError(result?.error || t("caseStudy.loadError"));
         }
       } catch (error) {
         if (cancelled) return;
         if (!cached) {
-          setCaseStudy(null);
+          setRawProject(null);
           setLoadError(error?.message || t("caseStudy.loadError"));
         }
       }
@@ -144,6 +151,11 @@ const CaseStudyDetail = () => {
     // t/lp only feed error text and the redirect; a language switch should not refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, getProjectById, navigate, reloadKey]);
+
+  const caseStudy = useMemo(
+    () => (rawProject ? toCaseStudy(rawProject, lang, profile) : null),
+    [rawProject, lang, profile]
+  );
 
   return (
     <CaseStudyView
