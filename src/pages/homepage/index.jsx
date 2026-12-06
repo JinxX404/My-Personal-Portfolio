@@ -24,7 +24,7 @@ const Homepage = () => {
   const numOf = (id) => sections.find((section) => section.id === id)?.num;
 
   return (
-    <>
+    <div className="d-home">
       <HeroBlock />
       <SkillTicker />
       <nav className="d-mbar" aria-label={t('d.sections')}>
@@ -69,7 +69,7 @@ const Homepage = () => {
           <ContactSection num={numOf('contact')} />
         </div>
       </div>
-    </>
+    </div>
   );
 };
 
