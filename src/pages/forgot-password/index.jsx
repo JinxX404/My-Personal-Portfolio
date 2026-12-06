@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import Icon from 'components/AppIcon';
+import 'styles/admin-d.css';
 import { supabase } from 'lib/supabase';
+import { useTheme } from 'context/ThemeContext';
 import { useToast } from 'context/ToastContext';
+import { SectionHeader } from 'components/admin/AdminPrimitives';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const { isDark, toggleTheme } = useTheme();
   const { success, error: showError } = useToast();
 
   const handleSubmit = async (e) => {
@@ -21,7 +24,6 @@ const ForgotPassword = () => {
     }
 
     setIsSubmitting(true);
-
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/login`,
@@ -32,9 +34,9 @@ const ForgotPassword = () => {
         showError(resetError.message);
       } else {
         setIsSubmitted(true);
-        success('Password reset link sent! Check your email.');
+        success('Password reset link sent.');
       }
-    } catch (err) {
+    } catch {
       setError('An unexpected error occurred. Please try again.');
       showError('Failed to send reset email.');
     } finally {
@@ -43,56 +45,55 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className="a-site min-h-screen flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <Link to="/login" className="inline-flex items-center text-secondary-600 hover:text-accent transition-colors mb-6 dark:text-text-secondary dark:hover:text-accent-text">
-            <Icon name="ArrowLeft" size={16} className="mr-1" />
-            Back to Login
+        <div className="flex items-center justify-between mb-6">
+          <Link to="/login" className="a-mono hover:underline" style={{ color: 'var(--mute)' }}>
+            ← Back to Sign In
           </Link>
-          <div className="w-16 h-16 bg-accent-100 dark:bg-accent-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
-            <Icon name="Key" size={32} className="text-accent dark:text-accent-text" />
-          </div>
-          <h1 className="text-2xl font-bold text-primary-800 dark:text-primary-200">Forgot Password?</h1>
-          <p className="text-secondary-600 mt-2 dark:text-text-secondary">No worries, we'll send you reset instructions.</p>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="a-btn a-btn-ghost !px-2 !py-1"
+            aria-pressed={isDark}
+          >
+            {isDark ? 'Light' : 'Dark'}
+          </button>
         </div>
 
+        <SectionHeader num="AUTH" title="Reset Password" />
+
         {isSubmitted ? (
-          <div className="bg-white dark:bg-surface rounded-xl shadow-lg p-8 text-center">
-            <div className="w-16 h-16 bg-success-100 dark:bg-success-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Icon name="Mail" size={32} className="text-success" />
-            </div>
-            <h2 className="text-xl font-bold text-primary-800 dark:text-primary-200 mb-2">Check Your Email</h2>
-            <p className="text-secondary-600 mb-6 dark:text-text-secondary">
-              We've sent a password reset link to <strong>{email}</strong>. Click the link to reset your password.
+          <div className="a-panel space-y-4">
+            <p className="a-mono" style={{ color: 'var(--a-ok)' }}>LINK SENT</p>
+            <p className="text-sm" style={{ color: 'var(--ink)' }}>
+              A password reset link has been sent to <strong>{email}</strong>.
             </p>
             <button
+              type="button"
               onClick={() => { setIsSubmitted(false); setEmail(''); }}
-              className="text-accent hover:text-accent-700 font-medium dark:text-accent-text dark:hover:text-accent-text"
+              className="a-btn a-btn-secondary"
             >
-              Didn't receive the email? Try again
+              Send again
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="bg-white dark:bg-surface rounded-xl shadow-lg p-8">
-            <div className="mb-6">
-              <label htmlFor="email" className="block text-sm font-medium text-primary-700 dark:text-primary-300 mb-2">
-                Email Address
-              </label>
+          <form onSubmit={handleSubmit} className="a-panel space-y-5">
+            <p className="text-sm">
+              Enter your admin email address and we will send a reset link.
+            </p>
+            <div>
+              <label htmlFor="email" className="a-label">Email Address</label>
               <input
                 type="email"
                 id="email"
                 value={email}
                 onChange={(e) => { setEmail(e.target.value); setError(''); }}
-                className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:bg-background dark:border-primary-700 dark:text-primary-200 ${
-                  error ? 'border-error-500' : 'border-primary-200'
-                }`}
-                placeholder="your@email.com"
+                placeholder="admin@example.com"
                 autoFocus
               />
               {error && (
-                <p className="mt-1 text-sm text-error-500 flex items-center gap-1">
-                  <Icon name="AlertCircle" size={14} />
+                <p className="text-xs mt-1" style={{ color: 'var(--a-bad)' }} role="alert">
                   {error}
                 </p>
               )}
@@ -101,19 +102,9 @@ const ForgotPassword = () => {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full btn-primary flex items-center justify-center gap-2"
+              className="a-btn a-btn-primary w-full"
             >
-              {isSubmitting ? (
-                <>
-                  <Icon name="Loader" size={16} className="animate-spin" />
-                  <span>Sending...</span>
-                </>
-              ) : (
-                <>
-                  <Icon name="Send" size={16} />
-                  <span>Send Reset Link</span>
-                </>
-              )}
+              {isSubmitting ? 'Sending…' : 'Send Reset Link'}
             </button>
           </form>
         )}

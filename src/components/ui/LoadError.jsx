@@ -1,25 +1,44 @@
 import React from 'react';
-import Icon from 'components/AppIcon';
 import { useI18n } from 'i18n/I18nContext';
 
 const LoadError = ({ title, message, onRetry }) => {
   const { t } = useI18n();
   const heading = title ?? t('loadError.title');
   const body = message === undefined ? t('loadError.message') : message;
+
   return (
-  <div
-    role="alert"
-    className="rounded-xl border border-error/40 bg-error/5 px-6 py-8 text-center"
-  >
-    <Icon name="AlertCircle" size={28} className="mx-auto text-error mb-3" />
-    <p className="text-lg font-semibold text-text-primary mb-2">{heading}</p>
-    {body && <p dir="auto" className="text-sm text-text-secondary mb-4">{body}</p>}
-    {onRetry && (
-      <button type="button" onClick={onRetry} className="btn-primary inline-flex items-center">
-        {t('loadError.retry')}
-      </button>
-    )}
-  </div>
+    <div
+      role="alert"
+      className="px-6 py-8 text-center border"
+      style={{
+        background: 'var(--card, #F6F5F1)',
+        color: 'var(--ink, #141414)',
+        borderColor: 'var(--acc, #E4471B)',
+      }}
+    >
+      <p
+        className="font-mono text-xs uppercase tracking-widest mb-2"
+        style={{ color: 'var(--acc, #E4471B)' }}
+      >
+        Error
+      </p>
+      <p className="text-lg font-semibold mb-2">{heading}</p>
+      {body && (
+        <p dir="auto" className="text-sm mb-5" style={{ color: 'var(--mute, #5F5D58)' }}>
+          {body}
+        </p>
+      )}
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center px-5 py-2.5 text-xs uppercase tracking-wider font-mono text-white cursor-pointer"
+          style={{ background: 'var(--acc, #E4471B)', borderRadius: '10px', border: 0 }}
+        >
+          {t('loadError.retry')}
+        </button>
+      )}
+    </div>
   );
 };
 

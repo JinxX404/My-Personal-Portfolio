@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import PropTypes from 'prop-types';
-import { motion } from 'framer-motion';
 import Icon from 'components/AppIcon';
 import TurnstileField, { turnstileSiteKey } from 'components/TurnstileField';
 import { useToast } from 'context/ToastContext';
@@ -24,14 +23,12 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
     subject: '',
     message: '',
     budget: '',
-    timeline: ''
+    timeline: '',
   });
-  
-  // Budget ranges in Egyptian pounds or US dollars (EGP first on /ar).
+
   const [currency, setCurrency] = useState(() => defaultCurrency(lang));
   const subjectTouched = useRef(false);
 
-  // Coming from a service card (?service=...): the subject names the service.
   useEffect(() => {
     if (!initialSubject || subjectTouched.current) return;
     setFormData((prev) => (prev.subject ? prev : { ...prev, subject: initialSubject }));
@@ -51,28 +48,22 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
   const [turnstileToken, setTurnstileToken] = useState('');
   const captchaEnabled = Boolean(turnstileSiteKey());
 
-  const isValidEmail = (email) => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
-  };
+  const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
   const validateForm = () => {
     const newErrors = {};
-    
-    // Errors hold i18n keys; they are translated when shown, so switching
-    // language mid-form translates them too.
     if (!formData.name.trim()) newErrors.name = 'contact.form.errName';
     if (!formData.email.trim()) newErrors.email = 'contact.form.errEmail';
     else if (!isValidEmail(formData.email)) newErrors.email = 'contact.form.errEmailInvalid';
     if (!formData.subject.trim()) newErrors.subject = 'contact.form.errSubject';
     if (!formData.message.trim()) newErrors.message = 'contact.form.errMessage';
-    
+
     if (selectedInquiryType === 'project') {
       if (!formData.budget) newErrors.budget = 'contact.form.errBudget';
       if (!formData.timeline) newErrors.timeline = 'contact.form.errTimeline';
     }
     if (captchaEnabled && !turnstileToken) newErrors.captcha = 'contact.form.errCaptcha';
-    
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -81,22 +72,19 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
     if (!validateForm()) return;
-    
+
     setIsSubmitting(true);
-    
     try {
       const result = await submitContactForm({
         ...formData,
         inquiryType: selectedInquiryType,
         turnstileToken,
       });
-      
+
       if (result.success) {
         setIsSubmitting(false);
         setIsSubmitted(true);
-        
         timeoutRef.current = setTimeout(() => {
           setIsSubmitted(false);
           setFormData({
@@ -107,44 +95,36 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
             subject: '',
             message: '',
             budget: '',
-            timeline: ''
+            timeline: '',
           });
         }, 3000);
       } else {
         setIsSubmitting(false);
-        // Server messages are English and technical; Arabic visitors get the plain version.
         showError(lang === 'en' && result.error ? result.error : t('contact.form.sendFailed'));
       }
-    } catch (error) {
+    } catch {
       setIsSubmitting(false);
       showError(t('contact.form.unexpected'));
     }
   };
 
-  // Cleanup timeout on component unmount
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
+  useEffect(() => () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
   }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     if (name === 'subject') subjectTouched.current = true;
-    setFormData(prev => ({ ...prev, [name]: value }));
-    
-    // Clear error when user starts typing
+    setFormData((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) {
-      setErrors(prev => ({ ...prev, [name]: '' }));
+      setErrors((prev) => ({ ...prev, [name]: '' }));
     }
   };
 
   const getFormTitle = () => {
     const titles = {
       project: t('contact.form.titleProject'),
-      general: t('contact.form.titleGeneral')
+      general: t('contact.form.titleGeneral'),
     };
     return titles[selectedInquiryType] || t('contact.form.title');
   };
@@ -160,55 +140,65 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
     { value: '1-month', label: t('contact.form.timeline1m') },
     { value: '2-3-months', label: t('contact.form.timeline2to3') },
     { value: '3-6-months', label: t('contact.form.timeline3to6') },
-    { value: 'flexible', label: t('contact.form.timelineFlexible') }
+    { value: 'flexible', label: t('contact.form.timelineFlexible') },
   ];
+
+  const inputStyle = (hasError) => ({
+    background: 'var(--bg)',
+    color: 'var(--ink)',
+    border: `1px solid ${hasError ? 'var(--acc)' : 'var(--line)'}`,
+    borderRadius: '10px',
+    padding: '11px 14px',
+    width: '100%',
+  });
 
   if (isSubmitted) {
     return (
-      <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="bg-surface dark:bg-surface rounded-2xl shadow-lg p-8 text-center border border-border dark:border-border-strong"
+      <div
+        className="p-8 text-center border"
+        style={{ background: 'var(--card)', borderColor: 'var(--line)', borderRadius: '12px' }}
       >
-        <div className="w-16 h-16 bg-success rounded-full flex items-center justify-center mx-auto mb-6">
-          <Icon name="CheckCircle" size={32} color="white" strokeWidth={2} />
-        </div>
-        <h3 className="text-2xl font-bold text-text-primary mb-4">{t('contact.form.sentTitle')}</h3>
-        <p className="text-text-secondary mb-6">
+        <p className="mono mb-2" style={{ color: 'var(--acc)' }}>SENT</p>
+        <h3 className="cond text-2xl mb-3">{t('contact.form.sentTitle')}</h3>
+        <p className="text-sm" style={{ color: 'var(--mute)' }}>
           {t('contact.form.sentBody')}
         </p>
-      </motion.div>
+      </div>
     );
   }
 
   return (
-    <motion.div
-      initial={false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5 }}
-      className="bg-surface dark:bg-surface rounded-2xl shadow-lg p-8 border border-border dark:border-border-strong"
+    <div
+      className="p-7 border"
+      style={{ background: 'var(--card)', borderColor: 'var(--line)', borderRadius: '12px' }}
     >
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold text-text-primary mb-2">{getFormTitle()}</h2>
-        <p className="text-text-secondary">
+      <div className="pb-4 mb-6 border-b" style={{ borderColor: 'var(--line)' }}>
+        <h2 className="cond text-2xl mb-1">{getFormTitle()}</h2>
+        <p className="text-sm" style={{ color: 'var(--mute)' }}>
           {t('contact.form.intro')}
         </p>
       </div>
 
       {onInquiryTypeChange && (
-        <fieldset className="mb-8">
-          <legend className="block text-sm font-medium text-text-primary mb-2">{t('contact.form.about')}</legend>
-          <div className="inline-flex flex-wrap gap-2 p-1 rounded-xl bg-background border border-border dark:border-border-strong">
+        <fieldset className="mb-6">
+          <legend className="mono block mb-2" style={{ color: 'var(--mute)' }}>
+            {t('contact.form.about')}
+          </legend>
+          <div
+            className="inline-flex flex-wrap border overflow-hidden"
+            style={{ borderColor: 'var(--line)', background: 'var(--bg)', borderRadius: '10px' }}
+          >
             {INQUIRY_OPTIONS.map((option) => {
               const active = selectedInquiryType === option.id;
               return (
                 <label
                   key={option.id}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-accent ${
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs mono cursor-pointer transition-colors"
+                  style={
                     active
-                      ? 'bg-accent text-white dark:bg-accent-fill'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
+                      ? { background: 'var(--ink)', color: 'var(--bg)' }
+                      : { background: 'transparent', color: 'var(--mute)' }
+                  }
                 >
                   <input
                     type="radio"
@@ -218,8 +208,8 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
                     onChange={() => onInquiryTypeChange(option.id)}
                     className="sr-only"
                   />
-                  <Icon name={option.icon} size={16} strokeWidth={2} />
-                  {t(option.label)}
+                  <Icon name={option.icon} size={14} strokeWidth={2} />
+                  <span>{t(option.label)}</span>
                 </label>
               );
             })}
@@ -227,11 +217,10 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
         </fieldset>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Basic Information */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
-            <label htmlFor="name" className="block text-sm font-medium text-text-primary mb-2">
+            <label htmlFor="name" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
               {t('contact.form.name')} *
             </label>
             <input
@@ -240,9 +229,7 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
               name="name"
               value={formData.name}
               onChange={handleChange}
-              className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background ${
-                errors.name ? 'border-error' : 'border-border dark:border-border-strong'
-              }`}
+              style={inputStyle(errors.name)}
               placeholder={t('contact.form.namePlaceholder')}
               dir="auto"
               required
@@ -250,15 +237,12 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
               aria-invalid={errors.name ? 'true' : 'false'}
             />
             {errors.name && (
-              <p className="mt-1 text-sm text-error flex items-center">
-                <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-                {t(errors.name)}
-              </p>
+              <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.name)}</p>
             )}
           </div>
 
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-text-primary mb-2">
+            <label htmlFor="email" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
               {t('contact.form.email')} *
             </label>
             <input
@@ -267,9 +251,7 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
               name="email"
               value={formData.email}
               onChange={handleChange}
-              className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background ${
-                errors.email ? 'border-error' : 'border-border dark:border-border-strong'
-              }`}
+              style={inputStyle(errors.email)}
               placeholder="your@email.com"
               dir="ltr"
               required
@@ -277,17 +259,14 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
               aria-invalid={errors.email ? 'true' : 'false'}
             />
             {errors.email && (
-              <p className="mt-1 text-sm text-error flex items-center">
-                <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-                {t(errors.email)}
-              </p>
+              <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.email)}</p>
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
-            <label htmlFor="company" className="block text-sm font-medium text-text-primary mb-2">
+            <label htmlFor="company" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
               {t('contact.form.company')}
             </label>
             <input
@@ -296,14 +275,14 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
               name="company"
               value={formData.company}
               onChange={handleChange}
-              className="w-full px-4 py-3 border border-border dark:border-border-strong rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background"
+              style={inputStyle(false)}
               placeholder={t('contact.form.companyPlaceholder')}
               dir="auto"
             />
           </div>
 
           <div>
-            <label htmlFor="phone" className="block text-sm font-medium text-text-primary mb-2">
+            <label htmlFor="phone" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
               {t('contact.form.phone')}
             </label>
             <input
@@ -312,22 +291,27 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
               name="phone"
               value={formData.phone}
               onChange={handleChange}
-              className="w-full px-4 py-3 border border-border dark:border-border-strong rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background"
+              style={inputStyle(false)}
               placeholder="+20 10 0000 0000"
               dir="ltr"
             />
           </div>
         </div>
 
-        {/* Project-specific fields */}
         {selectedInquiryType === 'project' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
               <div className="flex items-center justify-between gap-3 mb-2">
-                <label htmlFor="budget" className="block text-sm font-medium text-text-primary">
+                <label htmlFor="budget" className="mono" style={{ color: 'var(--mute)' }}>
                   {t('contact.form.budget')} *
                 </label>
-                <div role="radiogroup" aria-label={t('contact.form.currency')} className="inline-flex rounded-lg border border-border dark:border-border-strong p-0.5 text-xs font-semibold" data-budget-currency>
+                <div
+                  role="radiogroup"
+                  aria-label={t('contact.form.currency')}
+                  className="inline-flex border overflow-hidden text-xs mono"
+                  style={{ borderColor: 'var(--line)', borderRadius: '6px' }}
+                  data-budget-currency
+                >
                   {CURRENCIES.map((code) => (
                     <button
                       key={code}
@@ -335,9 +319,12 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
                       role="radio"
                       aria-checked={currency === code}
                       onClick={() => changeCurrency(code)}
-                      className={`px-2.5 py-1 rounded-md transition-colors ${
-                        currency === code ? 'bg-accent text-white dark:bg-accent-fill' : 'text-text-secondary hover:text-text-primary'
-                      }`}
+                      className="px-2.5 py-1 transition-colors"
+                      style={
+                        currency === code
+                          ? { background: 'var(--ink)', color: 'var(--bg)' }
+                          : { background: 'transparent', color: 'var(--mute)' }
+                      }
                     >
                       {t(code === 'EGP' ? 'contact.form.currencyEgp' : 'contact.form.currencyUsd')}
                     </button>
@@ -349,29 +336,24 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
                 name="budget"
                 value={formData.budget}
                 onChange={handleChange}
-                className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background ${
-                  errors.budget ? 'border-error' : 'border-border dark:border-border-strong'
-                }`}
+                style={inputStyle(errors.budget)}
                 required
                 aria-required="true"
                 aria-invalid={errors.budget ? 'true' : 'false'}
               >
-                {budgetOptions.map(option => (
+                {budgetOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
               </select>
               {errors.budget && (
-                <p className="mt-1 text-sm text-error flex items-center">
-                  <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-                  {t(errors.budget)}
-                </p>
+                <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.budget)}</p>
               )}
             </div>
 
             <div>
-              <label htmlFor="timeline" className="block text-sm font-medium text-text-primary mb-2">
+              <label htmlFor="timeline" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
                 {t('contact.form.timeline')} *
               </label>
               <select
@@ -379,32 +361,26 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
                 name="timeline"
                 value={formData.timeline}
                 onChange={handleChange}
-                className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background ${
-                  errors.timeline ? 'border-error' : 'border-border dark:border-border-strong'
-                }`}
+                style={inputStyle(errors.timeline)}
                 required
                 aria-required="true"
                 aria-invalid={errors.timeline ? 'true' : 'false'}
               >
-                {timelineOptions.map(option => (
+                {timelineOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
               </select>
               {errors.timeline && (
-                <p className="mt-1 text-sm text-error flex items-center">
-                  <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-                  {t(errors.timeline)}
-                </p>
+                <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.timeline)}</p>
               )}
             </div>
           </div>
         )}
 
-        {/* Subject and Message */}
         <div>
-          <label htmlFor="subject" className="block text-sm font-medium text-text-primary mb-2">
+          <label htmlFor="subject" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
             {t('contact.form.subject')} *
           </label>
           <input
@@ -413,9 +389,7 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
             name="subject"
             value={formData.subject}
             onChange={handleChange}
-            className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors bg-background dark:bg-background ${
-              errors.subject ? 'border-error' : 'border-border dark:border-border-strong'
-            }`}
+            style={inputStyle(errors.subject)}
             placeholder={t('contact.form.subjectPlaceholder')}
             dir="auto"
             required
@@ -423,15 +397,12 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
             aria-invalid={errors.subject ? 'true' : 'false'}
           />
           {errors.subject && (
-            <p className="mt-1 text-sm text-error flex items-center">
-              <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-              {t(errors.subject)}
-            </p>
+            <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.subject)}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="message" className="block text-sm font-medium text-text-primary mb-2">
+          <label htmlFor="message" className="mono block mb-2" style={{ color: 'var(--mute)' }}>
             {t('contact.form.message')} *
           </label>
           <textarea
@@ -440,9 +411,7 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
             rows={6}
             value={formData.message}
             onChange={handleChange}
-            className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-accent focus:border-accent transition-colors resize-vertical bg-background dark:bg-background ${
-              errors.message ? 'border-error' : 'border-border dark:border-border-strong'
-            }`}
+            style={{ ...inputStyle(errors.message), resize: 'vertical' }}
             placeholder={t('contact.form.messagePlaceholder')}
             dir="auto"
             required
@@ -450,12 +419,9 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
             aria-invalid={errors.message ? 'true' : 'false'}
           />
           {errors.message && (
-            <p className="mt-1 text-sm text-error flex items-center">
-              <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-              {t(errors.message)}
-            </p>
+            <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.message)}</p>
           )}
-          <p className="mt-2 text-sm text-muted">
+          <p className="mt-1.5 mono" style={{ color: 'var(--mute)' }}>
             {t('contact.form.chars', { n: formData.message.length, max: 1000 })}
           </p>
         </div>
@@ -464,43 +430,28 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
           <div>
             <TurnstileField onToken={setTurnstileToken} />
             {errors.captcha && (
-              <p className="mt-1 text-sm text-error flex items-center">
-                <Icon name="AlertCircle" size={14} className="me-1" strokeWidth={2} />
-                {t(errors.captcha)}
-              </p>
+              <p className="mt-1 text-xs" style={{ color: 'var(--acc)' }}>{t(errors.captcha)}</p>
             )}
           </div>
         )}
 
-        {/* Submit Button */}
-        <div className="pt-4">
+        <div className="pt-2">
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full bg-accent hover:bg-accent-600 disabled:bg-secondary-400 text-white font-semibold py-4 px-6 rounded-lg transition-all duration-300 flex items-center justify-center space-x-2 rtl:space-x-reverse"
+            className="w-full py-3.5 px-6 text-white font-mono text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-opacity disabled:opacity-50 cursor-pointer"
+            style={{ background: 'var(--acc)', borderRadius: '10px', border: 0 }}
           >
-            {isSubmitting ? (
-              <>
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                <span>{t('contact.form.sending')}</span>
-              </>
-            ) : (
-              <>
-                <Icon name="Send" size={18} strokeWidth={2} />
-                <span>{t('contact.form.send')}</span>
-              </>
-            )}
+            <Icon name="Send" size={14} strokeWidth={2} />
+            <span>{isSubmitting ? t('contact.form.sending') : t('contact.form.send')}</span>
           </button>
         </div>
 
-        {/* Privacy Notice */}
-        <div className="text-sm text-muted text-center">
-          <p>
-            {t('contact.form.privacy')}
-          </p>
-        </div>
+        <p className="text-xs text-center" style={{ color: 'var(--mute)' }}>
+          {t('contact.form.privacy')}
+        </p>
       </form>
-    </motion.div>
+    </div>
   );
 };
 

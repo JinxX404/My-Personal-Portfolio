@@ -24,15 +24,15 @@ alter table public.projects
 
 -- Optional: uncomment only if you are ready to permanently drop the retired
 -- structured case-study fields (problem/solution/results/testimonials) too:
--- alter table public.projects
---   drop column if exists enable_case_study,
---   drop column if exists problem,
---   drop column if exists problem_ar,
---   drop column if exists solution,
---   drop column if exists solution_ar,
---   drop column if exists results,
---   drop column if exists results_ar,
---   drop column if exists testimonials;
+alter table public.projects
+  drop column if exists enable_case_study,
+  drop column if exists problem,
+  drop column if exists problem_ar,
+  drop column if exists solution,
+  drop column if exists solution_ar,
+  drop column if exists results,
+  drop column if exists results_ar,
+  drop column if exists testimonials;
 
 -- 3. Drop retired column on portfolio_settings & dead event columns on contact_submissions
 alter table public.portfolio_settings

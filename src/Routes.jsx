@@ -48,7 +48,7 @@ const LegacyProjectManagerRedirect = () => {
 const PageLoader = () => {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const isAdminRoute = ['/admin', '/admin-dashboard', '/projects-manager', '/project-manager', '/messages-manager', '/skills-manager', '/services-manager', '/settings-manager'].some(
+  const isAdminRoute = ['/admin', '/login', '/forgot-password', '/admin-dashboard', '/projects-manager', '/project-manager', '/messages-manager', '/skills-manager', '/services-manager', '/settings-manager'].some(
     (prefix) => pathname.startsWith(prefix)
   );
   return (

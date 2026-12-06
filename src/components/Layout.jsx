@@ -56,6 +56,8 @@ const Layout = ({ children }) => {
   // List of routes where Header and Footer should be hidden
   const hideLayoutRoutes = [
     '/admin',
+    '/login',
+    '/forgot-password',
     '/admin-dashboard',
     '/project-manager',
     '/skills-manager',
