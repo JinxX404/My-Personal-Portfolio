@@ -1,113 +1,102 @@
-# Personal Portfolio
+# Moataz Mohammed — Portfolio & CMS
 
-<!-- <div align="center"> -->
-
-![React](https://img.shields.io/badge/React-18.2.0-61DAFB?style=flat-square&logo=react)
-![Vite](https://img.shields.io/badge/Vite-5.0.0-646CFF?style=flat-square&logo=vite)
-![Tailwind](https://img.shields.io/badge/Tailwind-3.4.6-38B2AC?style=flat-square&logo=tailwind-css)
-![Supabase](https://img.shields.io/badge/Supabase-Backend-3ECF8E?style=flat-square&logo=supabase)
-
-**My personal portfolio website** - A full-stack platform showcasing my projects and skills.
-
-Built with React, Supabase, and Tailwind CSS.
-
-<!-- </div> -->
+Personal portfolio website and content management system for **Moataz Mohammed** (Full-Stack .NET Developer), built with React, Vite, Supabase, and Netlify Functions/Edge Functions.
 
 ---
 
-## About This Project
+## Design & Architecture
 
-This is my personal portfolio website with a custom-built content management system. It allows me to:
+- **Style D Editorial System**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `IBM Plex Sans Arabic`). Defined in `src/styles/style-d.css` and `src/styles/admin-d.css`.
+- **Bilingual EN / AR (RTL)**: Every public page is served at both its default English path and `/ar/...` with full RTL layout and `.ltr-isolate` handling for code, URLs, emails, and phone numbers.
+- **Public Routes**:
+  - `/` & `/ar` — Editorial overview (hero, availability, featured work in list/strip modes, testimonials, and contact summary)
+  - `/projects` & `/projects/:id` — Filterable project gallery and project detail with multi-screenshot showcase
+  - `/about-story` — Bio, career timeline, skills, and interactive stack map
+  - `/services` — Service offerings, pricing/scope, and FAQ
+  - `/contact-hub` — Multi-currency project inquiry form (EGP / USD / EUR), optional Cloudflare Turnstile, direct links, and WhatsApp
+- **Admin CMS (`/admin`)**:
+  - Protected via Supabase Auth (`/login`, `/forgot-password`)
+  - Manage **Projects** (with gallery screenshots & bilingual fields), **Messages**, **Skills & Stack Map**, **Services & FAQ**, and **Settings** (profile, social links, availability, SEO, CV PDF upload)
 
--  **Showcase my projects** with detailed case studies
--  **Manage all content** through an admin dashboard
--  **Connect with visitors** via contact forms and social links
--  **Display my skills** with interactive visualizations
+---
 
-##  Key Features
+## Tech Stack
 
-###  Public Portfolio
+| Layer | Technologies |
+| --- | --- |
+| **Frontend** | React `18.2`, React Router `6`, Vite `5.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
+| **Backend & DB** | Supabase (`@supabase/supabase-js` `2.75` — PostgreSQL, Auth, Storage, Row Level Security) |
+| **Serverless & Edge** | Netlify Functions (`contact-submit`, `sitemap`, `supabase-keepalive`) & Edge Functions (`link-preview`, `not-found-status`) |
+| **Email Alerts** | Resend (via `netlify/functions/contact-submit.mjs`) |
 
--  **Dynamic Hero Section** - Animated code snippets with rotating tech showcases
--  **Skills Visualization** - Interactive skill bars with proficiency levels
--  **Project Gallery** - Filterable portfolio with detailed case studies
--  **Contact Hub** - Multi-purpose forms (projects, collaboration, speaking)
--  **Social Integration** - Unlimited social links with auto-detected logos
--  **Dark Mode** - Theme switching with smooth transitions
--  **Mobile Responsive** - Perfect on all devices
--  **Skeleton Loaders** - Smooth loading states for improved UX
+---
 
-###  Admin Dashboard
+## Local Setup
 
--  **Responsive Layout** - Integrated sidebar navigation for easy management
-- ✅ **Settings Manager** - Complete profile & site configuration
-  - Profile info (name, title, bio, avatar, CV)
-  - Unlimited social links (auto-logo detection)
-  - Site branding (colors, logo, favicon)
-  - SEO settings (meta tags, analytics)
+1. **Install dependencies**
 
-- ✅ **Skills Manager** - Organize skills by categories
-  - Frontend, Backend, Tools, etc.
-  - Proficiency levels (0-100)
-  - Custom icons and colors
-  - Drag-and-drop ordering
+   ```bash
+   npm install
+   ```
 
-- ✅ **Project Manager** - Comprehensive project creation
-  - Rich media (hero images, screenshots, mockups)
-  - Technologies and metrics
-  - Project detail sections (problem, solution, results)
-  - Draft/Published workflow
-  - SEO metadata
+2. **Configure environment variables**
 
-###  Technical Features
+   Copy `.env.example` to `.env` (or `.env.local`) and fill in your Supabase credentials:
 
-- ✅ **Supabase Backend** - PostgreSQL database with real-time subscriptions
-- ✅ **Context API** - Global state management for settings, projects, and skills
-- ✅ **Row Level Security** - Database-level security policies
-- ✅ **Auto-save** - Never lose your work
-- ✅ **Error Boundaries** - Graceful error handling
-- ✅ **SEO Optimized** - Meta tags, OpenGraph, Twitter Cards
-- ✅ **Performance** - Code splitting, lazy loading, optimized builds
+   ```env
+   VITE_SUPABASE_URL=your_supabase_project_url
+   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 
-## 🛠️ Tech Stack
+   # Optional: Cloudflare Turnstile for /contact-hub
+   VITE_TURNSTILE_SITE_KEY=
 
-### Frontend Core
-```
-⚛️  React 18.2.0          - Modern UI library with hooks
-🎨  Tailwind CSS 3.4.6    - Utility-first styling
-⚡  Vite 5.0.0            - Lightning-fast build tool
-🎬  Framer Motion 10.16.4 - Smooth animations
-🧭  React Router 6.0.2    - Client-side routing
-```
+   # Optional: Netlify Functions scope (server-only)
+   RESEND_API_KEY=
+   ALERT_EMAIL_TO=
+   ALERT_EMAIL_FROM=
+   SUPABASE_SERVICE_ROLE_KEY=
+   ```
 
-### Backend & Database
-```
-🗄️  Supabase              - PostgreSQL + Auth + Storage
-📊  PostgreSQL            - Relational database
-🔐  Row Level Security    - Database-level permissions
-🔄  Real-time             - Live data subscriptions
-```
+3. **Run database migrations**
 
-### UI & Components
-```
-🎨  Lucide React 0.484.0  - Beautiful icons (1000+)
-📝  React Hook Form       - Form validation & management
-📄  React Helmet          - SEO & meta tags
-💀  Skeleton Components   - Loading state placeholders
-🎯  Custom Components     - Reusable UI elements
-```
+   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `012_cleanup_legacy_fields.sql`) in the Supabase SQL Editor.
 
-### Data & Visualization
-```
-📈  Recharts 2.15.2       - Charts and graphs
-📊  D3.js 7.9.0           - Advanced visualizations
-🌐  Axios 1.8.4           - HTTP requests
-📅  Date-fns 4.1.0        - Date utilities
-```
+4. **Start the dev server**
 
-### State Management
-```
-🔄  React Context API     - Global state
-🏪  Custom Contexts       - Settings, Projects, Skills
-⚡  Real-time Updates     - Live data sync
+   ```bash
+   npm start
+   ```
+
+---
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm start` | Start the Vite development server |
+| `npm run build` | Build production bundle into `dist/` |
+| `npm run serve` | Preview the production build locally |
+| `npm test` | Run unit tests (`node --test` across `src/i18n/` and `src/lib/`) |
+| `npm run slices:build` | Generate pre-sliced project screenshot assets via `scripts/build-screenshot-slices.mjs` |
+
+---
+
+## Project Structure
+
+```text
+├── netlify/
+│   ├── edge-functions/      # OpenGraph link previews & HTTP 404 status handling
+│   ├── functions/           # Contact submission, sitemap XML, Supabase keepalive
+│   └── lib/                 # Email alert helpers
+├── public/                  # Static assets, fonts, and pre-rendered screenshot slices
+├── scripts/                 # Asset build helpers
+├── src/
+│   ├── components/          # Shared Style D public, admin, and feedback UI
+│   ├── contexts/            # Auth, PortfolioData, and Theme contexts
+│   ├── i18n/                # EN/AR dictionaries, routing helpers, and tests
+│   ├── lib/                 # Validation, Style D helpers, and unit tests
+│   ├── pages/               # Public routes, auth pages, and /admin CMS pages
+│   ├── services/            # Supabase data access layer
+│   └── styles/              # style-d.css, admin-d.css, tailwind.css, index.css
+└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–012)
 ```
