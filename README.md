@@ -6,7 +6,7 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 ## Design & Architecture
 
-- **Style D Editorial System**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `IBM Plex Sans Arabic`). Defined in `src/styles/style-d.css` and `src/styles/admin-d.css`.
+- **Editorial Design System**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `IBM Plex Sans Arabic`).
 - **Bilingual EN / AR (RTL)**: Every public page is served at both its default English path and `/ar/...` with full RTL layout and `.ltr-isolate` handling for code, URLs, emails, and phone numbers.
 - **Public Routes**:
   - `/` & `/ar` — Editorial overview (hero, availability, featured work in list/strip modes, testimonials, and contact summary)
@@ -91,12 +91,12 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 ├── public/                  # Static assets, fonts, and pre-rendered screenshot slices
 ├── scripts/                 # Asset build helpers
 ├── src/
-│   ├── components/          # Shared Style D public, admin, and feedback UI
+│   ├── components/          # Shared public, admin, and feedback UI
 │   ├── contexts/            # Auth, PortfolioData, and Theme contexts
 │   ├── i18n/                # EN/AR dictionaries, routing helpers, and tests
-│   ├── lib/                 # Validation, Style D helpers, and unit tests
+│   ├── lib/                 # Validation, layout helpers, and unit tests
 │   ├── pages/               # Public routes, auth pages, and /admin CMS pages
 │   ├── services/            # Supabase data access layer
-│   └── styles/              # style-d.css, admin-d.css, tailwind.css, index.css
+│   └── styles/              # Editorial theme, admin UI, and Tailwind stylesheets
 └── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–012)
 ```

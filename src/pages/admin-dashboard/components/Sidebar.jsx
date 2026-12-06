@@ -43,7 +43,7 @@ const Sidebar = ({ isOpen, onClose }) => {
         <div className="a-rail-brand">
           <Link to="/admin" onClick={onClose} className="no-underline">
             <span className="a-cond text-lg block">Portfolio</span>
-            <span className="a-mono text-[10px]">CMS / Style D</span>
+            <span className="a-mono text-[10px]">Admin CMS</span>
           </Link>
           <button
             type="button"

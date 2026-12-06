@@ -151,7 +151,7 @@ const Login = () => {
             <Link to="/forgot-password" className="a-mono hover:underline" style={{ color: 'var(--acc)' }}>
               Forgot password?
             </Link>
-            <span className="a-mono">CMS / STYLE D</span>
+            <span className="a-mono">Portfolio CMS</span>
           </div>
         </div>
       </div>
