@@ -42,7 +42,7 @@ const ROUTES = [
   },
   {
     match: (pathname) =>
-      ['/admin-dashboard', '/project-manager', '/skills-manager', '/projects-manager', '/settings-manager', '/messages-manager', '/services-manager'].some(
+      ['/admin', '/admin-dashboard', '/project-manager', '/skills-manager', '/projects-manager', '/settings-manager', '/messages-manager', '/services-manager'].some(
         (path) => pathname.startsWith(path)
       ),
     page: 'meta.admin.page',

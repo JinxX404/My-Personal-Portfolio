@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
+import { useToast } from 'context/ToastContext';
 import { isListedProject } from 'lib/styleD.mjs';
+import Icon from 'components/AppIcon';
+import { PlacementLink, AdminEmpty } from 'components/admin/AdminPrimitives';
 
 const move = (ids, index, delta) => {
   const next = ids.slice();
@@ -12,11 +15,14 @@ const move = (ids, index, delta) => {
   return next;
 };
 
-/** Which projects are in the numbered list, and their order. Saved in site settings, and on each project when migration 011 exists. */
+/** Which projects appear in the numbered list vs compact strip on Home, and their order. */
 const HomeOrderEditor = () => {
   const { projects, editProject } = useProjects();
   const { settings, siteSettings, updateSettings } = usePortfolioSettings();
+  const toast = useToast();
+
   const published = useMemo(() => (projects || []).filter(isListedProject), [projects]);
+
   const initial = useMemo(() => {
     const placed = published.some((project) => project.home_placement === 'list' || project.home_placement === 'strip');
     if (placed) {
@@ -38,20 +44,21 @@ const HomeOrderEditor = () => {
     const list = featured.length ? featured : published.slice(0, 6).map((project) => project.id);
     return { list, strip: published.map((project) => project.id).filter((id) => !list.includes(id)) };
   }, [published, siteSettings]);
+
   const [groups, setGroups] = useState(initial);
   useEffect(() => { setGroups(initial); }, [initial]);
-  const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+
   const titleOf = (id) => published.find((project) => project.id === id)?.title || id;
 
   const save = async () => {
     setSaving(true);
-    setNote('');
     const work_layout = { list: groups.list, strip: groups.strip };
     const result = await updateSettings({
       ...settings,
       site_settings: { ...(settings.site_settings || {}), work_layout },
     });
+
     let skipped = false;
     let failed = false;
     for (const [group, ids] of [['list', groups.list], ['strip', groups.strip]]) {
@@ -61,60 +68,131 @@ const HomeOrderEditor = () => {
         else if (!saved?.success) failed = true;
       }
     }
+
     setSaving(false);
     if (!result?.success) {
-      setNote(result?.error || 'Could not save the order.');
+      toast.error(result?.error || 'Could not save the homepage order.');
       return;
     }
-    if (failed) setNote('Saved in site settings. The project rows could not be updated.');
-    else if (skipped) setNote('Saved in site settings. Apply migration 011 to store the group on each project.');
-    else setNote('Homepage order saved.');
+    if (failed) {
+      toast.warning('Saved in site settings, though some project rows could not be updated.');
+    } else if (skipped) {
+      toast.info('Saved in site settings. Run migration 011 to also store group on each project row.');
+    } else {
+      toast.success('Homepage placement order saved.');
+    }
   };
 
-  const Column = ({ group, label }) => (
-    <div>
-      <h3 className="text-sm font-semibold mb-2">{label}</h3>
-      <ul className="space-y-2">
-        {groups[group].map((id, index) => (
-          <li key={id} className="flex items-center gap-2 rounded-lg border border-primary-200 px-3 py-2 dark:border-border">
-            <span className="flex-1 text-sm">{titleOf(id)}</span>
-            <button type="button" className="text-xs" onClick={() => setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, -1) }))} aria-label="Move up">Up</button>
-            <button type="button" className="text-xs" onClick={() => setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, 1) }))} aria-label="Move down">Down</button>
-            <button
-              type="button"
-              className="text-xs"
-              onClick={() => {
-                const other = group === 'list' ? 'strip' : 'list';
-                setGroups((prev) => ({
-                  ...prev,
-                  [group]: prev[group].filter((item) => item !== id),
-                  [other]: [...prev[other], id],
-                }));
-              }}
+  if (!published.length) {
+    return (
+      <AdminEmpty
+        title="NO PUBLISHED PROJECTS YET"
+        description="Publish at least one project before arranging the homepage #work section."
+      />
+    );
+  }
+
+  const Column = ({ group, label, hint }) => (
+    <div className="a-panel">
+      <div className="flex items-baseline justify-between gap-2 pb-3 border-b mb-2" style={{ borderColor: 'var(--line)' }}>
+        <div>
+          <h3 className="a-cond text-base">{label}</h3>
+          <p className="text-xs mt-0.5">{hint}</p>
+        </div>
+        <span className="a-mono">{groups[group].length}</span>
+      </div>
+
+      {groups[group].length === 0 ? (
+        <p className="a-mono py-6 text-center">Empty slot — move a project here</p>
+      ) : (
+        <ul>
+          {groups[group].map((id, index) => (
+            <li
+              key={id}
+              className="flex items-center justify-between gap-3 py-3 border-b"
+              style={{ borderColor: 'var(--line)' }}
             >
-              {group === 'list' ? 'To strip' : 'To list'}
-            </button>
-          </li>
-        ))}
-      </ul>
+              <div className="flex items-baseline gap-3 min-w-0">
+                <span className="a-row-idx">{String(index + 1).padStart(2, '0')}</span>
+                <span dir="auto" className="text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                  {titleOf(id)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, -1) }))}
+                  disabled={index === 0}
+                  className="a-btn a-btn-ghost !px-2 !py-1"
+                  aria-label="Move up"
+                  title="Move up"
+                >
+                  <Icon name="ChevronUp" size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, 1) }))}
+                  disabled={index === groups[group].length - 1}
+                  className="a-btn a-btn-ghost !px-2 !py-1"
+                  aria-label="Move down"
+                  title="Move down"
+                >
+                  <Icon name="ChevronDown" size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const other = group === 'list' ? 'strip' : 'list';
+                    setGroups((prev) => ({
+                      ...prev,
+                      [group]: prev[group].filter((item) => item !== id),
+                      [other]: [...prev[other], id],
+                    }));
+                  }}
+                  className="a-btn a-btn-ghost !px-2 !py-1"
+                >
+                  {group === 'list' ? 'To strip →' : '← To list'}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 
-  if (!published.length) return null;
   return (
-    <section className="mb-8 rounded-xl border border-primary-200 p-4 dark:border-border">
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <h2 className="text-lg font-semibold">Homepage work order</h2>
-        <button type="button" onClick={save} disabled={saving} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
-          {saving ? 'Saving' : 'Save order'}
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm">
+            Arrange how live projects appear in the numbered showcase and compact strip on Home.
+          </p>
+          <PlacementLink to="/#work" label="HOME · #WORK" />
+        </div>
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="a-btn a-btn-primary"
+        >
+          {saving ? 'Saving…' : 'Save Order'}
         </button>
       </div>
+
       <div className="grid gap-6 md:grid-cols-2">
-        <Column group="list" label="Numbered list" />
-        <Column group="strip" label="More projects" />
+        <Column
+          group="list"
+          label="Numbered List"
+          hint="Primary projects displayed with large typography in #work."
+        />
+        <Column
+          group="strip"
+          label="More Projects Strip"
+          hint="Compact grid shown below the numbered showcase."
+        />
       </div>
-      {note && <p className="mt-3 text-sm text-secondary-600 dark:text-muted">{note}</p>}
-    </section>
+    </div>
   );
 };
 

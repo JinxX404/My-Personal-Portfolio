@@ -7,9 +7,6 @@ import {
   createSkill,
   updateSkill as updateSkillService,
   deleteSkill as deleteSkillService,
-  createTechStackItem,
-  updateTechStackItem,
-  deleteTechStackItem,
 } from '../services/skillsService';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useI18n } from '../i18n/I18nContext';
@@ -48,11 +45,6 @@ export const SkillsProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : {};
   });
 
-  const [techStack, setTechStack] = useState(() => {
-    const saved = localStorage.getItem('techStack');
-    return saved ? JSON.parse(saved) : [];
-  });
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [useSupabase] = useState(isSupabaseConfigured());
@@ -89,7 +81,6 @@ export const SkillsProvider = ({ children }) => {
         });
         
         setSkillCategories(categoriesObj);
-        setTechStack(result.data.techStack.map(t => t.name));
         setError(null);
       } else {
         setError(result.error);
@@ -112,12 +103,6 @@ export const SkillsProvider = ({ children }) => {
       localStorage.setItem('skillCategories', JSON.stringify(skillCategories));
     }
   }, [skillCategories, loading]);
-
-  useEffect(() => {
-    if (!loading) {
-      localStorage.setItem('techStack', JSON.stringify(techStack));
-    }
-  }, [techStack, loading]);
 
   // Category CRUD operations
   const addCategory = async (categoryKey, categoryData) => {
@@ -254,49 +239,14 @@ export const SkillsProvider = ({ children }) => {
     return { success: true };
   };
 
-  // Tech Stack operations
-  const addTech = async (tech) => {
-    if (useSupabase) {
-      const result = await createTechStackItem(tech, techStack.length);
-      if (!result.success) {
-        return result;
-      }
-    }
-    
-    setTechStack(prev => [...prev, tech]);
-    return { success: true };
-  };
-
-  const updateTech = async (index, newTech) => {
-    setTechStack(prev => prev.map((tech, i) => i === index ? newTech : tech));
-    // Note: Tech stack update in Supabase requires proper ID tracking
-    return { success: true };
-  };
-
-  const deleteTech = async (index) => {
-    setTechStack(prev => prev.filter((_, i) => i !== index));
-    // Note: Tech stack delete in Supabase requires proper ID tracking
-    return { success: true };
-  };
-
-  // Clear all skills data
-  const resetToDefaults = () => {
-    setSkillCategories({});
-    setTechStack([]);
-    localStorage.removeItem('skillCategories');
-    localStorage.removeItem('techStack');
-  };
-
   // Resync from database
   const resyncFromDatabase = async () => {
     localStorage.removeItem('skillCategories');
-    localStorage.removeItem('techStack');
     await loadData();
   };
 
   const value = useMemo(() => ({
     skillCategories,
-    techStack,
     loading,
     error,
     useSupabase,
@@ -306,12 +256,8 @@ export const SkillsProvider = ({ children }) => {
     addSkill,
     updateSkill,
     deleteSkill,
-    addTech,
-    updateTech,
-    deleteTech,
-    resetToDefaults,
     resyncFromDatabase
-  }), [skillCategories, techStack, loading, error, useSupabase, addCategory, updateCategory, deleteCategory, addSkill, updateSkill, deleteSkill, addTech, updateTech, deleteTech, resetToDefaults, resyncFromDatabase]);
+  }), [skillCategories, loading, error, useSupabase, addCategory, updateCategory, deleteCategory, addSkill, updateSkill, deleteSkill, resyncFromDatabase]);
 
   return (
     <SkillsContext.Provider value={value}>

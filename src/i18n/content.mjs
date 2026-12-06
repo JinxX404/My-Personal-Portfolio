@@ -81,11 +81,9 @@ export const PROFILE_SPEC = {
 export const SITE_SPEC = { fields: ['site_title', 'site_description'] };
 export const SEO_SPEC = { fields: ['meta_title', 'meta_description'] };
 export const CAREER_SPEC = {
-  fields: ['philosophy', 'mission'],
+  fields: ['philosophy'],
   lists: {
     timeline: ['year', 'title', 'company', 'description'],
-    values: ['title', 'description'],
-    interests: ['name'],
   },
 };
 export const SKILL_CATEGORY_SPEC = { fields: ['title'] };

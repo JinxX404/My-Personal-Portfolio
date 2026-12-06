@@ -1,9 +1,8 @@
-// src/pages/project-manager/components/ContentSections.jsx
 import React from 'react';
 import Icon from 'components/AppIcon';
 import BilingualField from 'components/admin/BilingualField';
 
-const ContentSections = ({ formData, setFormData }) => {
+const ContentSections = ({ formData, setFormData, langMode = 'both' }) => {
   const sections = formData?.content_sections || [];
 
   const handleAddSection = () => {
@@ -12,147 +11,133 @@ const ContentSections = ({ formData, setFormData }) => {
       title: '',
       title_ar: '',
       content: '',
-      content_ar: ''
+      content_ar: '',
     };
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
-      content_sections: [...(prev.content_sections || []), newSection]
+      content_sections: [...(prev.content_sections || []), newSection],
     }));
   };
 
   const handleUpdateSection = (id, field, value) => {
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
-      content_sections: (prev.content_sections || []).map(section =>
+      content_sections: (prev.content_sections || []).map((section) =>
         section.id === id ? { ...section, [field]: value } : section
-      )
+      ),
     }));
   };
 
   const handleDeleteSection = (id) => {
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
-      content_sections: (prev.content_sections || []).filter(section => section.id !== id)
+      content_sections: (prev.content_sections || []).filter((section) => section.id !== id),
     }));
   };
 
   const handleMoveSection = (id, direction) => {
     const currentSections = formData?.content_sections || [];
-    const index = currentSections.findIndex(s => s.id === id);
+    const index = currentSections.findIndex((s) => s.id === id);
     if (index === -1) return;
-    
+
     const newIndex = direction === 'up' ? index - 1 : index + 1;
     if (newIndex < 0 || newIndex >= currentSections.length) return;
 
     const newSections = [...currentSections];
     [newSections[index], newSections[newIndex]] = [newSections[newIndex], newSections[index]];
-    
-    setFormData(prev => ({ ...prev, content_sections: newSections }));
+
+    setFormData((prev) => ({ ...prev, content_sections: newSections }));
   };
 
   return (
-    <div className="bg-surface dark:bg-surface rounded-xl shadow-md p-6 mb-6 border border-border dark:border-border-strong">
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center">
-          <div className="p-2 bg-accent-100 dark:bg-accent-subtle rounded-lg mr-3">
-            <Icon name="FileText" size={20} className="text-accent-600 dark:text-accent-500" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-text-primary dark:text-text-primary">Content Sections</h2>
-            <p className="text-sm text-text-secondary dark:text-text-secondary mt-1">
-              Add custom sections to showcase your project details
-            </p>
-          </div>
+    <div className="a-panel">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
+        <div>
+          <h2 className="a-cond text-lg">Custom Sections</h2>
+          <p className="text-xs mt-0.5">Optional narrative blocks rendered in order on the project page.</p>
         </div>
-        <button
-          type="button"
-          onClick={handleAddSection}
-          className="inline-flex items-center space-x-2 px-4 py-2 bg-accent-600 hover:bg-accent-700 text-white rounded-lg transition-colors"
-        >
-          <Icon name="Plus" size={18} />
+        <button type="button" onClick={handleAddSection} className="a-btn a-btn-secondary">
+          <Icon name="Plus" size={14} />
           <span>Add Section</span>
         </button>
       </div>
 
       {sections.length === 0 ? (
-        <div className="text-center py-12 border-2 border-dashed border-secondary-300 dark:border-secondary-700 rounded-lg">
-          <Icon name="LayoutList" size={48} className="mx-auto text-secondary-400 mb-4 dark:text-muted" />
-          <p className="text-text-secondary dark:text-text-secondary mb-4">
-            No content sections yet. Add sections to describe your project in detail.
-          </p>
-          <button
-            type="button"
-            onClick={handleAddSection}
-            className="inline-flex items-center space-x-2 px-4 py-2 bg-accent-600 hover:bg-accent-700 text-white rounded-lg transition-colors"
-          >
-            <Icon name="Plus" size={18} />
-            <span>Add First Section</span>
+        <div className="text-center py-10 border border-dashed" style={{ borderColor: 'var(--line)', borderRadius: '10px' }}>
+          <p className="a-mono mb-3">No custom sections yet</p>
+          <button type="button" onClick={handleAddSection} className="a-btn a-btn-secondary">
+            Add First Section
           </button>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {sections.map((section, index) => (
             <div
               key={section.id}
-              className="bg-secondary-50 dark:bg-primary-900/20 rounded-lg p-4 border border-secondary-200 dark:border-primary-800"
+              className="p-4 border"
+              style={{ borderColor: 'var(--line)', background: 'var(--bg)', borderRadius: '10px' }}
             >
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center space-x-2">
-                  <span className="text-sm font-medium text-secondary-500 dark:text-secondary-400">
-                    Section {index + 1}
-                  </span>
-                </div>
-                <div className="flex items-center space-x-2">
+              <div className="flex items-center justify-between pb-3 mb-4 border-b" style={{ borderColor: 'var(--line)' }}>
+                <span className="a-mono">
+                  Section {String(index + 1).padStart(2, '0')}
+                </span>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => handleMoveSection(section.id, 'up')}
                     disabled={index === 0}
-                    className="p-2 hover:bg-secondary-200 dark:hover:bg-primary-800 rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed dark:hover:bg-surface-elevated"
+                    className="a-btn a-btn-ghost !p-1.5"
                     title="Move up"
+                    aria-label="Move section up"
                   >
-                    <Icon name="ChevronUp" size={16} />
+                    <Icon name="ChevronUp" size={14} />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleMoveSection(section.id, 'down')}
                     disabled={index === sections.length - 1}
-                    className="p-2 hover:bg-secondary-200 dark:hover:bg-primary-800 rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed dark:hover:bg-surface-elevated"
+                    className="a-btn a-btn-ghost !p-1.5"
                     title="Move down"
+                    aria-label="Move section down"
                   >
-                    <Icon name="ChevronDown" size={16} />
+                    <Icon name="ChevronDown" size={14} />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteSection(section.id)}
-                    className="p-2 hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 rounded-md transition-colors"
+                    className="a-btn a-btn-ghost !p-1.5"
+                    style={{ color: 'var(--a-bad)' }}
                     title="Delete section"
+                    aria-label="Delete section"
                   >
-                    <Icon name="Trash2" size={16} />
+                    <Icon name="Trash2" size={14} />
                   </button>
                 </div>
               </div>
 
               <div className="space-y-4">
                 <BilingualField
+                  mode={langMode}
                   label="Section Title"
                   value={section.title}
                   valueAr={section.title_ar}
                   onChange={(value) => handleUpdateSection(section.id, 'title', value)}
                   onChangeAr={(value) => handleUpdateSection(section.id, 'title_ar', value)}
-                  placeholder="e.g., Overview"
-                  placeholderAr="مثال: نظرة عامة"
+                  placeholder="e.g., Architecture Overview"
+                  placeholderAr="مثال: البنية المعمارية"
                   maxLength={100}
                 />
                 <BilingualField
+                  mode={langMode}
                   label="Content"
                   multiline
-                  rows={6}
+                  rows={5}
                   value={section.content}
                   valueAr={section.content_ar}
                   onChange={(value) => handleUpdateSection(section.id, 'content', value)}
                   onChangeAr={(value) => handleUpdateSection(section.id, 'content_ar', value)}
-                  placeholder="Write your section content here..."
-                  placeholderAr="اكتب محتوى القسم هنا..."
+                  placeholder="Write section copy..."
+                  placeholderAr="محتوى القسم بالعربية..."
                 />
               </div>
             </div>

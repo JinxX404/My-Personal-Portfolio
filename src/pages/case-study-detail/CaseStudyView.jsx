@@ -9,7 +9,7 @@ import { SITE_ORIGIN, absoluteHttpsUrl } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
 import { chapterBlocks, isListedProject, projectTitle } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
-import { normalizeGalleryImages } from './ProjectGallery';
+import { normalizeGalleryImages } from 'lib/projectMedia';
 
 const Chapter = ({ id, num, title, children }) => (
   <div className="d-chapter" id={id}>

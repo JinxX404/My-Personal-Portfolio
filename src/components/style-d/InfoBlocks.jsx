@@ -66,14 +66,14 @@ export const CareerBlocks = ({ experienceNum = '03', educationNum = '04' }) => {
           <div className="d-sh">
             <h2 className="cond"><span className="num">{experienceNum}</span>{t('d.experience')}</h2>
           </div>
-          {experience.map((row) => <Row key={row.key} {...row} arabic={lang === 'ar'} />)}
+          {experience.map(({ key, ...row }) => <Row key={key} {...row} arabic={lang === 'ar'} />)}
         </section>
       )}
       <section className="d-sec" id="education">
         <div className="d-sh">
           <h2 className="cond"><span className="num">{educationNum}</span>{t('d.education')}</h2>
         </div>
-        {education.map((row) => <Row key={row.key} {...row} arabic={lang === 'ar'} />)}
+        {education.map(({ key, ...row }) => <Row key={key} {...row} arabic={lang === 'ar'} />)}
       </section>
     </>
   );

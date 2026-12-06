@@ -1,6 +1,3 @@
-// Link preview images for one project (English and Arabic), drawn in the
-// browser and saved to storage. Shown when sharing the project URL on
-// WhatsApp, LinkedIn, X, Facebook...
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from 'components/AppIcon';
 import { useToast } from 'context/ToastContext';
@@ -9,6 +6,7 @@ import { supabase } from 'lib/supabase';
 import { firstImageUrl } from 'lib/projectMedia';
 import { canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
 import { bucketPathFromUrl, deleteImage, uploadBlob } from 'services/storageService';
+import { StatusMark } from 'components/admin/AdminPrimitives';
 
 const pick = (en, ar, lang) => (lang === 'ar' && typeof ar === 'string' && ar.trim() ? ar : en) || '';
 
@@ -18,7 +16,6 @@ export const isMissingShareColumn = (error) =>
 
 const ShareImagePanel = ({ projectId, formData, setFormData }) => {
   const { success, error: showError, warning } = useToast();
-  // Admin pages are English, so this is the stored profile with its *_ar keys.
   const profile = usePortfolioSettings().profile || {};
   const canvases = { en: useRef(null), ar: useRef(null) };
   const [drawing, setDrawing] = useState(true);
@@ -26,7 +23,8 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
   const [needsMigration, setNeedsMigration] = useState(false);
 
   // Saved image URL only: a just-picked file is not uploaded until the project is saved.
-  const cover = firstImageUrl((formData.heroImages || []).filter((img) => !img?.file)) ||
+  const cover =
+    firstImageUrl((formData.heroImages || []).filter((img) => !img?.file)) ||
     firstImageUrl((formData.screenshots || []).filter((img) => !img?.file));
 
   const redraw = useCallback(async () => {
@@ -39,7 +37,11 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
       drawShareImage(canvas, {
         lang,
         title: pick(formData.title, formData.title_ar, lang),
-        description: pick(formData.metaDescription || formData.description, formData.meta_description_ar || formData.description_ar, lang),
+        description: pick(
+          formData.metaDescription || formData.description,
+          formData.meta_description_ar || formData.description_ar,
+          lang
+        ),
         category: formData.category,
         name: pick(profile.full_name, profile.full_name_ar, lang),
         role: pick(profile.title, profile.title_ar, lang),
@@ -47,8 +49,20 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
       });
     }
     setDrawing(false);
-  }, [cover, formData.title, formData.title_ar, formData.description, formData.description_ar, formData.metaDescription,
-    formData.meta_description_ar, formData.category, profile.full_name, profile.full_name_ar, profile.title, profile.title_ar]);
+  }, [
+    cover,
+    formData.title,
+    formData.title_ar,
+    formData.description,
+    formData.description_ar,
+    formData.metaDescription,
+    formData.meta_description_ar,
+    formData.category,
+    profile.full_name,
+    profile.full_name_ar,
+    profile.title,
+    profile.title_ar,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(redraw, 300);
@@ -79,13 +93,14 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
         }
         throw error;
       }
-      // Remove the previous share images (only files this panel created).
-      const old = [formData.shareImage, formData.shareImageAr].map(bucketPathFromUrl).filter((path) => path.startsWith(`share/${projectId}/`));
+      const old = [formData.shareImage, formData.shareImageAr]
+        .map(bucketPathFromUrl)
+        .filter((path) => path.startsWith(`share/${projectId}/`));
       old.forEach((path) => deleteImage(path));
       setFormData((prev) => ({ ...prev, shareImage: urls.en, shareImageAr: urls.ar }));
-      success('Share images saved. New shares of this project use them.');
+      success('Share preview images saved.');
     } catch (err) {
-      showError(`Could not save the share images: ${err.message}`);
+      showError(`Could not save share images: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -104,44 +119,50 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
   const saved = Boolean(formData.shareImage || formData.shareImageAr);
 
   return (
-    <div className="bg-white dark:bg-surface rounded-lg p-6 border border-secondary-200 dark:border-border" data-share-image-panel>
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+    <div className="a-panel mt-6" data-share-image-panel>
+      <div className="flex flex-wrap items-baseline justify-between gap-3 pb-3 border-b mb-4" style={{ borderColor: 'var(--line)' }}>
         <div>
-          <h3 className="text-lg font-semibold text-primary-800 dark:text-text-primary flex items-center gap-2">
-            <Icon name="Share2" size={18} /> Link preview image
-          </h3>
-          <p className="text-sm text-secondary-600 dark:text-text-secondary mt-1 max-w-2xl">
-            The picture shown when this project&apos;s link is shared (WhatsApp, LinkedIn, X, Facebook). Made from the title,
-            summary and cover image, in English and Arabic. Save again after changing them.
+          <h3 className="a-cond text-lg">Social Share Preview (OG)</h3>
+          <p className="text-xs mt-1 max-w-2xl">
+            Rendered card for WhatsApp, LinkedIn, X, and Facebook in English and Arabic.
           </p>
         </div>
-        <span className={`text-xs font-semibold px-2 py-1 rounded-full ${saved ? 'bg-success-100 text-success-800 dark:bg-success-900/30 dark:text-success-text' : 'bg-secondary-100 text-secondary-700 dark:bg-surface-elevated dark:text-muted'}`}>
-          {saved ? 'Saved' : 'Not saved yet: the cover image is used'}
-        </span>
+        <StatusMark
+          tone={saved ? 'live' : 'muted'}
+          label={saved ? 'Saved' : 'Using Cover Fallback'}
+        />
       </div>
 
       {needsMigration && (
-        <p className="mb-4 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900 dark:border-warning-800/60 dark:bg-warning-900/20 dark:text-warning" role="status">
-          Apply <code>supabase/migrations/010_project_share_images.sql</code>, then save again. Until then link previews use the cover image.
+        <p className="mb-4 p-3 border text-xs" style={{ borderColor: 'var(--a-warn)', color: 'var(--a-warn)' }} role="status">
+          Apply <code>supabase/migrations/010_project_share_images.sql</code>, then save again.
         </p>
       )}
 
       {!projectId ? (
-        <p className="text-sm text-secondary-600 dark:text-text-secondary">Save the project first, then come back here to create its preview images.</p>
+        <p className="a-mono py-4">Save the project first to generate OpenGraph preview images.</p>
       ) : (
         <>
           <div className="grid gap-4 lg:grid-cols-2">
             {['en', 'ar'].map((lang) => (
               <figure key={lang} className="min-w-0">
-                <figcaption className="text-xs font-semibold text-secondary-600 dark:text-text-secondary mb-2 flex items-center justify-between">
+                <figcaption className="a-mono mb-2 flex items-center justify-between">
                   <span>{lang === 'en' ? 'English (/projects/…)' : 'Arabic (/ar/projects/…)'}</span>
-                  <button type="button" onClick={() => download(lang)} disabled={drawing} className="text-accent hover:underline dark:text-accent-text disabled:opacity-50">Download PNG</button>
+                  <button
+                    type="button"
+                    onClick={() => download(lang)}
+                    disabled={drawing}
+                    className="a-btn a-btn-ghost !px-2 !py-0.5"
+                  >
+                    Download PNG
+                  </button>
                 </figcaption>
                 <canvas
                   ref={canvases[lang]}
                   width={1200}
                   height={630}
-                  className="w-full h-auto rounded-lg border border-secondary-200 dark:border-border bg-[#0b1020]"
+                  className="w-full h-auto border bg-[#0b1020]"
+                  style={{ borderColor: 'var(--line)', borderRadius: '8px' }}
                   data-share-canvas={lang}
                   aria-label={`${lang === 'en' ? 'English' : 'Arabic'} link preview image`}
                   role="img"
@@ -150,11 +171,17 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
             ))}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button type="button" onClick={save} disabled={saving || drawing} className="inline-flex items-center gap-2 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors disabled:opacity-60" data-share-save>
-              <Icon name="Upload" size={16} />
-              {saving ? 'Saving…' : saved ? 'Update preview images' : 'Save preview images'}
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving || drawing}
+              className="a-btn a-btn-primary"
+              data-share-save
+            >
+              <Icon name="Upload" size={14} />
+              <span>{saving ? 'Saving…' : saved ? 'Update Preview Images' : 'Save Preview Images'}</span>
             </button>
-            {!cover && <span className="text-xs text-secondary-500 dark:text-muted">No saved cover image: the preview uses text only.</span>}
+            {!cover && <span className="a-mono">No saved cover image yet; preview uses typography only.</span>}
           </div>
         </>
       )}

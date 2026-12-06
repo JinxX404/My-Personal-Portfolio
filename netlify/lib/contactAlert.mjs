@@ -18,7 +18,7 @@ const escapeHtml = (value) =>
 const oneLine = (value, max = 150) =>
   String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
-const INQUIRY = { project: 'Project', general: 'Other topic', speaking: 'Speaking', collaboration: 'Collaboration' };
+const INQUIRY = { project: 'Project', general: 'Other topic' };
 
 /** Settings from the environment, or null when any is missing (alerts off). */
 export function alertConfig(readEnv) {
@@ -43,9 +43,6 @@ export function buildAlertEmail(row, { from, to }) {
     ['Topic', INQUIRY[row.inquiry_type] || row.inquiry_type],
     ['Budget', row.budget ? budgetLabel(row.budget, 'en') : ''],
     ['Timeline', row.timeline],
-    ['Event date', row.event_date],
-    ['Event location', row.event_location],
-    ['Audience size', row.audience_size],
   ].filter(([, value]) => typeof value === 'string' && value.trim());
 
   const inbox = `${SITE}/messages-manager`;

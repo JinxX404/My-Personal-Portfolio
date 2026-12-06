@@ -1,8 +1,7 @@
 import React from 'react';
-import Icon from 'components/AppIcon';
 import BilingualField from 'components/admin/BilingualField';
 
-const SEOSettingsTab = ({ settings, onChange }) => {
+const SEOSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
   const metaTitle = settings.meta_title || '';
   const metaDescription = settings.meta_description || '';
   const ogImage = settings.og_image || '';
@@ -11,187 +10,96 @@ const SEOSettingsTab = ({ settings, onChange }) => {
   const googleSiteVerification = settings.google_site_verification || '';
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold text-primary-800 dark:text-primary-200 mb-2 flex items-center space-x-3">
-          <Icon name="TrendingUp" size={24} className="text-accent dark:text-accent-text" />
-          <span>SEO & Analytics</span>
-        </h2>
-        <p className="text-secondary-600 dark:text-secondary-400 mb-6">
-          Optimize your portfolio for search engines and track visitor analytics
-        </p>
+    <div className="a-panel">
+      <div className="flex items-baseline justify-between gap-3 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
+        <h2 className="a-cond text-lg">SEO &amp; Analytics</h2>
+        <span className="a-mono">SEARCH · SOCIAL · TRACKING</span>
+      </div>
 
-        <div className="grid md:grid-cols-2 gap-6">
-          {/* Meta Title */}
-          <BilingualField
-            className="md:col-span-2"
-            label="Meta Title"
-            value={metaTitle}
-            valueAr={settings.meta_title_ar}
-            onChange={(value) => onChange({ ...settings, meta_title: value })}
-            onChangeAr={(value) => onChange({ ...settings, meta_title_ar: value })}
-            placeholder="Your Portfolio - Full Stack Developer"
-            placeholderAr="عنوان الموقع في نتائج البحث"
-            maxLength={60}
+      <div className="grid md:grid-cols-2 gap-6">
+        <BilingualField
+          className="md:col-span-2"
+          mode={langMode}
+          label="Default Meta Title"
+          required
+          value={metaTitle}
+          valueAr={settings.meta_title_ar}
+          onChange={(value) => onChange({ ...settings, meta_title: value })}
+          onChangeAr={(value) => onChange({ ...settings, meta_title_ar: value })}
+          placeholder="Moataz Mohamed — Full Stack Developer"
+          placeholderAr="عنوان الصفحة الافتراضي لمحركات البحث"
+          maxLength={60}
+        />
+
+        <BilingualField
+          className="md:col-span-2"
+          mode={langMode}
+          label="Default Meta Description"
+          multiline
+          rows={3}
+          value={metaDescription}
+          valueAr={settings.meta_description_ar}
+          onChange={(value) => onChange({ ...settings, meta_description: value })}
+          onChangeAr={(value) => onChange({ ...settings, meta_description_ar: value })}
+          placeholder="Concise summary shown in search results and link previews..."
+          placeholderAr="وصف افتراضي لمحركات البحث..."
+          maxLength={160}
+        />
+
+        <div className="md:col-span-2">
+          <label className="a-label" htmlFor="seo-og-image">Open Graph Image URL</label>
+          <input
+            id="seo-og-image"
+            type="url"
+            value={ogImage}
+            onChange={(e) => onChange({ ...settings, og_image: e.target.value })}
+            placeholder="https://example.com/og-image.jpg"
           />
-
-          {/* Meta Description */}
-          <BilingualField
-            className="md:col-span-2"
-            label="Meta Description"
-            multiline
-            rows={3}
-            value={metaDescription}
-            valueAr={settings.meta_description_ar}
-            onChange={(value) => onChange({ ...settings, meta_description: value })}
-            onChangeAr={(value) => onChange({ ...settings, meta_description_ar: value })}
-            placeholder="Professional web developer specializing in React, Node.js, and modern web technologies..."
-            placeholderAr="وصف الموقع في نتائج البحث"
-            maxLength={160}
-          />
-
-          {/* Open Graph Image */}
-          <div className="md:col-span-2">
-            <label className="block text-sm font-semibold text-primary-700 dark:text-primary-300 mb-2">
-              Open Graph Image (Social Share Image)
-            </label>
-            <input
-              type="url"
-              value={ogImage}
-              onChange={(e) => onChange({ ...settings, og_image: e.target.value })}
-              placeholder="https://example.com/og-image.jpg"
-              className="w-full px-4 py-3 border border-primary-200 dark:border-primary-700 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:bg-background dark:text-primary-200"
-            />
-            <p className="text-xs text-secondary-500 mt-1 flex items-center space-x-1 dark:text-muted">
-              <Icon name="Info" size={12} />
-              <span>Recommended size: 1200x630px. Used when sharing on social media.</span>
-            </p>
-          </div>
-
-          {/* Twitter Handle */}
-          <div>
-            <label className="block text-sm font-semibold text-primary-700 dark:text-primary-300 mb-2">
-              Twitter/X Handle
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={twitterHandle}
-                onChange={(e) => onChange({ ...settings, twitter_handle: e.target.value })}
-                placeholder="@username"
-                className="w-full pl-10 pr-4 py-3 border border-primary-200 dark:border-primary-700 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:bg-background dark:text-primary-200"
+          {ogImage && (
+            <div className="mt-3 flex items-center gap-4">
+              <img
+                src={ogImage}
+                alt="OG Preview"
+                className="w-40 h-20 object-cover border"
+                style={{ borderColor: 'var(--line)', borderRadius: '8px' }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
-              <Icon name="X" size={18} className="absolute left-3 top-1/2 transform -translate-y-1/2 text-secondary-400 dark:text-muted" />
+              <span className="a-mono">1200 × 630 recommended</span>
             </div>
-          </div>
+          )}
+        </div>
 
-          {/* Analytics Section */}
-          <div className="md:col-span-2 mt-4">
-            <div className="bg-gradient-to-br from-accent-50 to-cta-50 dark:from-accent-900/20 dark:to-cta-900/20 border-2 border-dashed border-accent-300 dark:border-accent-700 rounded-xl p-6">
-              <h3 className="text-lg font-bold text-primary-800 dark:text-primary-200 mb-4 flex items-center space-x-2">
-                <Icon name="BarChart" size={20} className="text-accent dark:text-accent-text" />
-                <span>Analytics & Tracking</span>
-              </h3>
-              
-              <div className="space-y-4">
-                {/* Google Analytics */}
-                <div>
-                  <label className="block text-sm font-semibold text-primary-700 dark:text-primary-300 mb-2">
-                    Google Analytics ID (GA4)
-                  </label>
-                  <input
-                    type="text"
-                    value={googleAnalyticsId}
-                    onChange={(e) => onChange({ ...settings, google_analytics_id: e.target.value })}
-                    placeholder="G-XXXXXXXXXX"
-                    className="w-full px-4 py-3 border border-primary-200 dark:border-primary-700 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent bg-white dark:bg-background dark:text-primary-200"
-                  />
-                  <p className="text-xs text-secondary-600 mt-1 dark:text-muted">
-                    Find this in your Google Analytics property settings
-                  </p>
-                </div>
+        <div>
+          <label className="a-label" htmlFor="seo-twitter">Twitter / X Handle</label>
+          <input
+            id="seo-twitter"
+            type="text"
+            value={twitterHandle}
+            onChange={(e) => onChange({ ...settings, twitter_handle: e.target.value })}
+            placeholder="@username"
+          />
+        </div>
 
-                {/* Google Site Verification */}
-                <div>
-                  <label className="block text-sm font-semibold text-primary-700 dark:text-primary-300 mb-2">
-                    Google Site Verification Code
-                  </label>
-                  <input
-                    type="text"
-                    value={googleSiteVerification}
-                    onChange={(e) => onChange({ ...settings, google_site_verification: e.target.value })}
-                    placeholder="abcdefghijklmnopqrstuvwxyz"
-                    className="w-full px-4 py-3 border border-primary-200 dark:border-primary-700 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent bg-white dark:bg-background dark:text-primary-200"
-                  />
-                  <p className="text-xs text-secondary-600 mt-1 dark:text-muted">
-                    Required for Google Search Console verification
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div>
+          <label className="a-label" htmlFor="seo-ga">Google Analytics Measurement ID</label>
+          <input
+            id="seo-ga"
+            type="text"
+            value={googleAnalyticsId}
+            onChange={(e) => onChange({ ...settings, google_analytics_id: e.target.value })}
+            placeholder="G-XXXXXXXXXX"
+          />
+        </div>
 
-          {/* SEO Tips */}
-          <div className="md:col-span-2 mt-4">
-            <div className="bg-white dark:bg-surface border-2 border-primary-200 dark:border-primary-700 rounded-xl p-6">
-              <h3 className="text-lg font-bold text-primary-800 dark:text-primary-200 mb-4 flex items-center space-x-2">
-                <Icon name="Lightbulb" size={20} className="text-accent dark:text-accent-text" />
-                <span>SEO Best Practices</span>
-              </h3>
-              
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="space-y-3">
-                  <h4 className="font-semibold text-primary-700 flex items-center space-x-2 dark:text-text-primary">
-                    <Icon name="CheckCircle" size={16} className="text-success" />
-                    <span>Do's</span>
-                  </h4>
-                  <ul className="space-y-2 text-sm text-secondary-700 dark:text-text-secondary">
-                    <li className="flex items-start space-x-2">
-                      <span className="text-success mt-0.5">•</span>
-                      <span>Use descriptive, keyword-rich titles</span>
-                    </li>
-                    <li className="flex items-start space-x-2">
-                      <span className="text-success mt-0.5">•</span>
-                      <span>Write unique meta descriptions for each page</span>
-                    </li>
-                    <li className="flex items-start space-x-2">
-                      <span className="text-success mt-0.5">•</span>
-                      <span>Include your main keywords naturally</span>
-                    </li>
-                    <li className="flex items-start space-x-2">
-                      <span className="text-success mt-0.5">•</span>
-                      <span>Keep titles under 60 characters</span>
-                    </li>
-                  </ul>
-                </div>
-                
-                <div className="space-y-3">
-                  <h4 className="font-semibold text-primary-700 flex items-center space-x-2 dark:text-text-primary">
-                    <Icon name="XCircle" size={16} className="text-error" />
-                    <span>Don'ts</span>
-                  </h4>
-                  <ul className="space-y-2 text-sm text-secondary-700 dark:text-text-secondary">
-                    <li className="flex items-start space-x-2">
-                      <span className="text-error mt-0.5">•</span>
-                      <span>Don't keyword stuff or spam</span>
-                    </li>
-                    <li className="flex items-start space-x-2">
-                      <span className="text-error mt-0.5">•</span>
-                      <span>Avoid duplicate content across pages</span>
-                    </li>
-                    <li className="flex items-start space-x-2">
-                      <span className="text-error mt-0.5">•</span>
-                      <span>Don't use generic descriptions like "My Portfolio"</span>
-                    </li>
-                    <li className="flex items-start space-x-2">
-                      <span className="text-error mt-0.5">•</span>
-                      <span>Avoid very long meta descriptions</span>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div className="md:col-span-2">
+          <label className="a-label" htmlFor="seo-gsc">Google Site Verification Code</label>
+          <input
+            id="seo-gsc"
+            type="text"
+            value={googleSiteVerification}
+            onChange={(e) => onChange({ ...settings, google_site_verification: e.target.value })}
+            placeholder="Search Console verification token"
+          />
         </div>
       </div>
     </div>

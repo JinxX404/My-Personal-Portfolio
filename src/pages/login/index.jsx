@@ -20,7 +20,7 @@ const Login = () => {
   const location = useLocation();
 
   // Redirect if already authenticated
-  const from = location.state?.from?.pathname || '/admin-dashboard';
+  const from = location.state?.from?.pathname || '/admin';
   
   useEffect(() => {
     if (!authLoading && isAdmin) {

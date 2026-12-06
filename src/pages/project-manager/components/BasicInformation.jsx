@@ -1,50 +1,32 @@
-// src/pages/project-manager/components/BasicInformation.jsx
 import React from 'react';
-import Icon from 'components/AppIcon';
 import BilingualField from 'components/admin/BilingualField';
 
-const BasicInformation = ({ formData, setFormData }) => {
+const PROJECT_TYPES = [
+  'Web Application',
+  'Mobile App',
+  'Desktop Software',
+  'API Development',
+  'UI/UX Design',
+  'E-commerce',
+  'Other',
+];
+
+const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
   const handleInputChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-  };
-
-  const projectTypes = [
-    'Web Application',
-    'Mobile App',
-    'Desktop Software',
-    'API Development',
-    'UI/UX Design',
-    'E-commerce',
-    'Other'
-  ];
-
-  const statusOptions = [
-    { value: 'completed', label: 'Completed', color: 'success' },
-    { value: 'in-progress', label: 'In Progress', color: 'warning' },
-    { value: 'planned', label: 'Planned', color: 'accent' },
-    { value: 'on-hold', label: 'On Hold', color: 'secondary' }
-  ];
-
-  const statusColorMap = {
-    success:   { border: 'border-success-500',   bg: 'bg-success-50',   dot: 'bg-success-500' },
-    warning:   { border: 'border-warning-500',   bg: 'bg-warning-50',   dot: 'bg-warning-500' },
-    accent:    { border: 'border-accent-500',    bg: 'bg-accent-50',    dot: 'bg-accent-500' },
-    secondary: { border: 'border-secondary-500', bg: 'bg-secondary-50', dot: 'bg-secondary-500' },
+    setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
   return (
-    <div className="bg-surface dark:bg-surface rounded-xl shadow-md p-6 mb-6 border border-border dark:border-border-strong">
-      <div className="flex items-center mb-6">
-        <div className="p-2 bg-success-100 dark:bg-success-900/30 rounded-lg mr-3">
-          <Icon name="Info" size={20} className="text-success-600 dark:text-success-500" />
-        </div>
-        <h2 className="text-2xl font-bold text-text-primary dark:text-text-primary">Basic Information</h2>
+    <div className="a-panel">
+      <div className="flex items-baseline justify-between gap-3 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
+        <h2 className="a-cond text-lg">Identity</h2>
+        <span className="a-mono">CORE METADATA</span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Project Title */}
         <BilingualField
           className="md:col-span-2"
+          mode={langMode}
           label="Project Title"
           required
           value={formData?.title}
@@ -56,10 +38,10 @@ const BasicInformation = ({ formData, setFormData }) => {
           maxLength={100}
         />
 
-        {/* Client */}
         <BilingualField
           className="md:col-span-2"
-          label="Client/Company"
+          mode={langMode}
+          label="Client / Company"
           value={formData?.client}
           valueAr={formData?.client_ar}
           onChange={(value) => handleInputChange('client', value)}
@@ -68,79 +50,46 @@ const BasicInformation = ({ formData, setFormData }) => {
           placeholderAr="اسم العميل أو الشركة"
         />
 
-        {/* Project Type */}
         <div>
-          <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-            Project Type <span className="text-secondary-600 font-normal dark:text-muted">(optional)</span>
+          <label className="a-label" htmlFor="project-type">
+            Project Type <span className="opacity-70">(optional)</span>
           </label>
           <select
+            id="project-type"
             value={formData?.projectType || ''}
             onChange={(e) => handleInputChange('projectType', e.target.value)}
-            className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
           >
             <option value="">Select project type</option>
-            {projectTypes.map(type => (
+            {PROJECT_TYPES.map((type) => (
               <option key={type} value={type}>{type}</option>
             ))}
           </select>
         </div>
 
-        {/* Start Date */}
-        <div>
-          <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-            Start Date
-          </label>
-          <input
-            type="date"
-            value={formData?.startDate || ''}
-            onChange={(e) => handleInputChange('startDate', e.target.value)}
-            className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
-          />
-        </div>
-
-        {/* End Date */}
-        <div>
-          <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-            End Date
-          </label>
-          <input
-            type="date"
-            value={formData?.endDate || ''}
-            onChange={(e) => handleInputChange('endDate', e.target.value)}
-            className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
-          />
-        </div>
-
-        {/* Project Status */}
-        <div className="md:col-span-2">
-          <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-            Project Status <span className="text-secondary-600 font-normal dark:text-muted">(optional)</span>
-          </label>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {statusOptions.map(status => {
-              const colors = statusColorMap[status.color] || statusColorMap.secondary;
-              return (
-              <button
-                key={status.value}
-                type="button"
-                onClick={() => handleInputChange('status', status.value)}
-                className={`p-3 rounded-lg border-2 transition-all duration-200 ${
-                  formData?.status === status.value
-                    ? `${colors.border} ${colors.bg}`
-                    : 'border-secondary-200 hover:border-secondary-300'
-                }`}
-              >
-                <div className={`w-3 h-3 rounded-full mx-auto mb-2 ${colors.dot}`}></div>
-                <span className="text-sm font-medium text-text-secondary dark:text-text-secondary">{status.label}</span>
-              </button>
-              );
-            })}
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="a-label" htmlFor="project-start-date">Start Date</label>
+            <input
+              id="project-start-date"
+              type="date"
+              value={formData?.startDate || ''}
+              onChange={(e) => handleInputChange('startDate', e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="a-label" htmlFor="project-end-date">End Date</label>
+            <input
+              id="project-end-date"
+              type="date"
+              value={formData?.endDate || ''}
+              onChange={(e) => handleInputChange('endDate', e.target.value)}
+            />
           </div>
         </div>
 
-        {/* Description */}
         <BilingualField
           className="md:col-span-2"
+          mode={langMode}
           label="Short Summary"
           hint="(shown in project cards)"
           required
@@ -150,9 +99,9 @@ const BasicInformation = ({ formData, setFormData }) => {
           valueAr={formData?.description_ar}
           onChange={(value) => handleInputChange('description', value)}
           onChangeAr={(value) => handleInputChange('description_ar', value)}
-          placeholder="Brief summary shown in project cards (you can add detailed content in Content Sections below)..."
-          placeholderAr="ملخص قصير يظهر في بطاقة المشروع"
-          maxLength={500}
+          placeholder="Brief summary shown in project cards..."
+          placeholderAr="ملخص قصير للمشروع يظهر في البطاقات..."
+          maxLength={300}
         />
       </div>
     </div>

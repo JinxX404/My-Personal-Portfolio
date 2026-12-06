@@ -1,12 +1,20 @@
-// src/pages/admin-dashboard/components/Sidebar.jsx
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import Icon from 'components/AppIcon';
-import ThemeToggle from 'components/ui/ThemeToggle';
+import { useTheme } from 'context/ThemeContext';
 import { countNewMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
+
+const NAV_ITEMS = [
+  { num: '01', name: 'Overview', path: '/admin', exact: true },
+  { num: '02', name: 'Work', path: '/admin/projects' },
+  { num: '03', name: 'Inbox', path: '/admin/messages', hasBadge: true },
+  { num: '04', name: 'Skills', path: '/admin/skills' },
+  { num: '05', name: 'Services', path: '/admin/services' },
+  { num: '06', name: 'Settings', path: '/admin/settings' },
+];
 
 const Sidebar = ({ isOpen, onClose }) => {
   const location = useLocation();
+  const { isDark, toggleTheme } = useTheme();
   const [newMessages, setNewMessages] = useState(0);
 
   useEffect(() => {
@@ -24,136 +32,75 @@ const Sidebar = ({ isOpen, onClose }) => {
     };
   }, []);
 
-  const navigationItems = [
-    {
-      name: 'Dashboard',
-      path: '/admin-dashboard',
-      icon: 'LayoutDashboard',
-      description: 'Overview & metrics'
-    },
-    {
-      name: 'Projects Manager',
-      path: '/projects-manager',
-      icon: 'Briefcase',
-      description: 'Manage projects'
-    },
-    {
-      name: 'Messages',
-      path: '/messages-manager',
-      icon: 'Inbox',
-      description: 'Contact form inbox',
-      badge: newMessages
-    },
-    {
-      name: 'Skills Manager',
-      path: '/skills-manager',
-      icon: 'Code2',
-      description: 'Manage skills & tech'
-    },
-    {
-      name: 'Services & FAQ',
-      path: '/services-manager',
-      icon: 'Layers',
-      description: 'What you offer'
-    },
-    {
-      name: 'New Project',
-      path: '/project-manager',
-      icon: 'Plus',
-      description: 'Create new project'
-    },
-    {
-      name: 'Settings',
-      path: '/settings-manager',
-      icon: 'Settings',
-      description: 'Site configuration'
-    }
-  ];
-
-  const isActivePath = (path) => {
-    return location.pathname === path;
+  const isActive = (item) => {
+    if (item.exact) return location.pathname === item.path;
+    return location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
   };
+
   return (
-    <>
-      {/* Sidebar */}
-      <div className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-surface shadow-xl transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
-        isOpen ? 'translate-x-0' : '-translate-x-full'
-      }`}>
-        {/* Sidebar Header */}
-        <div className="flex items-center justify-between p-6 border-b border-primary-100 dark:border-border">
-          <div className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-gradient-to-br from-accent to-cta rounded-lg flex items-center justify-center">
-              <Icon name="Code2" size={16} color="white" strokeWidth={2.5} />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-primary-800 dark:text-text-primary">Admin Panel</h2>
-              <p className="text-xs text-secondary-600 font-mono dark:text-text-secondary">Control Center</p>
-            </div>
-          </div>
+    <aside className={`a-rail ${isOpen ? 'is-open' : ''}`} aria-label="Admin navigation">
+      <div>
+        <div className="a-rail-brand">
+          <Link to="/admin" onClick={onClose} className="no-underline">
+            <span className="a-cond text-lg block">Portfolio</span>
+            <span className="a-mono text-[10px]">CMS / Style D</span>
+          </Link>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close sidebar navigation"
-            className="lg:hidden p-2 rounded-lg text-primary-600 hover:bg-primary-50 transition-colors duration-200 dark:text-text-secondary dark:hover:bg-surface-elevated"
+            aria-label="Close navigation"
+            className="a-btn a-btn-ghost lg:hidden !p-1"
           >
-            <Icon name="X" size={20} strokeWidth={2} />
+            ✕
           </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="p-4 space-y-2">
-          {navigationItems?.map((item) => (
-            <Link
-              key={item?.path}
-              to={item?.path}
-              onClick={onClose}
-              className={`flex items-center space-x-3 px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200 ${
-                isActivePath(item?.path)
-                  ? 'bg-accent text-white shadow-md'
-                  : 'text-primary-700 hover:bg-primary-50 hover:text-accent dark:text-text-secondary dark:hover:bg-surface-elevated dark:hover:text-accent-text'
-              }`}
-            >
-              <Icon 
-                name={item?.icon} 
-                size={18} 
-                strokeWidth={2}
-                color={isActivePath(item?.path) ? 'white' : 'currentColor'}
-              />
-              <div className="flex-1">
-                <div className="font-medium">{item?.name}</div>
-                <div className={`text-xs mt-0.5 ${
-                  isActivePath(item?.path) ? 'text-white/90' : 'text-secondary-500 dark:text-muted'
-                }`}>
-                  {item?.description}
-                </div>
-              </div>
-              {item?.badge > 0 && (
-                <span
-                  className={`min-w-[1.5rem] h-6 px-2 rounded-full text-xs font-bold flex items-center justify-center ${
-                    isActivePath(item?.path) ? 'bg-white text-accent' : 'bg-accent text-white dark:bg-accent-fill'
-                  }`}
-                  aria-label={`${item.badge} new`}
-                >
-                  {item.badge}
+        <nav className="a-nav">
+          {NAV_ITEMS.map((item) => {
+            const active = isActive(item);
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                onClick={onClose}
+                className={`a-nav-link ${active ? 'is-active' : ''}`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <span style={{ color: active ? 'var(--acc)' : 'var(--mute)' }}>{item.num}</span>
+                  <span>{item.name}</span>
                 </span>
-              )}
-            </Link>
-          ))}
+                {item.hasBadge && newMessages > 0 && (
+                  <span className="a-nav-count" aria-label={`${newMessages} new`}>
+                    {newMessages}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
         </nav>
-
-        {/* Theme + Back to Site */}
-        <div className="p-4 mt-4 border-t border-primary-100 dark:border-border space-y-3">
-          <ThemeToggle variant="row" />
-          <Link
-            to="/"
-            className="flex items-center justify-center space-x-2 w-full px-4 py-3 bg-primary-800 text-white rounded-lg hover:bg-primary-700 transition-colors duration-200 dark:bg-accent-fill dark:hover:bg-accent-fill-hover"
-          >
-            <Icon name="ExternalLink" size={16} strokeWidth={2} />
-            <span className="text-sm font-medium">Back to Site</span>
-          </Link>
-        </div>
       </div>
-    </>
+
+      <div className="a-rail-foot">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="a-btn a-btn-ghost w-full justify-between !px-2"
+          aria-pressed={isDark}
+        >
+          <span>Theme</span>
+          <span>{isDark ? 'Dark' : 'Light'}</span>
+        </button>
+        <a
+          href="/"
+          target="_blank"
+          rel="noreferrer"
+          className="a-btn a-btn-secondary w-full justify-between"
+        >
+          <span>View Site</span>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </aside>
   );
 };
 

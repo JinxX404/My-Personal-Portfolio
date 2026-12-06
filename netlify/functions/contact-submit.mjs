@@ -99,9 +99,6 @@ export default async (req) => {
     inquiry_type: clean(body?.inquiryType, 40) || 'general',
     budget: clean(body?.budget, 80),
     timeline: clean(body?.timeline, 80),
-    event_date: clean(body?.eventDate, 40),
-    event_location: clean(body?.eventLocation, 200),
-    audience_size: clean(body?.audienceSize, 40),
   };
 
   let insertResponse;

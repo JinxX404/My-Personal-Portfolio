@@ -1,92 +1,135 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import BilingualField, { ArabicMissingBadge } from 'components/admin/BilingualField';
 import { missingArabic, SKILL_CATEGORY_SPEC } from '../../../i18n/content.mjs';
-import Modal from 'components/ui/Modal';
-import EmptyState from 'components/ui/EmptyState';
-import Breadcrumb from 'components/ui/Breadcrumb';
+import {
+  AdminEmpty,
+  ConfirmSheet,
+  SectionHeader,
+  Sheet,
+} from 'components/admin/AdminPrimitives';
 import { useSkills } from 'context/SkillsContext';
+import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useToast } from 'context/ToastContext';
-
-const skillColorMap = {
-  accent:  { bg100: 'bg-accent-100 dark:bg-accent-subtle',  bg500: 'bg-accent-500 dark:bg-accent-fill' },
-  cta:     { bg100: 'bg-cta-100 dark:bg-accent-subtle',     bg500: 'bg-cta-500 dark:bg-accent-fill' },
-  success: { bg100: 'bg-success-100 dark:bg-success-900/30', bg500: 'bg-success-500 dark:bg-success-fill' },
-  primary: { bg100: 'bg-primary-100 dark:bg-surface-elevated', bg500: 'bg-primary-500 dark:bg-surface-elevated' },
-  warning: { bg100: 'bg-warning-100 dark:bg-warning-900/40', bg500: 'bg-warning-500' },
-};
+import StackMapTab, { EMPTY_STACK_MAP } from './settings-tabs/StackMapTab';
 
 const SkillsManager = () => {
-  const { success, error: showError } = useToast();
+  const location = useLocation();
+  const toast = useToast();
   const {
     skillCategories,
-    techStack,
     addCategory,
     updateCategory,
     deleteCategory,
     addSkill,
     updateSkill,
     deleteSkill,
-    addTech,
-    updateTech,
-    deleteTech,
-    resetToDefaults,
-    resyncFromDatabase
+    resyncFromDatabase,
   } = useSkills();
+  const { settings, updateSettings } = usePortfolioSettings();
 
-  const [activeTab, setActiveTab] = useState('categories');
+  const [tab, setTab] = useState(location.state?.tab === 'stack' ? 'stack' : 'skills');
+  const [langMode, setLangMode] = useState('both');
+  const [stackDraft, setStackDraft] = useState(() => ({
+    ...EMPTY_STACK_MAP,
+    ...(settings?.site_settings?.stack_map || {}),
+  }));
+  const [savingStack, setSavingStack] = useState(false);
+
   const [editingCategory, setEditingCategory] = useState(null);
   const [editingSkill, setEditingSkill] = useState(null);
-  const [editingTech, setEditingTech] = useState(null);
-  const [showCategoryModal, setShowCategoryModal] = useState(false);
-  const [showSkillModal, setShowSkillModal] = useState(false);
-  const [showTechModal, setShowTechModal] = useState(false);
+  const [showCategorySheet, setShowCategorySheet] = useState(false);
+  const [showSkillSheet, setShowSkillSheet] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(null);
 
-  // Form states
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
   const [categoryForm, setCategoryForm] = useState({
     key: '',
     title: '',
     title_ar: '',
-    icon: 'Code',
-    color: 'accent'
   });
 
   const [skillForm, setSkillForm] = useState({
     name: '',
     name_ar: '',
-    level: 50,
-    icon: 'Code'
   });
 
-  const [techForm, setTechForm] = useState('');
+  useEffect(() => {
+    if (location.state?.tab === 'stack' || location.state?.tab === 'skills') {
+      setTab(location.state.tab);
+    }
+  }, [location.state?.tab]);
 
-  const colorOptions = [
-    'accent', 'success', 'cta', 'primary', 'warning', 'error',
-    'violet', 'indigo', 'blue', 'teal', 'emerald', 'lime',
-    'amber', 'orange', 'rose', 'pink', 'fuchsia', 'purple', 'cyan'
-  ];
+  useEffect(() => {
+    setStackDraft({
+      ...EMPTY_STACK_MAP,
+      ...(settings?.site_settings?.stack_map || {}),
+    });
+  }, [settings?.site_settings?.stack_map]);
 
-  const iconOptions = [
-    'Code', 'Code2', 'Monitor', 'Server', 'Database', 'Cloud',
-    'Settings', 'Heart', 'Zap', 'Globe', 'FileCode', 'Layout',
-    'Palette', 'Smartphone', 'HardDrive', 'Share2', 'GitBranch',
-    'Paintbrush', 'CheckCircle', 'Repeat', 'Users', 'Lightbulb',
-    'MessageCircle', 'Calendar', 'BookOpen', 'Shuffle'
-  ];
+  const handleSaveStackMap = async () => {
+    setSavingStack(true);
+    try {
+      const cleanNodes = (stackDraft.nodes || [])
+        .map((n, index) => ({
+          id: String(n?.id || `n${index}`),
+          label: String(n?.label || '').trim(),
+          group: ['fe', 'be', 'db', 'ops'].includes(n?.group) ? n.group : 'ops',
+        }))
+        .filter((n) => n.label.length > 0);
 
-  // Category handlers
+      const validIds = new Set(cleanNodes.map((n) => n.id));
+      const cleanEdges = (stackDraft.edges || []).filter(
+        (e) => Array.isArray(e) && validIds.has(e[0]) && validIds.has(e[1]) && e[0] !== e[1]
+      );
+
+      const cleanedMap = {
+        nodes: cleanNodes,
+        edges: cleanEdges,
+        caption: String(stackDraft.caption || '').trim(),
+        caption_ar: String(stackDraft.caption_ar || '').trim(),
+      };
+
+      const result = await updateSettings({
+        ...settings,
+        site_settings: {
+          ...(settings.site_settings || {}),
+          stack_map: cleanedMap,
+        },
+      });
+
+      if (!result?.success) {
+        throw new Error(result?.error || 'Could not save Stack Map.');
+      }
+
+      setStackDraft(cleanedMap);
+      toast.success(
+        cleanNodes.length
+          ? `Stack Map saved (${cleanNodes.length} nodes · ${cleanEdges.length} links).`
+          : 'Stack Map saved (using automatic layout from Skills).'
+      );
+    } catch (error) {
+      toast.error(error.message || 'Failed to save Stack Map.');
+    } finally {
+      setSavingStack(false);
+    }
+  };
+
   const handleAddCategory = () => {
     if (categoryForm.key && categoryForm.title) {
       addCategory(categoryForm.key, {
         title: categoryForm.title,
         title_ar: categoryForm.title_ar,
-        icon: categoryForm.icon,
-        color: categoryForm.color,
-        skills: []
+        icon: 'Code',
+        color: 'accent',
+        skills: [],
       });
-      setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
-      setShowCategoryModal(false);
+      setCategoryForm({ key: '', title: '', title_ar: '' });
+      setShowCategorySheet(false);
+      toast.success('Skill category added.');
     }
   };
 
@@ -95,18 +138,11 @@ const SkillsManager = () => {
       updateCategory(editingCategory, {
         title: categoryForm.title,
         title_ar: categoryForm.title_ar || null,
-        icon: categoryForm.icon,
-        color: categoryForm.color
       });
       setEditingCategory(null);
-      setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
-      setShowCategoryModal(false);
-    }
-  };
-
-  const handleDeleteCategory = (categoryKey) => {
-    if (window.confirm(`Delete category "${skillCategories[categoryKey].title}"?\n\nThis will also delete all skills within this category. This action cannot be undone.`)) {
-      deleteCategory(categoryKey);
+      setCategoryForm({ key: '', title: '', title_ar: '' });
+      setShowCategorySheet(false);
+      toast.success('Skill category updated.');
     }
   };
 
@@ -116,19 +152,17 @@ const SkillsManager = () => {
       key: categoryKey,
       title: category.title,
       title_ar: category.title_ar || '',
-      icon: category.icon,
-      color: category.color
     });
     setEditingCategory(categoryKey);
-    setShowCategoryModal(true);
+    setShowCategorySheet(true);
   };
 
-  // Skill handlers
   const handleAddSkill = () => {
     if (skillForm.name && selectedCategory) {
-      addSkill(selectedCategory, skillForm);
-      setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' });
-      setShowSkillModal(false);
+      addSkill(selectedCategory, { ...skillForm, level: 50, icon: 'Code' });
+      setSkillForm({ name: '', name_ar: '' });
+      setShowSkillSheet(false);
+      toast.success('Skill added.');
     }
   };
 
@@ -136,16 +170,9 @@ const SkillsManager = () => {
     if (editingSkill && selectedCategory) {
       updateSkill(selectedCategory, editingSkill.id, skillForm);
       setEditingSkill(null);
-      setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' });
-      setShowSkillModal(false);
-    }
-  };
-
-  const handleDeleteSkill = (categoryKey, skillId) => {
-    const category = skillCategories[categoryKey];
-    const skill = category?.skills?.find(s => s.id === skillId);
-    if (window.confirm(`Delete skill "${skill?.name || 'this skill'}"?\n\nThis action cannot be undone.`)) {
-      deleteSkill(categoryKey, skillId);
+      setSkillForm({ name: '', name_ar: '' });
+      setShowSkillSheet(false);
+      toast.success('Skill updated.');
     }
   };
 
@@ -153,332 +180,288 @@ const SkillsManager = () => {
     setSkillForm({
       name: skill.name,
       name_ar: skill.name_ar || '',
-      level: skill.level,
-      icon: skill.icon
     });
     setEditingSkill(skill);
     setSelectedCategory(categoryKey);
-    setShowSkillModal(true);
+    setShowSkillSheet(true);
   };
 
   const openAddSkill = (categoryKey) => {
-    setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' });
+    setSkillForm({ name: '', name_ar: '' });
     setEditingSkill(null);
     setSelectedCategory(categoryKey);
-    setShowSkillModal(true);
+    setShowSkillSheet(true);
   };
 
-  // Tech stack handlers
-  const handleAddTech = () => {
-    if (techForm.trim()) {
-      addTech(techForm.trim());
-      setTechForm('');
-      setShowTechModal(false);
+  const runConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      if (confirmState.type === 'resync') {
+        await resyncFromDatabase();
+        toast.success('Skills resynced from Supabase.');
+      } else if (confirmState.type === 'delete-category') {
+        deleteCategory(confirmState.categoryKey);
+        toast.success('Category deleted.');
+      } else if (confirmState.type === 'delete-skill') {
+        deleteSkill(confirmState.categoryKey, confirmState.skillId);
+        toast.success('Skill removed.');
+      } else if (confirmState.type === 'revert-stack') {
+        setStackDraft({
+          ...EMPTY_STACK_MAP,
+          ...(settings?.site_settings?.stack_map || {}),
+        });
+        toast.info('Reverted Stack Map changes.');
+      }
+      setConfirmState(null);
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
-  const handleUpdateTech = () => {
-    if (techForm.trim() && editingTech !== null) {
-      updateTech(editingTech, techForm.trim());
-      setTechForm('');
-      setEditingTech(null);
-      setShowTechModal(false);
-    }
-  };
-
-  const handleDeleteTech = (index) => {
-    const tech = techStack[index];
-    if (window.confirm(`Delete technology "${tech}"?\n\nThis action cannot be undone.`)) {
-      deleteTech(index);
-    }
-  };
-
-  const openEditTech = (index, tech) => {
-    setTechForm(tech);
-    setEditingTech(index);
-    setShowTechModal(true);
-  };
+  const categoryEntries = Object.entries(skillCategories || {});
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto">
-        <Breadcrumb items={[
-          { href: '/admin-dashboard', label: 'Dashboard' },
-          { label: 'Skills Management' }
-        ]} />
-        {/* Header */}
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-6 dark:bg-surface">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-3xl font-bold text-primary-800 dark:text-text-primary">Skills Management</h1>
-              <p className="text-secondary-600 mt-1 dark:text-text-secondary">Manage your skill categories, individual skills, and tech stack</p>
-            </div>
-            <div className="flex items-center space-x-2">
+    <div>
+      <SectionHeader
+        num="03"
+        title="Skills"
+        placement="/#skills"
+        placementLabel="SKILLS CANVAS"
+        right={
+          tab === 'skills' ? (
+            <>
               <button
-                onClick={async () => {
-                  if (window.confirm('Resync all data from database? This will clear cached data and reload from Supabase.')) {
-                    await resyncFromDatabase();
-                    success('Data resynced successfully!');
-                  }
-                }}
-                className="flex items-center space-x-2 px-4 py-2 bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition-colors"
-                title="Clear cache and reload from database (fixes UUID mismatch errors)"
+                type="button"
+                onClick={() => setConfirmState({ type: 'resync' })}
+                className="a-btn a-btn-secondary"
               >
-                <Icon name="RefreshCw" size={18} strokeWidth={2} />
-                <span className="font-medium">Resync from DB</span>
+                <Icon name="RefreshCw" size={14} />
+                <span>Resync DB</span>
               </button>
               <button
+                type="button"
                 onClick={() => {
-                  if (window.confirm('Reset all skills to default values?')) {
-                    resetToDefaults();
-                  }
-                }}
-                className="flex items-center space-x-2 px-4 py-2 bg-warning-100 text-warning-700 rounded-lg hover:bg-warning-200 transition-colors dark:bg-warning-900/40 dark:text-warning"
-              >
-                <Icon name="RotateCcw" size={18} strokeWidth={2} />
-                <span className="font-medium">Reset to Defaults</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Tabs */}
-          <div className="flex space-x-2 border-b border-primary-200 dark:border-border">
-            <button
-              onClick={() => setActiveTab('categories')}
-              className={`px-4 py-2 font-medium transition-colors ${
-                activeTab === 'categories'
-                  ? 'text-accent border-b-2 border-accent dark:text-accent-text dark:border-accent-text'
-                  : 'text-secondary-600 hover:text-primary-800 dark:text-text-secondary dark:hover:text-text-primary'
-              }`}
-            >
-              Skill Categories
-            </button>
-            <button
-              onClick={() => setActiveTab('techstack')}
-              className={`px-4 py-2 font-medium transition-colors ${
-                activeTab === 'techstack'
-                  ? 'text-accent border-b-2 border-accent dark:text-accent-text dark:border-accent-text'
-                  : 'text-secondary-600 hover:text-primary-800 dark:text-text-secondary dark:hover:text-text-primary'
-              }`}
-            >
-              Tech Stack
-            </button>
-          </div>
-        </div>
-
-        {/* Categories Tab */}
-        {activeTab === 'categories' && (
-          <div className="space-y-6">
-            <div className="flex justify-end">
-              <button
-                onClick={() => {
-                  setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
+                  setCategoryForm({ key: '', title: '', title_ar: '' });
                   setEditingCategory(null);
-                  setShowCategoryModal(true);
+                  setShowCategorySheet(true);
                 }}
-                className="flex items-center space-x-2 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
+                className="a-btn a-btn-primary"
               >
-                <Icon name="Plus" size={18} strokeWidth={2} />
-                <span className="font-medium">Add Category</span>
+                <Icon name="Plus" size={14} />
+                <span>Add Category</span>
               </button>
-            </div>
-
-            {Object.keys(skillCategories).length === 0 ? (
-              <EmptyState
-                icon="Folder"
-                title="No skill categories yet"
-                description="Start organizing your skills by creating your first category."
-                actionLabel="Add Category"
-                onAction={() => {
-                  setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
-                  setEditingCategory(null);
-                  setShowCategoryModal(true);
-                }}
-              />
-            ) : (
-            <div className="grid gap-6">
-              {Object.entries(skillCategories).map(([key, category]) => (
-                <div key={key} className="bg-white rounded-xl shadow-sm p-6 dark:bg-surface">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center space-x-3">
-                      <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${skillColorMap[category.color]?.bg100 || 'bg-accent-100'}`}>
-                        <Icon name={category.icon} size={24} strokeWidth={2} />
-                      </div>
-                      <div>
-                        <h3 className="text-xl font-bold text-primary-800 dark:text-text-primary">{category.title}</h3>
-                        {category.title_ar && (
-                          <p dir="rtl" lang="ar" className="text-sm text-secondary-700 dark:text-text-secondary">{category.title_ar}</p>
-                        )}
-                        <p className="text-sm text-secondary-600 dark:text-text-secondary">
-                          Key: {key}
-                          {missingArabic(category, SKILL_CATEGORY_SPEC).length > 0 && <ArabicMissingBadge className="ms-2" />}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <button
-                        onClick={() => openAddSkill(key)}
-                        className="p-2 text-success-600 hover:bg-success-50 rounded-lg transition-colors dark:text-success-text"
-                        aria-label={`Add skill to ${category.title}`}
-                        title="Add Skill"
-                      >
-                        <Icon name="Plus" size={18} strokeWidth={2} />
-                      </button>
-                      <button
-                        onClick={() => openEditCategory(key)}
-                        className="p-2 text-accent hover:bg-accent-50 rounded-lg transition-colors dark:text-accent-text dark:hover:bg-accent-subtle"
-                        aria-label={`Edit ${category.title}`}
-                        title="Edit Category"
-                      >
-                        <Icon name="Edit" size={18} strokeWidth={2} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteCategory(key)}
-                        className="p-2 text-error-600 hover:bg-error-50 rounded-lg transition-colors dark:text-error"
-                        aria-label={`Delete ${category.title}`}
-                        title="Delete Category"
-                      >
-                        <Icon name="Trash2" size={18} strokeWidth={2} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Skills in this category */}
-                  <div className="space-y-3">
-                    {category.skills?.length > 0 ? (
-                      category.skills.map((skill) => (
-                        <div
-                          key={skill.id}
-                          className="flex items-center justify-between p-3 bg-primary-50 rounded-lg hover:bg-primary-100 transition-colors dark:bg-background dark:hover:bg-surface-elevated"
-                        >
-                          <div className="flex items-center space-x-3 flex-1">
-                            <Icon name={skill.icon} size={18} strokeWidth={2} />
-                            <span className="font-medium text-primary-800 dark:text-text-primary">{skill.name}</span>
-                            <div className="flex-1 max-w-xs">
-                              <div className="w-full bg-white rounded-full h-2 dark:bg-surface">
-                                <div
-                                  className={`h-full rounded-full ${skillColorMap[category.color]?.bg500 || 'bg-accent-500'}`}
-                                  style={{ width: `${skill.level}%` }}
-                                ></div>
-                              </div>
-                            </div>
-                            <span className="text-sm font-semibold text-secondary-600 dark:text-text-secondary">{skill.level}%</span>
-                          </div>
-                          <div className="flex items-center space-x-1 ml-4">
-                            <button
-                              onClick={() => openEditSkill(key, skill)}
-                              className="p-1.5 text-accent hover:bg-accent-50 rounded transition-colors dark:text-accent-text dark:hover:bg-accent-subtle"
-                              aria-label={`Edit ${skill.name}`}
-                              title={`Edit ${skill.name}`}
-                            >
-                              <Icon name="Edit" size={16} strokeWidth={2} />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteSkill(key, skill.id)}
-                              className="p-1.5 text-error-600 hover:bg-error-50 rounded transition-colors dark:text-error"
-                              aria-label={`Delete ${skill.name}`}
-                              title={`Delete ${skill.name}`}
-                            >
-                              <Icon name="Trash2" size={16} strokeWidth={2} />
-                            </button>
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-secondary-500 text-center py-4 dark:text-muted">No skills yet. Add some!</p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            )}
-          </div>
-        )}
-
-        {/* Tech Stack Tab */}
-        {activeTab === 'techstack' && (
-          <div className="space-y-6">
-            <div className="flex justify-end">
-              <button
-                onClick={() => {
-                  setTechForm('');
-                  setEditingTech(null);
-                  setShowTechModal(true);
-                }}
-                className="flex items-center space-x-2 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
-              >
-                <Icon name="Plus" size={18} strokeWidth={2} />
-                <span className="font-medium">Add Technology</span>
-              </button>
-            </div>
-
-            <div className="bg-white rounded-xl shadow-sm p-6 dark:bg-surface">
-              <h3 className="text-xl font-bold text-primary-800 mb-4 dark:text-text-primary">Technologies I Work With</h3>
-              {techStack.length === 0 ? (
-                <EmptyState
-                  icon="Code"
-                  title="No technologies yet"
-                  description="Add the technologies you work with to showcase your tech stack."
-                  actionLabel="Add Technology"
-                  onAction={() => {
-                    setTechForm('');
-                    setEditingTech(null);
-                    setShowTechModal(true);
-                  }}
-                />
-              ) : (
-              <div className="flex flex-wrap gap-3">
-                {techStack.map((tech, index) => (
-                  <div
-                    key={index}
-                    className="group flex items-center space-x-2 px-4 py-2 bg-primary-50 text-primary-700 rounded-full hover:bg-accent-50 hover:text-accent-700 transition-all dark:bg-background dark:text-text-primary dark:hover:bg-accent-subtle dark:hover:text-accent-text"
+            </>
+          ) : (
+            <>
+              <div className="a-seg" role="group" aria-label="Language view">
+                {[
+                  { id: 'both', label: 'EN + AR' },
+                  { id: 'en', label: 'EN' },
+                  { id: 'ar', label: 'AR' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLangMode(opt.id)}
+                    className={langMode === opt.id ? 'is-active' : ''}
                   >
-                    <span className="font-medium">{tech}</span>
-                    <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => openEditTech(index, tech)}
-                        className="p-1 hover:bg-accent-100 rounded-full transition-colors"
-                        aria-label={`Edit ${tech}`}
-                        title={`Edit ${tech}`}
-                      >
-                        <Icon name="Edit" size={14} strokeWidth={2} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteTech(index)}
-                        className="p-1 hover:bg-error-100 rounded-full transition-colors text-error-600 dark:text-error"
-                        aria-label={`Remove ${tech}`}
-                        title={`Remove ${tech}`}
-                      >
-                        <Icon name="X" size={14} strokeWidth={2} />
-                      </button>
-                    </div>
-                  </div>
+                    {opt.label}
+                  </button>
                 ))}
               </div>
-              )}
-            </div>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => setConfirmState({ type: 'revert-stack' })}
+                className="a-btn a-btn-secondary"
+              >
+                Revert
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveStackMap}
+                disabled={savingStack}
+                className="a-btn a-btn-primary"
+              >
+                {savingStack ? 'Saving…' : 'Save Stack Map'}
+              </button>
+            </>
+          )
+        }
+      />
+
+      <div className="a-tabs" role="tablist" aria-label="Skills views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'skills'}
+          onClick={() => setTab('skills')}
+          className={`a-tab ${tab === 'skills' ? 'is-active' : ''}`}
+        >
+          <span>Categories &amp; Skills</span>
+          <span className="a-mono">({categoryEntries.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'stack'}
+          onClick={() => setTab('stack')}
+          className={`a-tab ${tab === 'stack' ? 'is-active' : ''}`}
+        >
+          <span>Stack Map</span>
+          {stackDraft.nodes?.length > 0 && (
+            <span className="a-mono">({stackDraft.nodes.length})</span>
+          )}
+        </button>
       </div>
 
-      {/* Category Modal */}
-      <Modal
-        isOpen={showCategoryModal}
-        onClose={() => { setShowCategoryModal(false); setEditingCategory(null); setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' }); }}
-        title={editingCategory ? 'Edit Category' : 'Add Category'}
+      {tab === 'stack' ? (
+        <StackMapTab
+          stackMap={stackDraft}
+          onChange={setStackDraft}
+          skillCategories={skillCategories}
+          langMode={langMode}
+        />
+      ) : categoryEntries.length === 0 ? (
+        <AdminEmpty
+          title="NO SKILL CATEGORIES YET"
+          description="Group technical capabilities into clear categories rendered in Home #skills."
+          actionLabel="Add Category"
+          onAction={() => {
+            setCategoryForm({ key: '', title: '', title_ar: '' });
+            setEditingCategory(null);
+            setShowCategorySheet(true);
+          }}
+        />
+      ) : (
+        <div className="space-y-6">
+          {categoryEntries.map(([key, category], catIdx) => {
+            const skills = category.skills || [];
+            const missingCatAr = missingArabic(category, SKILL_CATEGORY_SPEC).length > 0;
+            return (
+              <section key={key} className="a-panel">
+                <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b" style={{ borderColor: 'var(--line)' }}>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="a-mono">{String(catIdx + 1).padStart(2, '0')}</span>
+                      <h3 className="a-cond text-lg">{category.title}</h3>
+                      {category.title_ar && (
+                        <span dir="rtl" lang="ar" className="text-sm" style={{ color: 'var(--mute)' }}>
+                          {category.title_ar}
+                        </span>
+                      )}
+                      {missingCatAr && <ArabicMissingBadge />}
+                    </div>
+                    <p className="a-mono mt-1">
+                      KEY: {key} · {skills.length} SKILL{skills.length === 1 ? '' : 'S'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openAddSkill(key)}
+                      className="a-btn a-btn-secondary !px-3 !py-1.5"
+                    >
+                      <Icon name="Plus" size={14} />
+                      <span>Add Skill</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditCategory(key)}
+                      className="a-btn a-btn-ghost"
+                      aria-label={`Edit category ${category.title}`}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmState({ type: 'delete-category', categoryKey: key, label: category.title })}
+                      className="a-btn a-btn-danger !px-3 !py-1.5"
+                      aria-label={`Delete category ${category.title}`}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+
+                {skills.length === 0 ? (
+                  <p className="a-mono py-6 text-center">No skills in this category yet.</p>
+                ) : (
+                  <div className="a-list mt-2">
+                    {skills.map((skill, sIdx) => (
+                      <div key={skill.id} className="a-row">
+                        <span className="a-row-idx">{String(sIdx + 1).padStart(2, '0')}</span>
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+                          <span className="font-semibold text-sm" style={{ color: 'var(--ink)' }}>
+                            {skill.name}
+                          </span>
+                          {skill.name_ar && (
+                            <span dir="rtl" lang="ar" className="text-xs" style={{ color: 'var(--mute)' }}>
+                              {skill.name_ar}
+                            </span>
+                          )}
+                        </div>
+                        <div className="a-row-actions flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditSkill(key, skill)}
+                            className="a-btn a-btn-ghost"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({
+                              type: 'delete-skill',
+                              categoryKey: key,
+                              skillId: skill.id,
+                              label: skill.name,
+                            })}
+                            className="a-btn a-btn-ghost"
+                            style={{ color: 'var(--a-bad)' }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Category Sheet */}
+      <Sheet
+        isOpen={showCategorySheet}
+        onClose={() => {
+          setShowCategorySheet(false);
+          setEditingCategory(null);
+          setCategoryForm({ key: '', title: '', title_ar: '' });
+        }}
+        title={editingCategory ? 'Edit Category' : 'Add Skill Category'}
         footer={
           <>
             <button
-              onClick={() => { setShowCategoryModal(false); setEditingCategory(null); setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' }); }}
-              className="flex-1 px-4 py-2 border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 transition-colors dark:border-border dark:text-text-primary dark:hover:bg-surface-elevated"
+              type="button"
+              onClick={() => {
+                setShowCategorySheet(false);
+                setEditingCategory(null);
+              }}
+              className="a-btn a-btn-secondary"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={editingCategory ? handleUpdateCategory : handleAddCategory}
-              className="flex-1 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
+              disabled={!categoryForm.title || (!editingCategory && !categoryForm.key)}
+              className="a-btn a-btn-primary"
             >
-              {editingCategory ? 'Update' : 'Add'}
+              {editingCategory ? 'Save Changes' : 'Create Category'}
             </button>
           </>
         }
@@ -486,153 +469,111 @@ const SkillsManager = () => {
         <div className="space-y-4">
           {!editingCategory && (
             <div>
-              <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Category Key</label>
+              <label className="a-label" htmlFor="cat-key">Category Key *</label>
               <input
+                id="cat-key"
                 type="text"
                 value={categoryForm.key}
-                onChange={(e) => setCategoryForm({ ...categoryForm, key: e.target.value })}
+                onChange={(e) => setCategoryForm({
+                  ...categoryForm,
+                  key: e.target.value.toLowerCase().replace(/\s+/g, '-'),
+                })}
                 placeholder="e.g., frontend"
-                className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
               />
             </div>
           )}
+
           <BilingualField
-            label="Title"
+            label="Category Title"
+            required
             value={categoryForm.title}
             valueAr={categoryForm.title_ar}
-            onChange={(value) => setCategoryForm({ ...categoryForm, title: value })}
-            onChangeAr={(value) => setCategoryForm({ ...categoryForm, title_ar: value })}
+            onChange={(value) => setCategoryForm((prev) => ({ ...prev, title: value }))}
+            onChangeAr={(value) => setCategoryForm((prev) => ({ ...prev, title_ar: value }))}
             placeholder="e.g., Frontend Development"
-            placeholderAr="مثال: تطوير الواجهات"
+            placeholderAr="تطوير الواجهات الأمامية"
           />
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Icon</label>
-            <select
-              value={categoryForm.icon}
-              onChange={(e) => setCategoryForm({ ...categoryForm, icon: e.target.value })}
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            >
-              {iconOptions.map((icon) => (
-                <option key={icon} value={icon}>{icon}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Color</label>
-            <select
-              value={categoryForm.color}
-              onChange={(e) => setCategoryForm({ ...categoryForm, color: e.target.value })}
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            >
-              {colorOptions.map((color) => (
-                <option key={color} value={color}>{color}</option>
-              ))}
-            </select>
-          </div>
         </div>
-      </Modal>
+      </Sheet>
 
-      {/* Skill Modal */}
-      <Modal
-        isOpen={showSkillModal}
-        onClose={() => { setShowSkillModal(false); setEditingSkill(null); setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' }); }}
+      {/* Skill Sheet */}
+      <Sheet
+        isOpen={showSkillSheet}
+        onClose={() => {
+          setShowSkillSheet(false);
+          setEditingSkill(null);
+          setSkillForm({ name: '', name_ar: '' });
+        }}
         title={editingSkill ? 'Edit Skill' : 'Add Skill'}
         footer={
           <>
             <button
-              onClick={() => { setShowSkillModal(false); setEditingSkill(null); setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' }); }}
-              className="flex-1 px-4 py-2 border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 transition-colors dark:border-border dark:text-text-primary dark:hover:bg-surface-elevated"
+              type="button"
+              onClick={() => {
+                setShowSkillSheet(false);
+                setEditingSkill(null);
+              }}
+              className="a-btn a-btn-secondary"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={editingSkill ? handleUpdateSkill : handleAddSkill}
-              className="flex-1 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
+              disabled={!skillForm.name}
+              className="a-btn a-btn-primary"
             >
-              {editingSkill ? 'Update' : 'Add'}
+              {editingSkill ? 'Save Skill' : 'Add Skill'}
             </button>
           </>
         }
       >
         <div className="space-y-4">
-          <div>
-            <BilingualField
-              label="Skill Name"
-              value={skillForm.name}
-              flagMissing={false}
-              valueAr={skillForm.name_ar}
-              onChange={(value) => setSkillForm({ ...skillForm, name: value })}
-              onChangeAr={(value) => setSkillForm({ ...skillForm, name_ar: value })}
-              placeholder="e.g., React.js"
-              placeholderAr="اتركه فارغًا لأسماء التقنيات"
-            />
-            <p className="mt-1 text-xs text-secondary-500 dark:text-muted">
-              Technology names (React, Docker…) stay in English; add Arabic only for words such as "Design Patterns".
-            </p>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">
-              Level: {skillForm.level}%
-            </label>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={skillForm.level}
-              onChange={(e) => setSkillForm({ ...skillForm, level: parseInt(e.target.value) })}
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Icon</label>
-            <select
-              value={skillForm.icon}
-              onChange={(e) => setSkillForm({ ...skillForm, icon: e.target.value })}
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            >
-              {iconOptions.map((icon) => (
-                <option key={icon} value={icon}>{icon}</option>
-              ))}
-            </select>
-          </div>
+          <BilingualField
+            label="Skill Name"
+            required
+            value={skillForm.name}
+            valueAr={skillForm.name_ar}
+            onChange={(value) => setSkillForm((prev) => ({ ...prev, name: value }))}
+            onChangeAr={(value) => setSkillForm((prev) => ({ ...prev, name_ar: value }))}
+            placeholder="e.g., React, PostgreSQL, Docker"
+            placeholderAr="مثال: React (اختياري بالعربية)"
+          />
         </div>
-      </Modal>
+      </Sheet>
 
-      {/* Tech Modal */}
-      <Modal
-        isOpen={showTechModal}
-        onClose={() => { setShowTechModal(false); setEditingTech(null); setTechForm(''); }}
-        title={editingTech !== null ? 'Edit Technology' : 'Add Technology'}
-        footer={
-          <>
-            <button
-              onClick={() => { setShowTechModal(false); setEditingTech(null); setTechForm(''); }}
-              className="flex-1 px-4 py-2 border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 transition-colors dark:border-border dark:text-text-primary dark:hover:bg-surface-elevated"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={editingTech !== null ? handleUpdateTech : handleAddTech}
-              className="flex-1 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
-            >
-              {editingTech !== null ? 'Update' : 'Add'}
-            </button>
-          </>
+      <ConfirmSheet
+        isOpen={Boolean(confirmState)}
+        onClose={() => !confirmBusy && setConfirmState(null)}
+        onConfirm={runConfirm}
+        title={
+          confirmState?.type === 'resync'
+            ? 'Resync Skills from Database'
+            : confirmState?.type === 'revert-stack'
+              ? 'Revert Stack Map'
+              : confirmState?.type === 'delete-category'
+                ? 'Delete Skill Category'
+                : 'Remove Skill'
         }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Technology Name</label>
-            <input
-              type="text"
-              value={techForm}
-              onChange={(e) => setTechForm(e.target.value)}
-              placeholder="e.g., React"
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            />
-          </div>
-        </div>
-      </Modal>
+        description={
+          confirmState?.type === 'resync'
+            ? 'Clear local cached skill state and reload categories directly from Supabase?'
+            : confirmState?.type === 'revert-stack'
+              ? 'Discard unsaved Stack Map edits and restore the last saved map?'
+              : confirmState?.type === 'delete-category'
+                ? `Permanently delete category "${confirmState.label}" and all skills inside it?`
+                : `Remove "${confirmState?.label || 'this skill'}" from the category?`
+        }
+        confirmLabel={
+          confirmState?.type === 'resync'
+            ? 'Resync DB'
+            : confirmState?.type === 'revert-stack'
+              ? 'Revert'
+              : 'Delete'
+        }
+        danger={confirmState?.type !== 'resync' && confirmState?.type !== 'revert-stack'}
+        busy={confirmBusy}
+      />
     </div>
   );
 };

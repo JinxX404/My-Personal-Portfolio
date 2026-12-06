@@ -11,9 +11,6 @@ const toRow = (data) => ({
   inquiry_type: data.inquiryType || 'general',
   budget: data.budget || null,
   timeline: data.timeline || null,
-  event_date: data.eventDate || null,
-  event_location: data.eventLocation || null,
-  audience_size: data.audienceSize || null,
 });
 
 async function insertContact(data) {

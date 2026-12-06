@@ -1,9 +1,7 @@
-// src/pages/project-manager/components/VisualAssets.jsx
-import React, { useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import Icon from 'components/AppIcon';
-import { explicitLayout, MAX_SCREENSHOTS } from 'lib/screenshotLayout.mjs';
-
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+import { useToast } from 'context/ToastContext';
+import { MAX_SCREENSHOTS } from 'lib/screenshotLayout.mjs';
 
 const assetSource = (image) => {
   if (typeof image === 'string') return image.trim();
@@ -12,82 +10,72 @@ const assetSource = (image) => {
   return typeof src === 'string' ? src.trim() : '';
 };
 
-const assetLabel = (image, index) => {
-  if (image && typeof image === 'object' && typeof image.name === 'string' && image.name.trim()) {
-    return image.name.trim();
+const assetLabel = (item, idx) => {
+  if (item && typeof item === 'object' && typeof item.name === 'string' && item.name.trim()) {
+    return item.name.trim();
   }
-  const src = assetSource(image);
+  const src = assetSource(item);
   if (src && !src.startsWith('blob:')) {
     try {
       const path = src.split('?')[0].split('#')[0];
       const base = decodeURIComponent(path.split('/').filter(Boolean).pop() || '');
       if (base) return base;
     } catch {
-      // Keep the numbered fallback when the URL is not decodable.
+      // fall through
     }
   }
-  return `image ${index + 1}`;
+  return `Image ${idx + 1}`;
 };
 
-const LAYOUT_OPTIONS = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'scroll', label: 'Full-page scroll' },
-  { value: 'phone', label: 'Phone frame' },
-  { value: 'tile', label: 'Standard tile' },
-];
-
-const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, setFormData, allowLayout = false }) => {
+const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, setFormData, reorderable = false }) => {
+  const toast = useToast();
+  const [dragActive, setDragActive] = useState(false);
   const images = formData?.[zone] || [];
 
   const handleFiles = useCallback((files) => {
     const fileArray = Array.from(files);
     const remainingSlots = maxFiles - images.length;
-    
+
     if (remainingSlots <= 0) {
-      alert(`Maximum ${maxFiles} files allowed for ${title}.`);
+      toast.warning(`Maximum ${maxFiles} files allowed for ${title}.`);
       return;
     }
 
-    const imageFiles = fileArray.filter(file => {
-      if (!file.type.startsWith('image/')) {
-        return false;
-      }
-      if (file.size > MAX_FILE_SIZE) {
-        return false;
+    const imageFiles = fileArray.filter((file) => {
+      if (accept.includes('image/*')) {
+        return file.type.startsWith('image/');
       }
       return true;
     });
 
+    if (imageFiles.length === 0) {
+      toast.warning('Please select valid image files.');
+      return;
+    }
+
     if (imageFiles.length > remainingSlots) {
-      alert(`Maximum ${maxFiles} files allowed for ${title}.`);
+      toast.warning(`Added ${remainingSlots} of ${imageFiles.length} images (max ${maxFiles} allowed for ${title}).`);
     }
 
     const validFiles = imageFiles.slice(0, remainingSlots);
-
-    if (validFiles.length === 0) return;
-
-    const newImages = validFiles.map(file => ({
-      id: `${zone}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    const newImages = validFiles.map((file) => ({
+      id: Date.now() + Math.random(),
       name: file.name,
       size: file.size,
-      type: file.type,
       preview: URL.createObjectURL(file),
-      file: file,
-      status: 'pending'
+      file,
+      uploadedAt: new Date().toISOString(),
     }));
 
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
-      [zone]: prev?.[zone] ? [...prev[zone], ...newImages] : newImages
+      [zone]: [...(prev?.[zone] || []), ...newImages],
     }));
-  }, [zone, images.length, maxFiles, title, setFormData]);
+  }, [zone, images.length, maxFiles, title, accept, setFormData, toast]);
 
   const handleInputChange = useCallback((e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (e.target.files && e.target.files.length > 0) {
-      handleFiles(e.target.files);
-    }
+    const files = e.target.files;
+    if (files && files.length > 0) handleFiles(files);
     e.target.value = '';
   }, [handleFiles]);
 
@@ -96,172 +84,145 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
       const imgs = [...(prev?.[zone] || [])];
       const target = index + direction;
       if (target < 0 || target >= imgs.length) return prev;
-      const [moved] = imgs.splice(index, 1);
-      imgs.splice(target, 0, moved);
-      return { ...prev, [zone]: imgs };
-    });
-  }, [zone, setFormData]);
-
-  const setImageLayout = useCallback((index, layout) => {
-    setFormData((prev) => {
-      const imgs = [...(prev?.[zone] || [])];
-      const current = imgs[index];
-      if (typeof current === 'string') {
-        imgs[index] = layout && layout !== 'auto' ? { url: current, layout } : current;
-      } else if (current && typeof current === 'object') {
-        imgs[index] = { ...current, layout: layout || 'auto' };
-      }
+      [imgs[index], imgs[target]] = [imgs[target], imgs[index]];
       return { ...prev, [zone]: imgs };
     });
   }, [zone, setFormData]);
 
   const removeImage = useCallback((index) => {
-    setFormData(prev => {
+    setFormData((prev) => {
       const imgs = prev?.[zone] || [];
       const img = imgs[index];
-      if (img && typeof img === 'object' && typeof img.preview === 'string' && img.preview.startsWith('blob:')) {
-        URL.revokeObjectURL(img.preview);
-      }
-      return { ...prev, [zone]: imgs.filter((_, imageIndex) => imageIndex !== index) };
+      if (img?.preview?.startsWith('blob:')) URL.revokeObjectURL(img.preview);
+      return { ...prev, [zone]: imgs.filter((_, i) => i !== index) };
     });
   }, [zone, setFormData]);
 
-  const handleDragEnter = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleDragLeave = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
+  const handleDragEnter = (e) => { e.preventDefault(); e.stopPropagation(); setDragActive(true); };
+  const handleDragLeave = (e) => { e.preventDefault(); e.stopPropagation(); setDragActive(false); };
+  const handleDragOver = (e) => { e.preventDefault(); e.stopPropagation(); };
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFiles(e.dataTransfer.files);
-    }
+    setDragActive(false);
+    if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files);
   };
 
   return (
-    <div className="mb-6">
-      <h3 className="text-lg font-semibold text-secondary-800 dark:text-secondary-200 mb-3">{title}</h3>
+    <div className="mb-8 last:mb-0">
+      <div className="flex items-baseline justify-between gap-4 mb-2">
+        <div>
+          <label className="a-label !mb-0">{title}</label>
+          <p className="text-xs mt-0.5">{description}</p>
+        </div>
+        <span className="a-mono">{images.length} / {maxFiles}</span>
+      </div>
+
       <div
-        className="border-2 border-dashed border-secondary-300 dark:border-primary-700 hover:border-secondary-400 rounded-xl p-6 transition-all duration-200"
+        className="border border-dashed p-6 text-center transition-colors cursor-pointer"
+        style={{
+          borderColor: dragActive ? 'var(--acc)' : 'var(--line)',
+          background: dragActive ? 'var(--bg)' : 'transparent',
+          borderRadius: '10px',
+        }}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
+        onClick={(e) => {
+          if (e.target.tagName !== 'BUTTON') {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = accept;
+            input.multiple = maxFiles > 1;
+            input.onchange = handleInputChange;
+            input.click();
+          }
+        }}
       >
-        <div className="text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center bg-secondary-100 dark:bg-primary-800">
-            <Icon name="Upload" size={24} className="text-secondary-600 dark:text-text-secondary" />
-          </div>
-          <p className="text-secondary-700 dark:text-secondary-300 mb-2">{description}</p>
-          <p className="text-sm text-secondary-500 mb-4 dark:text-muted">
-            Drag and drop files here, or{' '}
-            <span 
-              className="text-accent-600 cursor-pointer hover:text-accent-700 dark:text-accent-text dark:hover:text-accent-text"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const input = document.createElement('input');
-                input.type = 'file';
-                input.accept = accept;
-                input.multiple = true;
-                input.onchange = (ev) => {
-                  if (ev.target.files) handleFiles(ev.target.files);
-                };
-                input.click();
-              }}
-            >
-              browse
-            </span>
-          </p>
-          <p className="text-xs text-secondary-600 dark:text-muted">
-            Supports JPG, PNG, WebP up to 10MB each ({images.length}/{maxFiles} files)
-          </p>
-        </div>
+        <p className="text-sm" style={{ color: 'var(--ink)' }}>
+          Drop images here, or click to select from disk
+        </p>
+        <p className="a-mono mt-1">
+          {images.length >= maxFiles
+            ? `Limit reached (${maxFiles} max)`
+            : `${maxFiles - images.length} slot${maxFiles - images.length === 1 ? '' : 's'} remaining · PNG, JPG, WEBP`}
+        </p>
       </div>
 
       {images.length > 0 && (
-        <div className="mt-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
           {images.map((image, idx) => {
             const src = assetSource(image);
             const label = assetLabel(image, idx);
             const key = (image && typeof image === 'object' && image.id) || `${zone}-${idx}-${src}`;
             return (
-            <div key={key} className="relative group">
-              <div className="aspect-square bg-secondary-100 dark:bg-primary-800 rounded-lg overflow-hidden">
-                {src ? (
-                  <img src={src} alt={label} className="w-full h-full object-cover" />
-                ) : null}
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  removeImage(idx);
-                }}
-                className="absolute -top-2 -right-2 w-6 h-6 bg-error-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center"
-                aria-label={`Remove ${label}`}
-                title={`Remove ${label}`}
+              <div
+                key={key}
+                className="relative group border overflow-hidden"
+                style={{ borderColor: 'var(--line)', background: 'var(--bg)', borderRadius: '10px' }}
               >
-                <Icon name="X" size={12} />
-              </button>
-              <div className="mt-2">
-                <p className="text-xs text-secondary-600 dark:text-secondary-400 truncate">{label}</p>
-                {allowLayout && (
-                  <label className="mt-2 block">
-                    <span className="mb-1 block text-[11px] font-medium text-secondary-500 dark:text-secondary-400">
-                      Display
-                    </span>
-                    <select
-                      value={(image && typeof image === 'object' && explicitLayout(image)) || 'auto'}
-                      onChange={(event) => setImageLayout(idx, event.target.value)}
-                      className="w-full rounded-md border border-secondary-200 bg-white px-2 py-1 text-xs text-secondary-800 focus:border-accent-500 focus:ring-accent-500 dark:border-primary-700 dark:bg-primary-800 dark:text-secondary-100"
-                    >
-                      {LAYOUT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {allowLayout && (
-                  <div className="mt-2 flex gap-1">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveImage(idx, -1)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-secondary-200 bg-white text-secondary-700 hover:bg-secondary-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-primary-700 dark:bg-primary-800 dark:text-secondary-200 dark:hover:bg-surface-elevated"
-                      aria-label={`Move ${label} up`}
-                      title="Move up"
-                    >
-                      <Icon name="ChevronUp" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === images.length - 1}
-                      onClick={() => moveImage(idx, 1)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-secondary-200 bg-white text-secondary-700 hover:bg-secondary-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-primary-700 dark:bg-primary-800 dark:text-secondary-200 dark:hover:bg-surface-elevated"
-                      aria-label={`Move ${label} down`}
-                      title="Move down"
-                    >
-                      <Icon name="ChevronDown" size={14} />
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    removeImage(idx);
+                  }}
+                  className="absolute top-2 end-2 z-10 w-7 h-7 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                  style={{ background: 'var(--ink)', color: 'var(--bg)' }}
+                  aria-label={`Remove ${label}`}
+                >
+                  <Icon name="X" size={14} />
+                </button>
+
+                {src ? (
+                  <img
+                    src={src}
+                    alt={label}
+                    className="w-full h-36 object-cover"
+                    onError={(e) => {
+                      e.target.style.display = 'none';
+                      e.target.nextSibling.style.display = 'flex';
+                    }}
+                  />
+                ) : null}
+
+                <div
+                  className="w-full h-36 items-center justify-center"
+                  style={{ display: src ? 'none' : 'flex', color: 'var(--mute)' }}
+                >
+                  <Icon name="Image" size={28} />
+                </div>
+
+                <div className="p-2.5 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--line)', background: 'var(--card)' }}>
+                  <p className="a-mono truncate">{label}</p>
+                  {reorderable && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => moveImage(idx, -1)}
+                        disabled={idx === 0}
+                        className="a-btn a-btn-ghost !p-1"
+                        title="Move left"
+                        aria-label="Move image earlier"
+                      >
+                        <Icon name="ChevronLeft" size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveImage(idx, 1)}
+                        disabled={idx === images.length - 1}
+                        className="a-btn a-btn-ghost !p-1"
+                        title="Move right"
+                        aria-label="Move image later"
+                      >
+                        <Icon name="ChevronRight" size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
             );
           })}
         </div>
@@ -270,48 +231,32 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
   );
 };
 
-const VisualAssets = ({ formData, setFormData }) => {
-  return (
-    <div className="bg-white dark:bg-surface rounded-xl shadow-md p-6 mb-6">
-      <div className="flex items-center mb-6">
-        <div className="p-2 bg-cta-100 dark:bg-cta-900/30 rounded-lg mr-3">
-          <Icon name="Image" size={20} className="text-cta-600" />
-        </div>
-        <h2 className="text-2xl font-bold text-primary-800 dark:text-primary-200">Visual Assets</h2>
-      </div>
-
-      <div className="space-y-6">
-        <DropZone zone="heroImages" title="Hero Images" description="Main project showcase images" accept="image/*" maxFiles={3} formData={formData} setFormData={setFormData} />
-        <DropZone zone="screenshots" title="Screenshots" description="Application screenshots showing key features" accept="image/*" maxFiles={MAX_SCREENSHOTS} formData={formData} setFormData={setFormData} allowLayout />
-        <p className="text-xs text-secondary-500 dark:text-secondary-400 -mt-3">
-          Auto reads the image shape. A tall desktop capture scrolls inside a browser frame, and a portrait shot sits in a phone frame. Pick a display to override that.
-        </p>
-        <DropZone zone="mockups" title="Mockups & Designs" description="Design mockups, wireframes, and visual prototypes" accept="image/*" maxFiles={5} formData={formData} setFormData={setFormData} />
-        <DropZone zone="beforeAfter" title="Before/After" description="Images showing the improvement achieved" accept="image/*" maxFiles={4} formData={formData} setFormData={setFormData} />
-      </div>
-
-      <div className="mt-6 p-4 bg-secondary-50 dark:bg-primary-900/20 rounded-lg">
-        <div className="flex items-center mb-3">
-          <Icon name="Settings" size={16} className="text-secondary-600 mr-2 dark:text-text-secondary" />
-          <h4 className="text-sm font-semibold text-secondary-700 dark:text-secondary-300">Optimization Settings</h4>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <label className="flex items-center">
-            <input type="checkbox" checked={formData?.autoOptimize ?? true} onChange={(e) => setFormData(prev => ({ ...prev, autoOptimize: e.target.checked }))} className="mr-2 text-accent-600 focus:ring-accent-500 dark:text-accent-text" />
-            <span className="text-sm text-secondary-700 dark:text-secondary-300">Auto-optimize images</span>
-          </label>
-          <label className="flex items-center">
-            <input type="checkbox" checked={formData?.generateWebP ?? true} onChange={(e) => setFormData(prev => ({ ...prev, generateWebP: e.target.checked }))} className="mr-2 text-accent-600 focus:ring-accent-500 dark:text-accent-text" />
-            <span className="text-sm text-secondary-700 dark:text-secondary-300">Generate WebP format</span>
-          </label>
-          <label className="flex items-center">
-            <input type="checkbox" checked={formData?.responsiveImages ?? true} onChange={(e) => setFormData(prev => ({ ...prev, responsiveImages: e.target.checked }))} className="mr-2 text-accent-600 focus:ring-accent-500 dark:text-accent-text" />
-            <span className="text-sm text-secondary-700 dark:text-secondary-300">Create responsive sizes</span>
-          </label>
-        </div>
-      </div>
+const VisualAssets = ({ formData, setFormData }) => (
+  <div className="a-panel">
+    <div className="flex items-baseline justify-between gap-3 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
+      <h2 className="a-cond text-lg">Media</h2>
+      <span className="a-mono">COVERS &amp; SCREENSHOTS</span>
     </div>
-  );
-};
+    <DropZone
+      zone="heroImages"
+      title="Hero Images"
+      description="Primary cover art shown in cards and case study hero (first image is used as cover)"
+      accept="image/*"
+      maxFiles={3}
+      formData={formData}
+      setFormData={setFormData}
+    />
+    <DropZone
+      zone="screenshots"
+      title="Screenshots"
+      description="Case study gallery shots"
+      accept="image/*"
+      maxFiles={MAX_SCREENSHOTS}
+      formData={formData}
+      setFormData={setFormData}
+      reorderable
+    />
+  </div>
+);
 
 export default VisualAssets;

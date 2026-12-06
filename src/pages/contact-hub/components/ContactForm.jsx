@@ -144,8 +144,6 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
   const getFormTitle = () => {
     const titles = {
       project: t('contact.form.titleProject'),
-      collaboration: t('contact.form.titleCollab'),
-      speaking: t('contact.form.titleSpeaking'),
       general: t('contact.form.titleGeneral')
     };
     return titles[selectedInquiryType] || t('contact.form.title');
@@ -507,7 +505,7 @@ const ContactForm = ({ selectedInquiryType, onInquiryTypeChange, initialSubject 
 };
 
 ContactForm.propTypes = {
-  selectedInquiryType: PropTypes.oneOf(['project', 'collaboration', 'speaking', 'general']).isRequired,
+  selectedInquiryType: PropTypes.oneOf(['project', 'general']).isRequired,
   onInquiryTypeChange: PropTypes.func,
   initialSubject: PropTypes.string,
 };

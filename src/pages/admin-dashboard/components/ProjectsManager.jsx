@@ -1,10 +1,23 @@
-// src/pages/admin-dashboard/components/ProjectsManager.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
-import Breadcrumb from 'components/ui/Breadcrumb';
 import { useProjects } from 'context/ProjectsContext';
+import { useToast } from 'context/ToastContext';
+import { projectCover } from 'lib/projectMedia';
+import {
+  AdminEmpty,
+  ConfirmSheet,
+  PlacementLink,
+  SectionHeader,
+  StatusMark,
+} from 'components/admin/AdminPrimitives';
 import HomeOrderEditor from './HomeOrderEditor';
+
+const STATUS_META = {
+  published: { tone: 'live', label: 'Published' },
+  in_progress: { tone: 'acc', label: 'In Progress' },
+  draft: { tone: 'warn', label: 'Draft' },
+};
 
 const ProjectsManager = () => {
   const {
@@ -15,230 +28,274 @@ const ProjectsManager = () => {
     togglePublish,
     toggleFeatured,
   } = useProjects();
+  const toast = useToast();
 
-  const [filter, setFilter] = useState('all');
+  const [view, setView] = useState('list'); // 'list' | 'placement'
+  const [filter, setFilter] = useState('all'); // 'all' | 'published' | 'in_progress' | 'draft'
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     loadProjects();
   }, []);
 
-  const filteredProjects = projects.filter(project => {
-    const matchesFilter = filter === 'all' || project.publishing_status === filter;
-    const matchesSearch = project.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         project.description?.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesFilter && matchesSearch;
-  });
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (projects || []).filter((project) => {
+      const matchesFilter = filter === 'all' || project.publishing_status === filter;
+      const matchesSearch =
+        !q ||
+        project.title?.toLowerCase().includes(q) ||
+        project.description?.toLowerCase().includes(q) ||
+        project.category?.toLowerCase().includes(q);
+      return matchesFilter && matchesSearch;
+    });
+  }, [projects, filter, searchQuery]);
 
-  const handleDelete = async (projectId, projectTitle) => {
-    if (window.confirm(`Delete project "${projectTitle}"?\n\nThis action cannot be undone. All project data, including images and project details, will be permanently removed.`)) {
-      const result = await removeProject(projectId);
+  const counts = useMemo(() => ({
+    all: projects.length,
+    published: projects.filter((p) => p.publishing_status === 'published').length,
+    in_progress: projects.filter((p) => p.publishing_status === 'in_progress').length,
+    draft: projects.filter((p) => p.publishing_status === 'draft').length,
+  }), [projects]);
 
-      if (result.success) {
-        loadProjects();
-      } else {
-        alert(`Failed to delete project: ${result.error}`);
-      }
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    const result = await removeProject(deleteTarget.id);
+    setDeleting(false);
+    if (result.success) {
+      toast.success(`Deleted "${deleteTarget.title}".`);
+      setDeleteTarget(null);
+      loadProjects();
+    } else {
+      toast.error(result.error || 'Failed to delete project.');
     }
   };
 
-  const handleTogglePublish = async (projectId, currentStatus) => {
-    const result = await togglePublish(projectId, currentStatus !== 'published');
-
+  const handleTogglePublish = async (project) => {
+    const nextPublish = project.publishing_status !== 'published';
+    const result = await togglePublish(project.id, nextPublish);
     if (result.success) {
+      toast.success(nextPublish ? `Published "${project.title}".` : `Moved "${project.title}" to drafts.`);
       loadProjects();
     } else {
-      alert(`Failed to ${currentStatus === 'published' ? 'unpublish' : 'publish'} project: ${result.error}`);
+      toast.error(result.error || 'Failed to update publishing status.');
     }
   };
 
-  const handleToggleFeatured = async (projectId, currentFeatured) => {
-    const result = await toggleFeatured(projectId, !currentFeatured);
-
+  const handleToggleFeatured = async (project) => {
+    const result = await toggleFeatured(project.id, !project.featured);
     if (result.success) {
+      toast.success(!project.featured ? `"${project.title}" marked featured.` : `Unfeatured "${project.title}".`);
       loadProjects();
     } else {
-      alert(`Failed to toggle featured status: ${result.error}`);
+      toast.error(result.error || 'Failed to update featured flag.');
     }
   };
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8">
-        <div className="flex items-center justify-center h-64">
-          <Icon name="Loader" size={32} className="animate-spin text-accent dark:text-accent-text" />
-        </div>
+      <div className="py-20 text-center">
+        <p className="a-mono">Loading projects…</p>
       </div>
     );
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto">
-        <Breadcrumb items={[
-          { href: '/admin-dashboard', label: 'Dashboard' },
-          { label: 'Projects Management' }
-        ]} />
-        <HomeOrderEditor />
-        {/* Header */}
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-6 dark:bg-surface">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-3xl font-bold text-primary-800 dark:text-text-primary">Projects Management</h1>
-              <p className="text-secondary-600 mt-1 dark:text-text-secondary">Manage your portfolio projects</p>
-            </div>
-            <Link
-              to="/project-manager"
-              className="flex items-center space-x-2 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
-            >
-              <Icon name="Plus" size={18} strokeWidth={2} />
-              <span className="font-medium">New Project</span>
-            </Link>
-          </div>
+    <div>
+      <SectionHeader
+        num="01"
+        title="Projects"
+        placement="/projects"
+        placementLabel="PROJECTS DIRECTORY"
+        right={
+          <Link to="/admin/projects/new" className="a-btn a-btn-primary">
+            <Icon name="Plus" size={14} />
+            <span>New Project</span>
+          </Link>
+        }
+      />
 
-          {/* Search and Filter */}
-          <div className="flex flex-col sm:flex-row gap-4 mt-6">
-            <div className="flex-1 relative">
-              <Icon 
-                name="Search" 
-                size={20} 
-                className="absolute left-3 top-1/2 transform -translate-y-1/2 text-secondary-400 dark:text-muted"
-              />
+      {/* Primary View Tabs */}
+      <div className="a-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'list'}
+          onClick={() => setView('list')}
+          className={`a-tab ${view === 'list' ? 'is-active' : ''}`}
+        >
+          <span>All Projects</span>
+          <span className="a-mono">({counts.all})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'placement'}
+          onClick={() => setView('placement')}
+          className={`a-tab ${view === 'placement' ? 'is-active' : ''}`}
+        >
+          <span>Home Placement</span>
+        </button>
+      </div>
+
+      {view === 'placement' ? (
+        <HomeOrderEditor />
+      ) : (
+        <>
+          {/* Filter + Search */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+            <div className="a-seg self-start" role="group" aria-label="Filter projects by status">
+              {[
+                { key: 'all', label: `All (${counts.all})` },
+                { key: 'published', label: `Published (${counts.published})` },
+                { key: 'in_progress', label: `In Progress (${counts.in_progress})` },
+                { key: 'draft', label: `Drafts (${counts.draft})` },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setFilter(opt.key)}
+                  className={filter === opt.key ? 'is-active' : ''}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-full md:w-72">
               <input
-                type="text"
-                placeholder="Search projects..."
+                type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
+                placeholder="Search title, category, description…"
+                aria-label="Search projects"
               />
             </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => setFilter('all')}
-                className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                  filter === 'all' ? 'bg-accent text-white' : 'bg-primary-100 text-primary-700 hover:bg-primary-200 dark:bg-surface-elevated dark:text-text-secondary dark:hover:bg-surface'
-                }`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => setFilter('published')}
-                className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                  filter === 'published' ? 'bg-success text-white' : 'bg-primary-100 text-primary-700 hover:bg-primary-200 dark:bg-surface-elevated dark:text-text-secondary dark:hover:bg-surface'
-                }`}
-              >
-                Published
-              </button>
-              <button
-                onClick={() => setFilter('draft')}
-                className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                  filter === 'draft' ? 'bg-warning text-white' : 'bg-primary-100 text-primary-700 hover:bg-primary-200 dark:bg-surface-elevated dark:text-text-secondary dark:hover:bg-surface'
-                }`}
-              >
-                Drafts
-              </button>
-            </div>
           </div>
-        </div>
 
-        {/* Projects List */}
-        <div className="space-y-4">
           {filteredProjects.length === 0 ? (
-            <div className="bg-white rounded-xl shadow-sm p-12 text-center dark:bg-surface">
-              <Icon name="Folder" size={48} className="mx-auto text-secondary-300 mb-4" />
-              <h3 className="text-xl font-semibold text-primary-800 mb-2 dark:text-text-primary">No projects found</h3>
-              <p className="text-secondary-600 mb-6 dark:text-text-secondary">
-                {searchQuery ? 'Try adjusting your search' : 'Get started by creating your first project'}
-              </p>
-              <Link to="/project-manager" className="btn-primary inline-flex items-center space-x-2">
-                <Icon name="Plus" size={18} />
-                <span>Create Project</span>
-              </Link>
-            </div>
+            <AdminEmpty
+              title="NO MATCHING PROJECTS"
+              description={searchQuery ? `No projects matched "${searchQuery}".` : 'Create your first case study to populate the portfolio.'}
+              actionLabel={searchQuery ? undefined : 'New Project'}
+              to={searchQuery ? undefined : '/admin/projects/new'}
+            />
           ) : (
-            filteredProjects.map((project) => (
-              <div key={project.id} className="bg-white rounded-xl shadow-sm p-6 hover:shadow-md transition-shadow dark:bg-surface">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center space-x-3 mb-2">
-                      <h3 className="text-xl font-bold text-primary-800 dark:text-text-primary">{project.title}</h3>
-                      {project.featured && (
-                        <span className="px-2 py-1 bg-cta-100 text-cta-700 text-xs font-semibold rounded-full dark:bg-accent-subtle dark:text-accent-text">
-                          Featured
-                        </span>
+            <div className="a-list">
+              {filteredProjects.map((project, index) => {
+                const statusInfo = STATUS_META[project.publishing_status] || {
+                  tone: 'muted',
+                  label: project.publishing_status || 'Draft',
+                };
+                const cover = projectCover(project);
+                const isLive = project.publishing_status === 'published' || project.publishing_status === 'in_progress';
+
+                return (
+                  <div key={project.id} className="a-row">
+                    <span className="a-row-idx">{String(index + 1).padStart(2, '0')}</span>
+
+                    <div className="flex items-start gap-4 min-w-0">
+                      {cover && (
+                        <img
+                          src={cover}
+                          alt=""
+                          className="w-14 h-10 object-cover shrink-0 border"
+                          style={{ borderColor: 'var(--line)' }}
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
                       )}
-                      <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
-                        project.publishing_status === 'published'
-                          ? 'bg-success-100 text-success-800 dark:bg-success-900/30 dark:text-success-text'
-                          : 'bg-warning-100 text-warning-700 dark:bg-warning-900/40 dark:text-warning'
-                      }`}>
-                        {project.publishing_status}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <Link
+                            to={`/admin/projects/${project.id}`}
+                            dir="auto"
+                            className="font-semibold text-base hover:underline"
+                            style={{ color: 'var(--ink)' }}
+                          >
+                            {project.title || 'Untitled Project'}
+                          </Link>
+                          <StatusMark tone={statusInfo.tone} label={statusInfo.label} />
+                          {project.featured && (
+                            <span className="a-mono" style={{ color: 'var(--acc)' }}>
+                              ★ Featured
+                            </span>
+                          )}
+                          {isLive && (
+                            <PlacementLink to={`/projects/${project.id}`} label="LIVE PAGE" />
+                          )}
+                        </div>
+                        {project.description && (
+                          <p dir="auto" className="text-xs mt-1 line-clamp-1">
+                            {project.description}
+                          </p>
+                        )}
+                        <div className="a-mono mt-1 flex flex-wrap gap-x-3">
+                          {project.category && <span>{project.category}</span>}
+                          {project.home_placement && (
+                            <span>HOME · {project.home_placement === 'list' ? 'LIST' : 'STRIP'}</span>
+                          )}
+                          {!project.title_ar && (
+                            <span style={{ color: 'var(--a-warn)' }}>MISSING AR</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-secondary-600 mb-3 line-clamp-2 dark:text-text-secondary">{project.description}</p>
-                    <div className="flex flex-wrap gap-2 mb-3">
-                      {project.technologies?.slice(0, 5).map((tech, idx) => (
-                        <span key={idx} className="px-2 py-1 bg-accent-50 text-accent-700 text-xs font-medium rounded dark:bg-accent-subtle dark:text-accent-text">
-                          {tech}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="flex items-center space-x-4 text-sm text-secondary-500 dark:text-muted">
-                      <span className="flex items-center space-x-1">
-                        <Icon name="Tag" size={14} />
-                        <span>{project.category}</span>
-                      </span>
-                      <span className="flex items-center space-x-1">
-                        <Icon name="Calendar" size={14} />
-                        <span>{new Date(project.created_at || Date.now()).toLocaleDateString()}</span>
-                      </span>
+
+                    <div className="a-row-actions flex flex-wrap items-center gap-1">
+                      <Link
+                        to={`/admin/projects/${project.id}`}
+                        className="a-btn a-btn-secondary !px-3 !py-1.5"
+                      >
+                        Edit
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePublish(project)}
+                        className="a-btn a-btn-ghost"
+                        title={project.publishing_status === 'published' ? 'Move to drafts' : 'Publish'}
+                      >
+                        {project.publishing_status === 'published' ? 'Unpublish' : 'Publish'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFeatured(project)}
+                        className="a-btn a-btn-ghost"
+                        title={project.featured ? 'Remove featured flag' : 'Mark as featured'}
+                      >
+                        {project.featured ? 'Unfeature' : 'Feature'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(project)}
+                        className="a-btn a-btn-danger !px-3 !py-1.5"
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
-                  
-                  <div className="flex items-center space-x-2 ml-4">
-                    <button
-                      onClick={() => handleToggleFeatured(project.id, project.featured)}
-                      className={`p-2 rounded-lg transition-colors ${
-                        project.featured
-                          ? 'bg-cta-100 text-cta-700 hover:bg-cta-200 dark:bg-accent-subtle dark:text-accent-text dark:hover:bg-accent-fill/20'
-                          : 'bg-primary-100 text-primary-600 hover:bg-primary-200 dark:bg-surface-elevated dark:text-text-secondary dark:hover:bg-surface'
-                      }`}
-                      title={project.featured ? 'Remove from featured' : 'Mark as featured'}
-                    >
-                      <Icon name="Star" size={18} strokeWidth={2} />
-                    </button>
-                    <button
-                      onClick={() => handleTogglePublish(project.id, project.publishing_status)}
-                      className={`p-2 rounded-lg transition-colors ${
-                        project.publishing_status === 'published'
-                          ? 'bg-success-100 text-success-800 hover:bg-success-200 dark:bg-success-900/30 dark:text-success-text dark:hover:bg-success-800/40'
-                          : 'bg-warning-100 text-warning-700 hover:bg-warning-200 dark:bg-warning-900/40 dark:text-warning dark:hover:bg-warning-800/40'
-                      }`}
-                      title={project.publishing_status === 'published' ? 'Unpublish' : 'Publish'}
-                    >
-                      <Icon name={project.publishing_status === 'published' ? 'EyeOff' : 'Eye'} size={18} strokeWidth={2} />
-                    </button>
-                    <Link
-                      to={`/project-manager?id=${project.id}`}
-                      className="p-2 bg-accent-100 text-accent-700 hover:bg-accent-200 rounded-lg transition-colors dark:bg-accent-subtle dark:text-accent-text"
-                      title="Edit project"
-                    >
-                      <Icon name="Edit" size={18} strokeWidth={2} />
-                    </Link>
-                    <button
-                      onClick={() => handleDelete(project.id, project.title)}
-                      className="p-2 bg-error-100 text-error-700 hover:bg-error-200 rounded-lg transition-colors dark:bg-error-900/40 dark:text-error"
-                      title="Delete project"
-                    >
-                      <Icon name="Trash2" size={18} strokeWidth={2} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))
+                );
+              })}
+            </div>
           )}
-        </div>
-      </div>
+        </>
+      )}
+
+      <ConfirmSheet
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        title="Delete Project"
+        description={
+          deleteTarget
+            ? `Permanently delete "${deleteTarget.title}" and all attached project metadata? This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Project"
+        busy={deleting}
+      />
     </div>
   );
 };
