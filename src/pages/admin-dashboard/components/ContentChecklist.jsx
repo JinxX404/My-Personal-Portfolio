@@ -1,8 +1,8 @@
-// src/pages/admin-dashboard/components/ContentChecklist.jsx
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import { projectCover } from 'lib/projectMedia';
+import { StatusMark } from 'components/admin/AdminPrimitives';
 
 const hasText = (value, min = 1) => typeof value === 'string' && value.trim().length >= min;
 const hasItems = (value) => Array.isArray(value) && value.length > 0;
@@ -42,79 +42,70 @@ const ContentChecklist = ({ projects, profile, careerData }) => {
   const total = projectItems.length + profileItems.length;
 
   return (
-    <section className="card h-full" aria-labelledby="content-checklist-title">
-      <div>
-        <div className="flex items-start justify-between gap-4 mb-5">
-          <div>
-            <h3 id="content-checklist-title" className="text-lg font-semibold text-primary-800 dark:text-text-primary flex items-center gap-2">
-              <Icon name="ListChecks" size={20} className="text-accent dark:text-accent-text" />
-              Content checklist
-            </h3>
-            <p className="text-sm text-secondary-600 dark:text-text-secondary mt-1">
-              Things visitors see as missing on the live site.
-            </p>
-          </div>
-          <span
-            className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
-              total === 0
-                ? 'bg-success-50 text-success-700 dark:bg-success-900/30 dark:text-success-text'
-                : 'bg-warning-50 text-warning-800 dark:bg-warning-900/30 dark:text-warning'
-            }`}
-          >
-            {total === 0 ? 'All set' : `${total} to review`}
-          </span>
+    <section className="a-panel h-full" aria-labelledby="content-checklist-title">
+      <div className="flex items-baseline justify-between gap-4 pb-3 border-b" style={{ borderColor: 'var(--line)' }}>
+        <div>
+          <h3 id="content-checklist-title" className="a-cond text-lg">
+            Content completeness
+          </h3>
+          <p className="text-xs mt-1">
+            Required details missing on live pages.
+          </p>
         </div>
-
-        {total === 0 ? (
-          <div className="flex items-center gap-3 rounded-lg bg-success-50 dark:bg-success-900/20 px-4 py-3 text-sm text-success-800 dark:text-success-text">
-            <Icon name="CheckCircle" size={18} />
-            Every published project has a cover, description, tech stack, and case study.
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {profileItems.map((gap) => (
-              <li key={gap.label}>
-                <Link
-                  to="/settings-manager"
-                  state={{ tab: gap.tab }}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-primary-100 dark:border-border px-4 py-3 hover:border-accent transition-colors"
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <Icon name="User" size={16} className="text-secondary-500 dark:text-muted flex-shrink-0" />
-                    <span className="text-sm text-primary-800 dark:text-text-primary">
-                      Profile: <span className="font-semibold">{gap.label}</span> is empty
-                    </span>
-                  </span>
-                  <Icon name="ChevronRight" size={16} className="text-secondary-400 dark:text-muted flex-shrink-0" />
-                </Link>
-              </li>
-            ))}
-            {projectItems.slice(0, 6).map(({ project, gaps }) => (
-              <li key={project.id}>
-                <Link
-                  to={`/project-manager?id=${project.id}`}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-primary-100 dark:border-border px-4 py-3 hover:border-accent transition-colors"
-                >
-                  <span className="min-w-0">
-                    <span dir="auto" className="block text-sm font-semibold text-primary-800 dark:text-text-primary truncate">
-                      {project.title}
-                    </span>
-                    <span className="block text-xs text-secondary-600 dark:text-text-secondary mt-0.5">
-                      Missing: {gaps.join(', ')}
-                    </span>
-                  </span>
-                  <Icon name="ChevronRight" size={16} className="text-secondary-400 dark:text-muted flex-shrink-0" />
-                </Link>
-              </li>
-            ))}
-            {projectItems.length > 6 && (
-              <li className="text-xs text-secondary-500 dark:text-muted px-1">
-                And {projectItems.length - 6} more in the projects list.
-              </li>
-            )}
-          </ul>
-        )}
+        <StatusMark
+          tone={total === 0 ? 'live' : 'warn'}
+          label={total === 0 ? 'All set' : `${total} to review`}
+        />
       </div>
+
+      {total === 0 ? (
+        <p className="text-sm pt-4" style={{ color: 'var(--a-ok)' }}>
+          Every published project has a cover, description, tech stack, and case study.
+        </p>
+      ) : (
+        <ul>
+          {profileItems.map((gap) => (
+            <li key={gap.label} className="border-b" style={{ borderColor: 'var(--line)' }}>
+              <Link
+                to="/admin/settings"
+                state={{ tab: gap.tab }}
+                className="flex items-center justify-between gap-3 py-3 text-sm hover:opacity-80 transition-opacity"
+              >
+                <span className="min-w-0">
+                  <span className="a-mono me-2">PROFILE</span>
+                  <span style={{ color: 'var(--ink)' }}>
+                    <strong>{gap.label}</strong> is empty
+                  </span>
+                </span>
+                <Icon name="ArrowUpRight" size={14} style={{ color: 'var(--mute)' }} />
+              </Link>
+            </li>
+          ))}
+          {projectItems.slice(0, 6).map(({ project, gaps }) => (
+            <li key={project.id} className="border-b" style={{ borderColor: 'var(--line)' }}>
+              <Link
+                to={`/admin/projects/${project.id}`}
+                className="flex items-center justify-between gap-3 py-3 text-sm hover:opacity-80 transition-opacity"
+              >
+                <span className="min-w-0">
+                  <span dir="auto" className="block font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                    {project.title || 'Untitled project'}
+                  </span>
+                  <span className="block text-xs mt-0.5 truncate">
+                    Missing {gaps.join(', ')}
+                  </span>
+                </span>
+                <Icon name="ArrowUpRight" size={14} style={{ color: 'var(--mute)' }} />
+              </Link>
+            </li>
+          ))}
+          {projectItems.length > 6 && (
+            <li className="a-mono pt-3">
+              +{projectItems.length - 6} more published projects need attention.
+            </li>
+          )}
+        </ul>
+      )}
     </section>
   );
 };

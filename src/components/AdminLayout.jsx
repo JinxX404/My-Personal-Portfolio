@@ -1,45 +1,50 @@
 import React, { useState } from 'react';
+import { Outlet } from 'react-router-dom';
+import 'styles/admin-d.css';
 import Sidebar from 'pages/admin-dashboard/components/Sidebar';
 import Icon from 'components/AppIcon';
-import ThemeToggle from 'components/ui/ThemeToggle';
+import { useTheme } from 'context/ThemeContext';
 
 const AdminLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  const toggleSidebar = () => {
-    setSidebarOpen(!sidebarOpen);
-  };
+  const { isDark, toggleTheme } = useTheme();
 
   return (
-    <div className="min-h-screen bg-primary-50 dark:bg-background">
-      {/* Mobile Sidebar Overlay */}
-      {sidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden"
-          onClick={toggleSidebar}
-        ></div>
-      )}
+    <div className="a-site">
+      <div className="a-shell">
+        {sidebarOpen && (
+          <div
+            className="fixed inset-0 z-30 lg:hidden"
+            style={{ background: 'color-mix(in srgb, var(--ink) 42%, transparent)' }}
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
 
-      {/* Sidebar */}
-      <Sidebar isOpen={sidebarOpen} onClose={toggleSidebar} />
+        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Main Content */}
-      <div className="lg:ml-64 min-h-screen flex flex-col">
-        {/* Mobile Header Toggle */}
-        <div className="lg:hidden bg-white shadow-sm border-b border-primary-100 p-4 sticky top-0 z-30 flex items-center justify-between dark:bg-surface dark:border-border">
+        <div className="a-content-col">
+          <div className="a-topbar lg:hidden">
             <button
-            type="button"
-            onClick={toggleSidebar}
-            className="p-2 rounded-lg text-primary-600 hover:bg-primary-50 transition-colors duration-200 dark:text-text-secondary dark:hover:bg-surface-elevated"
-            aria-label="Open sidebar navigation"
-            title="Open sidebar navigation"
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="a-btn a-btn-ghost !px-2"
+              aria-label="Open navigation"
             >
-            <Icon name="Menu" size={24} strokeWidth={2} />
+              <Icon name="Menu" size={18} />
+              <span>Menu</span>
             </button>
-            <ThemeToggle />
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={toggleTheme} className="a-btn a-btn-ghost !px-2">
+                {isDark ? 'Light' : 'Dark'}
+              </button>
+              <a href="/" target="_blank" rel="noreferrer" className="a-place">
+                Site ↗
+              </a>
+            </div>
+          </div>
+
+          <main className="a-main">{children || <Outlet />}</main>
         </div>
-        
-        {children}
       </div>
     </div>
   );

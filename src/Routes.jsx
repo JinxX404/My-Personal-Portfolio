@@ -1,6 +1,6 @@
 // src/Routes.jsx
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes as RouterRoutes, Route, Navigate, useParams } from "react-router-dom";
+import { BrowserRouter, Routes as RouterRoutes, Route, Navigate, Outlet, useParams, useSearchParams } from "react-router-dom";
 import Layout from "components/Layout";
 import AdminLayout from "components/AdminLayout";
 import ScrollToTop from "components/ScrollToTop";
@@ -34,6 +34,12 @@ const ServicesManager = lazy(() => import("pages/admin-dashboard/components/Serv
 const LegacyProjectRedirect = () => {
   const { id } = useParams();
   return <Navigate to={`/projects/${id}`} replace />;
+};
+
+const LegacyProjectManagerRedirect = () => {
+  const [searchParams] = useSearchParams();
+  const id = searchParams.get("id");
+  return <Navigate to={id ? `/admin/projects/${id}` : "/admin/projects/new"} replace />;
 };
 
 // Shown only on the very first page load. Later navigations run as React
@@ -83,53 +89,34 @@ const Routes = () => {
               <Route path="/forgot-password" element={<ForgotPassword />} />
               
               {/* Protected admin routes */}
-              <Route path="/admin-dashboard" element={
-                <RequireAuth>
-                  <AdminLayout>
-                    <AdminDashboard />
-                  </AdminLayout>
-                </RequireAuth>
-              } />
-              <Route path="/project-manager" element={
-                <RequireAuth>
-                  <ProjectManager />
-                </RequireAuth>
-              } />
-              <Route path="/skills-manager" element={
-                <RequireAuth>
-                  <AdminLayout>
-                    <SkillsManager />
-                  </AdminLayout>
-                </RequireAuth>
-              } />
-              <Route path="/projects-manager" element={
-                <RequireAuth>
-                  <AdminLayout>
-                    <ProjectsManager />
-                  </AdminLayout>
-                </RequireAuth>
-              } />
-              <Route path="/messages-manager" element={
-                <RequireAuth>
-                  <AdminLayout>
-                    <MessagesManager />
-                  </AdminLayout>
-                </RequireAuth>
-              } />
-              <Route path="/services-manager" element={
-                <RequireAuth>
-                  <AdminLayout>
-                    <ServicesManager />
-                  </AdminLayout>
-                </RequireAuth>
-              } />
-              <Route path="/settings-manager" element={
-                <RequireAuth>
-                  <AdminLayout>
-                    <SettingsManager />
-                  </AdminLayout>
-                </RequireAuth>
-              } />
+              <Route
+                path="/admin"
+                element={
+                  <RequireAuth>
+                    <AdminLayout>
+                      <Outlet />
+                    </AdminLayout>
+                  </RequireAuth>
+                }
+              >
+                <Route index element={<AdminDashboard />} />
+                <Route path="projects" element={<ProjectsManager />} />
+                <Route path="projects/new" element={<ProjectManager />} />
+                <Route path="projects/:id" element={<ProjectManager />} />
+                <Route path="messages" element={<MessagesManager />} />
+                <Route path="skills" element={<SkillsManager />} />
+                <Route path="services" element={<ServicesManager />} />
+                <Route path="settings" element={<SettingsManager />} />
+              </Route>
+
+              {/* Legacy admin route aliases */}
+              <Route path="/admin-dashboard" element={<Navigate to="/admin" replace />} />
+              <Route path="/projects-manager" element={<Navigate to="/admin/projects" replace />} />
+              <Route path="/project-manager" element={<LegacyProjectManagerRedirect />} />
+              <Route path="/messages-manager" element={<Navigate to="/admin/messages" replace />} />
+              <Route path="/skills-manager" element={<Navigate to="/admin/skills" replace />} />
+              <Route path="/services-manager" element={<Navigate to="/admin/services" replace />} />
+              <Route path="/settings-manager" element={<Navigate to="/admin/settings" replace />} />
               
               {/* Catch-all route for 404 */}
               <Route path="*" element={<NotFound />} />

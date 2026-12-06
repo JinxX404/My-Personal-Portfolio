@@ -575,6 +575,7 @@ const APP_ROUTES = [
   /^\/homepage\/?$/,
   /^\/portfolio-gallery\/?$/,
   /^\/case-study-detail\/[^/]+\/?$/,
+  /^\/admin(?:\/|$)/,
   /^\/admin-dashboard(?:\/|$)/,
   /^\/project-manager(?:\/|$)/,
   /^\/skills-manager(?:\/|$)/,

@@ -1,114 +1,112 @@
-// src/pages/project-manager/components/TechnicalDetails.jsx
 import React, { useState } from 'react';
 import Icon from 'components/AppIcon';
 
+const COMMON_TECHS = [
+  'React', 'Next.js', 'TypeScript', 'JavaScript', 'Node.js', 'Python',
+  'Tailwind CSS', 'PostgreSQL', 'MongoDB', 'Docker', 'AWS', 'Firebase',
+  'Supabase', 'GraphQL', 'REST API',
+];
+
 const TechnicalDetails = ({ formData, setFormData }) => {
-  const [newTag, setNewTag] = useState('');
-
-  const technologies = formData?.technologies || [];
-
-  const commonTechnologies = [
-    'React', 'JavaScript', 'TypeScript', 'Node.js', 'Python', 'Java',
-    'HTML', 'CSS', 'Tailwind CSS', 'Bootstrap', 'Vue.js', 'Angular',
-    'Express.js', 'MongoDB', 'PostgreSQL', 'MySQL', 'Firebase',
-    'AWS', 'Docker', 'Kubernetes', 'Git', 'Jenkins', 'Redis'
-  ];
+  const [newTech, setNewTech] = useState('');
 
   const addTechnology = (tech) => {
-    if (tech && !technologies.includes(tech)) {
-      setFormData(prev => ({
-        ...prev,
-        technologies: [...technologies, tech]
-      }));
-    }
-    setNewTag('');
+    const trimmed = tech.trim();
+    if (!trimmed) return;
+    const current = formData?.technologies || [];
+    if (current.includes(trimmed)) return;
+    setFormData((prev) => ({
+      ...prev,
+      technologies: [...current, trimmed],
+    }));
   };
 
-  const removeTechnology = (tech) => {
-    setFormData(prev => ({
+  const removeTechnology = (techToRemove) => {
+    setFormData((prev) => ({
       ...prev,
-      technologies: technologies.filter(t => t !== tech)
+      technologies: (prev?.technologies || []).filter((t) => t !== techToRemove),
     }));
   };
 
   return (
-    <div className="bg-surface dark:bg-surface rounded-xl shadow-md p-6 mb-6 border border-border dark:border-border-strong">
-      <div className="flex items-center mb-6">
-        <div className="p-2 bg-success-100 dark:bg-success-900/30 rounded-lg mr-3">
-          <Icon name="Code" size={20} className="text-success-600 dark:text-success-500" />
-        </div>
-        <h2 className="text-2xl font-bold text-text-primary dark:text-text-primary">Technical Details</h2>
+    <div className="a-panel mt-6">
+      <div className="flex items-baseline justify-between gap-3 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
+        <h2 className="a-cond text-lg">Stack &amp; Links</h2>
+        <span className="a-mono">TECHNICAL</span>
       </div>
 
       <div className="space-y-6">
-        {/* Technologies Used */}
         <div>
-          <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-3">
-            Technologies Used
-          </label>
-          
-          {/* Tag Input */}
-          <div className="flex flex-wrap gap-2 mb-4">
+          <label className="a-label" htmlFor="tech-input">Technologies Used</label>
+          <div className="flex gap-2 mb-4">
             <input
+              id="tech-input"
               type="text"
-              value={newTag}
-              onChange={(e) => setNewTag(e.target.value)}
+              value={newTech}
+              onChange={(e) => setNewTech(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && newTech.trim()) {
                   e.preventDefault();
-                  addTechnology(newTag);
+                  addTechnology(newTech);
+                  setNewTech('');
                 }
               }}
-              className="flex-1 min-w-48 px-3 py-2 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
-              placeholder="Type technology name and press Enter"
+              placeholder="Add technology (e.g., React, PostgreSQL)…"
             />
             <button
               type="button"
-              onClick={() => addTechnology(newTag)}
-              className="px-4 py-2 bg-accent-600 text-white rounded-lg hover:bg-accent-700 transition-colors"
+              onClick={() => {
+                addTechnology(newTech);
+                setNewTech('');
+              }}
+              className="a-btn a-btn-secondary shrink-0"
             >
               Add
             </button>
           </div>
 
-          {/* Common Technologies */}
           <div className="mb-4">
-            <p className="text-sm text-secondary-600 mb-2 dark:text-text-secondary">Common technologies:</p>
+            <p className="a-mono mb-2">Quick Select</p>
             <div className="flex flex-wrap gap-2">
-              {commonTechnologies.map(tech => (
-                <button
-                  key={tech}
-                  type="button"
-                  onClick={() => addTechnology(tech)}
-                  disabled={technologies.includes(tech)}
-                  className={`px-3 py-1 text-sm rounded-full border transition-colors ${
-                    technologies.includes(tech)
-                      ? 'bg-secondary-100 text-secondary-600 border-secondary-200 cursor-not-allowed dark:bg-surface dark:text-muted dark:border-border' :'bg-white text-accent-600 border-accent-200 hover:bg-accent-50 dark:bg-surface-elevated dark:text-accent-text dark:border-border dark:hover:bg-accent-subtle'
-                  }`}
-                >
-                  {tech}
-                </button>
-              ))}
+              {COMMON_TECHS.map((tech) => {
+                const isSelected = formData?.technologies?.includes(tech);
+                return (
+                  <button
+                    key={tech}
+                    type="button"
+                    onClick={() => (isSelected ? removeTechnology(tech) : addTechnology(tech))}
+                    className="a-btn !px-3 !py-1.5 !rounded-full text-xs"
+                    style={
+                      isSelected
+                        ? { background: 'var(--ink)', color: 'var(--bg)', borderColor: 'var(--ink)' }
+                        : { background: 'transparent', color: 'var(--mute)', borderColor: 'var(--line)' }
+                    }
+                  >
+                    {tech} {isSelected ? '✓' : '+'}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Selected Technologies */}
-          {technologies.length > 0 && (
+          {formData?.technologies?.length > 0 && (
             <div>
-              <p className="text-sm text-secondary-600 mb-2 dark:text-text-secondary">Selected technologies:</p>
+              <p className="a-mono mb-2">Selected ({formData.technologies.length})</p>
               <div className="flex flex-wrap gap-2">
-                {technologies.map(tech => (
+                {formData.technologies.map((tech) => (
                   <span
                     key={tech}
-                    className="inline-flex items-center px-3 py-1 bg-accent-100 text-accent-800 rounded-full text-sm dark:bg-accent-subtle dark:text-accent-text"
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border"
+                    style={{ borderColor: 'var(--ink)', color: 'var(--ink)' }}
                   >
                     {tech}
                     <button
                       type="button"
                       onClick={() => removeTechnology(tech)}
-                      className="ml-2 text-accent-600 hover:text-accent-800 dark:text-accent-text"
+                      className="hover:opacity-70"
+                      aria-label={`Remove ${tech}`}
                     >
-                      <Icon name="X" size={14} />
+                      <Icon name="X" size={12} />
                     </button>
                   </span>
                 ))}
@@ -117,33 +115,25 @@ const TechnicalDetails = ({ formData, setFormData }) => {
           )}
         </div>
 
-        {/* Additional Technical Info */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Repository URL */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t" style={{ borderColor: 'var(--line)' }}>
           <div>
-            <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-              Repository URL
-            </label>
+            <label className="a-label" htmlFor="repo-url">Repository URL</label>
             <input
+              id="repo-url"
               type="url"
               value={formData?.repositoryUrl || ''}
-              onChange={(e) => setFormData(prev => ({ ...prev, repositoryUrl: e.target.value }))}
-              className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
+              onChange={(e) => setFormData((prev) => ({ ...prev, repositoryUrl: e.target.value }))}
               placeholder="https://github.com/username/repository"
             />
           </div>
-
-          {/* Live Demo URL */}
           <div>
-            <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-              Live Demo URL
-            </label>
+            <label className="a-label" htmlFor="demo-url">Live Demo URL</label>
             <input
+              id="demo-url"
               type="url"
               value={formData?.demoUrl || ''}
-              onChange={(e) => setFormData(prev => ({ ...prev, demoUrl: e.target.value }))}
-              className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
-              placeholder="https://example.com/demo"
+              onChange={(e) => setFormData((prev) => ({ ...prev, demoUrl: e.target.value }))}
+              placeholder="https://demo.example.com"
             />
           </div>
         </div>
