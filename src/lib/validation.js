@@ -48,9 +48,10 @@ export const projectSchema = z.object({
     .or(z.literal("")),
   status: z
     .enum(["draft", "in-progress", "completed", "archived"])
-    .default("draft"),
+    .default("draft")
+    .optional(),
   publishing_status: z
-    .enum(["draft", "published", "archived"])
+    .enum(["draft", "in_progress", "published", "archived"])
     .default("draft"),
   featured: z.boolean().default(false),
   home_placement: z.enum(['list', 'strip']).optional().nullable().or(z.literal('')),

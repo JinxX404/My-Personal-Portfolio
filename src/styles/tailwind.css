@@ -288,10 +288,6 @@
   .glass-panel {
     @apply bg-surface/70 dark:bg-background/60 border border-border/50 dark:border-border-strong/40 backdrop-blur-xl rounded-2xl shadow-md transition-colors duration-300;
   }
-
-  .text-gradient {
-    @apply bg-gradient-to-r from-accent-500 via-accent-400 to-accent-600 dark:from-accent-text dark:via-accent-300 dark:to-accent-fill bg-clip-text text-transparent;
-  }
 }
 
 @layer utilities {

@@ -1,32 +1,25 @@
 // src/pages/project-manager/components/PublishingOptions.jsx
-import React, { useState } from 'react';
+import React from 'react';
 import Icon from 'components/AppIcon';
 import BilingualField from 'components/admin/BilingualField';
 import { translateTerm } from '../../../i18n/content.mjs';
 
 const PublishingOptions = ({ formData, setFormData }) => {
-  const [previewMode, setPreviewMode] = useState('desktop');
-
   const workflowStages = [
     { id: 'draft', label: 'Draft', icon: 'Edit3', color: 'secondary' },
     { id: 'in_progress', label: 'In Progress', icon: 'Clock', color: 'warning' },
-    { id: 'review', label: 'Review', icon: 'Eye', color: 'warning' },
-    { id: 'approved', label: 'Approved', icon: 'CheckCircle', color: 'success' },
     { id: 'published', label: 'Published', icon: 'Globe', color: 'accent' }
   ];
 
   const workflowColorMap = {
     secondary: { border: 'border-secondary-500 dark:border-border-strong', bg: 'bg-secondary-50 dark:bg-surface-elevated', iconBg: 'bg-secondary-100 dark:bg-surface', iconText: 'text-secondary-600 dark:text-muted' },
     warning:   { border: 'border-warning-500',   bg: 'bg-warning-50 dark:bg-warning-900/40',   iconBg: 'bg-warning-100 dark:bg-warning-800/40',   iconText: 'text-warning-600 dark:text-warning' },
-    success:   { border: 'border-success-500 dark:border-success-fill',   bg: 'bg-success-50 dark:bg-success-900/30',   iconBg: 'bg-success-100 dark:bg-success-800/40',   iconText: 'text-success-600 dark:text-success-text' },
     accent:    { border: 'border-accent-500 dark:border-accent-fill',    bg: 'bg-accent-50 dark:bg-accent-subtle',    iconBg: 'bg-accent-100 dark:bg-accent-fill/30',    iconText: 'text-accent-600 dark:text-accent-text' },
   };
 
   const visibilityOptions = [
-    { value: 'public', label: 'Public', description: 'Visible to everyone', icon: 'Globe' },
-    { value: 'private', label: 'Private', description: 'Only visible to you', icon: 'Lock' },
-    { value: 'unlisted', label: 'Unlisted', description: 'Accessible via direct link only', icon: 'Link' },
-    { value: 'password', label: 'Password Protected', description: 'Requires password to view', icon: 'Shield' }
+    { value: 'public', label: 'Public', description: 'Visible on the live portfolio', icon: 'Globe' },
+    { value: 'private', label: 'Private', description: 'Hidden from public visitors', icon: 'Lock' }
   ];
 
   const categories = [
@@ -37,13 +30,6 @@ const PublishingOptions = ({ formData, setFormData }) => {
   const tags = [
     'React', 'JavaScript', 'TypeScript', 'Node.js', 'Python', 'Design System',
     'Responsive', 'API', 'Database', 'Cloud', 'Mobile', 'Performance', 'Security'
-  ];
-
-  const breakpoints = [
-    { id: 'mobile', label: 'Mobile', width: '375px', icon: 'Smartphone' },
-    { id: 'tablet', label: 'Tablet', width: '768px', icon: 'Tablet' },
-    { id: 'desktop', label: 'Desktop', width: '1024px', icon: 'Monitor' },
-    { id: 'widescreen', label: 'Widescreen', width: '1440px', icon: 'Monitor' }
   ];
 
   const handlePublishingStatusChange = (status) => {
@@ -132,19 +118,6 @@ const PublishingOptions = ({ formData, setFormData }) => {
               </label>
             ))}
           </div>
-          
-          {/* Password Field */}
-          {formData?.visibility === 'password' && (
-            <div className="mt-3">
-              <input
-                type="password"
-                value={formData?.password || ''}
-                onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
-                className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
-                placeholder="Enter password for protected access"
-              />
-            </div>
-          )}
         </div>
 
         {/* Categories and Tags */}
@@ -264,50 +237,6 @@ const PublishingOptions = ({ formData, setFormData }) => {
               placeholderAr="وصف قصير يظهر في نتائج البحث"
               maxLength={160}
             />
-          </div>
-        </div>
-
-        {/* Preview Section */}
-        <div>
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold text-text-primary dark:text-text-primary flex items-center">
-              <Icon name="Eye" size={18} className="mr-2" />
-              Preview
-            </h3>
-            <div className="flex items-center space-x-2">
-              {breakpoints.map(breakpoint => (
-                <button
-                  key={breakpoint.id}
-                  type="button"
-                  onClick={() => setPreviewMode(breakpoint.id)}
-                  className={`p-2 rounded-lg transition-colors ${
-                    previewMode === breakpoint.id
-                      ? 'bg-accent-100 text-accent-600 dark:bg-accent-subtle dark:text-accent-text' :'bg-secondary-100 text-secondary-600 hover:bg-secondary-200 dark:bg-surface-elevated dark:text-text-secondary dark:hover:bg-surface'
-                  }`}
-                  title={`${breakpoint.label} (${breakpoint.width})`}
-                >
-                  <Icon name={breakpoint.icon} size={16} />
-                </button>
-              ))}
-            </div>
-          </div>
-          
-          <div className="border border-secondary-200 rounded-lg p-4 bg-secondary-50 dark:border-border dark:bg-surface">
-            <div className="flex items-center justify-center min-h-48">
-              <div className="text-center">
-                <Icon name="Monitor" size={48} className="text-secondary-400 mx-auto mb-4 dark:text-muted" />
-                <p className="text-secondary-600 mb-2 dark:text-text-secondary">Preview Mode: {breakpoints.find(b => b.id === previewMode)?.label}</p>
-                <p className="text-sm text-secondary-500 dark:text-muted">
-                  This is where your project preview will appear
-                </p>
-                <button
-                  type="button"
-                  className="mt-4 px-4 py-2 bg-accent-600 text-white rounded-lg hover:bg-accent-700 transition-colors"
-                >
-                  Generate Preview
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       </div>

@@ -8,72 +8,36 @@ import Breadcrumb from 'components/ui/Breadcrumb';
 import { useSkills } from 'context/SkillsContext';
 import { useToast } from 'context/ToastContext';
 
-const skillColorMap = {
-  accent:  { bg100: 'bg-accent-100 dark:bg-accent-subtle',  bg500: 'bg-accent-500 dark:bg-accent-fill' },
-  cta:     { bg100: 'bg-cta-100 dark:bg-accent-subtle',     bg500: 'bg-cta-500 dark:bg-accent-fill' },
-  success: { bg100: 'bg-success-100 dark:bg-success-900/30', bg500: 'bg-success-500 dark:bg-success-fill' },
-  primary: { bg100: 'bg-primary-100 dark:bg-surface-elevated', bg500: 'bg-primary-500 dark:bg-surface-elevated' },
-  warning: { bg100: 'bg-warning-100 dark:bg-warning-900/40', bg500: 'bg-warning-500' },
-};
-
 const SkillsManager = () => {
-  const { success, error: showError } = useToast();
+  const { success } = useToast();
   const {
     skillCategories,
-    techStack,
     addCategory,
     updateCategory,
     deleteCategory,
     addSkill,
     updateSkill,
     deleteSkill,
-    addTech,
-    updateTech,
-    deleteTech,
-    resetToDefaults,
     resyncFromDatabase
   } = useSkills();
 
-  const [activeTab, setActiveTab] = useState('categories');
   const [editingCategory, setEditingCategory] = useState(null);
   const [editingSkill, setEditingSkill] = useState(null);
-  const [editingTech, setEditingTech] = useState(null);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [showSkillModal, setShowSkillModal] = useState(false);
-  const [showTechModal, setShowTechModal] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(null);
 
   // Form states
   const [categoryForm, setCategoryForm] = useState({
     key: '',
     title: '',
-    title_ar: '',
-    icon: 'Code',
-    color: 'accent'
+    title_ar: ''
   });
 
   const [skillForm, setSkillForm] = useState({
     name: '',
-    name_ar: '',
-    level: 50,
-    icon: 'Code'
+    name_ar: ''
   });
-
-  const [techForm, setTechForm] = useState('');
-
-  const colorOptions = [
-    'accent', 'success', 'cta', 'primary', 'warning', 'error',
-    'violet', 'indigo', 'blue', 'teal', 'emerald', 'lime',
-    'amber', 'orange', 'rose', 'pink', 'fuchsia', 'purple', 'cyan'
-  ];
-
-  const iconOptions = [
-    'Code', 'Code2', 'Monitor', 'Server', 'Database', 'Cloud',
-    'Settings', 'Heart', 'Zap', 'Globe', 'FileCode', 'Layout',
-    'Palette', 'Smartphone', 'HardDrive', 'Share2', 'GitBranch',
-    'Paintbrush', 'CheckCircle', 'Repeat', 'Users', 'Lightbulb',
-    'MessageCircle', 'Calendar', 'BookOpen', 'Shuffle'
-  ];
 
   // Category handlers
   const handleAddCategory = () => {
@@ -81,11 +45,11 @@ const SkillsManager = () => {
       addCategory(categoryForm.key, {
         title: categoryForm.title,
         title_ar: categoryForm.title_ar,
-        icon: categoryForm.icon,
-        color: categoryForm.color,
+        icon: 'Code',
+        color: 'accent',
         skills: []
       });
-      setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
+      setCategoryForm({ key: '', title: '', title_ar: '' });
       setShowCategoryModal(false);
     }
   };
@@ -94,12 +58,10 @@ const SkillsManager = () => {
     if (editingCategory) {
       updateCategory(editingCategory, {
         title: categoryForm.title,
-        title_ar: categoryForm.title_ar || null,
-        icon: categoryForm.icon,
-        color: categoryForm.color
+        title_ar: categoryForm.title_ar || null
       });
       setEditingCategory(null);
-      setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
+      setCategoryForm({ key: '', title: '', title_ar: '' });
       setShowCategoryModal(false);
     }
   };
@@ -115,9 +77,7 @@ const SkillsManager = () => {
     setCategoryForm({
       key: categoryKey,
       title: category.title,
-      title_ar: category.title_ar || '',
-      icon: category.icon,
-      color: category.color
+      title_ar: category.title_ar || ''
     });
     setEditingCategory(categoryKey);
     setShowCategoryModal(true);
@@ -126,8 +86,8 @@ const SkillsManager = () => {
   // Skill handlers
   const handleAddSkill = () => {
     if (skillForm.name && selectedCategory) {
-      addSkill(selectedCategory, skillForm);
-      setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' });
+      addSkill(selectedCategory, { ...skillForm, level: 50, icon: 'Code' });
+      setSkillForm({ name: '', name_ar: '' });
       setShowSkillModal(false);
     }
   };
@@ -136,7 +96,7 @@ const SkillsManager = () => {
     if (editingSkill && selectedCategory) {
       updateSkill(selectedCategory, editingSkill.id, skillForm);
       setEditingSkill(null);
-      setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' });
+      setSkillForm({ name: '', name_ar: '' });
       setShowSkillModal(false);
     }
   };
@@ -152,9 +112,7 @@ const SkillsManager = () => {
   const openEditSkill = (categoryKey, skill) => {
     setSkillForm({
       name: skill.name,
-      name_ar: skill.name_ar || '',
-      level: skill.level,
-      icon: skill.icon
+      name_ar: skill.name_ar || ''
     });
     setEditingSkill(skill);
     setSelectedCategory(categoryKey);
@@ -162,41 +120,10 @@ const SkillsManager = () => {
   };
 
   const openAddSkill = (categoryKey) => {
-    setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' });
+    setSkillForm({ name: '', name_ar: '' });
     setEditingSkill(null);
     setSelectedCategory(categoryKey);
     setShowSkillModal(true);
-  };
-
-  // Tech stack handlers
-  const handleAddTech = () => {
-    if (techForm.trim()) {
-      addTech(techForm.trim());
-      setTechForm('');
-      setShowTechModal(false);
-    }
-  };
-
-  const handleUpdateTech = () => {
-    if (techForm.trim() && editingTech !== null) {
-      updateTech(editingTech, techForm.trim());
-      setTechForm('');
-      setEditingTech(null);
-      setShowTechModal(false);
-    }
-  };
-
-  const handleDeleteTech = (index) => {
-    const tech = techStack[index];
-    if (window.confirm(`Delete technology "${tech}"?\n\nThis action cannot be undone.`)) {
-      deleteTech(index);
-    }
-  };
-
-  const openEditTech = (index, tech) => {
-    setTechForm(tech);
-    setEditingTech(index);
-    setShowTechModal(true);
   };
 
   return (
@@ -208,10 +135,10 @@ const SkillsManager = () => {
         ]} />
         {/* Header */}
         <div className="bg-white rounded-xl shadow-sm p-6 mb-6 dark:bg-surface">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold text-primary-800 dark:text-text-primary">Skills Management</h1>
-              <p className="text-secondary-600 mt-1 dark:text-text-secondary">Manage your skill categories, individual skills, and tech stack</p>
+              <p className="text-secondary-600 mt-1 dark:text-text-secondary">Manage your skill categories and individual skills</p>
             </div>
             <div className="flex items-center space-x-2">
               <button
@@ -222,57 +149,21 @@ const SkillsManager = () => {
                   }
                 }}
                 className="flex items-center space-x-2 px-4 py-2 bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition-colors"
-                title="Clear cache and reload from database (fixes UUID mismatch errors)"
+                title="Clear cache and reload from database"
               >
                 <Icon name="RefreshCw" size={18} strokeWidth={2} />
                 <span className="font-medium">Resync from DB</span>
               </button>
-              <button
-                onClick={() => {
-                  if (window.confirm('Reset all skills to default values?')) {
-                    resetToDefaults();
-                  }
-                }}
-                className="flex items-center space-x-2 px-4 py-2 bg-warning-100 text-warning-700 rounded-lg hover:bg-warning-200 transition-colors dark:bg-warning-900/40 dark:text-warning"
-              >
-                <Icon name="RotateCcw" size={18} strokeWidth={2} />
-                <span className="font-medium">Reset to Defaults</span>
-              </button>
             </div>
-          </div>
-
-          {/* Tabs */}
-          <div className="flex space-x-2 border-b border-primary-200 dark:border-border">
-            <button
-              onClick={() => setActiveTab('categories')}
-              className={`px-4 py-2 font-medium transition-colors ${
-                activeTab === 'categories'
-                  ? 'text-accent border-b-2 border-accent dark:text-accent-text dark:border-accent-text'
-                  : 'text-secondary-600 hover:text-primary-800 dark:text-text-secondary dark:hover:text-text-primary'
-              }`}
-            >
-              Skill Categories
-            </button>
-            <button
-              onClick={() => setActiveTab('techstack')}
-              className={`px-4 py-2 font-medium transition-colors ${
-                activeTab === 'techstack'
-                  ? 'text-accent border-b-2 border-accent dark:text-accent-text dark:border-accent-text'
-                  : 'text-secondary-600 hover:text-primary-800 dark:text-text-secondary dark:hover:text-text-primary'
-              }`}
-            >
-              Tech Stack
-            </button>
           </div>
         </div>
 
-        {/* Categories Tab */}
-        {activeTab === 'categories' && (
+        {/* Categories */}
           <div className="space-y-6">
             <div className="flex justify-end">
               <button
                 onClick={() => {
-                  setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
+                  setCategoryForm({ key: '', title: '', title_ar: '' });
                   setEditingCategory(null);
                   setShowCategoryModal(true);
                 }}
@@ -290,7 +181,7 @@ const SkillsManager = () => {
                 description="Start organizing your skills by creating your first category."
                 actionLabel="Add Category"
                 onAction={() => {
-                  setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' });
+                  setCategoryForm({ key: '', title: '', title_ar: '' });
                   setEditingCategory(null);
                   setShowCategoryModal(true);
                 }}
@@ -300,20 +191,15 @@ const SkillsManager = () => {
               {Object.entries(skillCategories).map(([key, category]) => (
                 <div key={key} className="bg-white rounded-xl shadow-sm p-6 dark:bg-surface">
                   <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center space-x-3">
-                      <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${skillColorMap[category.color]?.bg100 || 'bg-accent-100'}`}>
-                        <Icon name={category.icon} size={24} strokeWidth={2} />
-                      </div>
-                      <div>
-                        <h3 className="text-xl font-bold text-primary-800 dark:text-text-primary">{category.title}</h3>
-                        {category.title_ar && (
-                          <p dir="rtl" lang="ar" className="text-sm text-secondary-700 dark:text-text-secondary">{category.title_ar}</p>
-                        )}
-                        <p className="text-sm text-secondary-600 dark:text-text-secondary">
-                          Key: {key}
-                          {missingArabic(category, SKILL_CATEGORY_SPEC).length > 0 && <ArabicMissingBadge className="ms-2" />}
-                        </p>
-                      </div>
+                    <div>
+                      <h3 className="text-xl font-bold text-primary-800 dark:text-text-primary">{category.title}</h3>
+                      {category.title_ar && (
+                        <p dir="rtl" lang="ar" className="text-sm text-secondary-700 dark:text-text-secondary">{category.title_ar}</p>
+                      )}
+                      <p className="text-sm text-secondary-600 dark:text-text-secondary">
+                        Key: {key}
+                        {missingArabic(category, SKILL_CATEGORY_SPEC).length > 0 && <ArabicMissingBadge className="ms-2" />}
+                      </p>
                     </div>
                     <div className="flex items-center space-x-2">
                       <button
@@ -352,17 +238,10 @@ const SkillsManager = () => {
                           className="flex items-center justify-between p-3 bg-primary-50 rounded-lg hover:bg-primary-100 transition-colors dark:bg-background dark:hover:bg-surface-elevated"
                         >
                           <div className="flex items-center space-x-3 flex-1">
-                            <Icon name={skill.icon} size={18} strokeWidth={2} />
                             <span className="font-medium text-primary-800 dark:text-text-primary">{skill.name}</span>
-                            <div className="flex-1 max-w-xs">
-                              <div className="w-full bg-white rounded-full h-2 dark:bg-surface">
-                                <div
-                                  className={`h-full rounded-full ${skillColorMap[category.color]?.bg500 || 'bg-accent-500'}`}
-                                  style={{ width: `${skill.level}%` }}
-                                ></div>
-                              </div>
-                            </div>
-                            <span className="text-sm font-semibold text-secondary-600 dark:text-text-secondary">{skill.level}%</span>
+                            {skill.name_ar && (
+                              <span dir="rtl" lang="ar" className="text-sm text-secondary-600 dark:text-text-secondary">· {skill.name_ar}</span>
+                            )}
                           </div>
                           <div className="flex items-center space-x-1 ml-4">
                             <button
@@ -393,83 +272,17 @@ const SkillsManager = () => {
             </div>
             )}
           </div>
-        )}
-
-        {/* Tech Stack Tab */}
-        {activeTab === 'techstack' && (
-          <div className="space-y-6">
-            <div className="flex justify-end">
-              <button
-                onClick={() => {
-                  setTechForm('');
-                  setEditingTech(null);
-                  setShowTechModal(true);
-                }}
-                className="flex items-center space-x-2 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
-              >
-                <Icon name="Plus" size={18} strokeWidth={2} />
-                <span className="font-medium">Add Technology</span>
-              </button>
-            </div>
-
-            <div className="bg-white rounded-xl shadow-sm p-6 dark:bg-surface">
-              <h3 className="text-xl font-bold text-primary-800 mb-4 dark:text-text-primary">Technologies I Work With</h3>
-              {techStack.length === 0 ? (
-                <EmptyState
-                  icon="Code"
-                  title="No technologies yet"
-                  description="Add the technologies you work with to showcase your tech stack."
-                  actionLabel="Add Technology"
-                  onAction={() => {
-                    setTechForm('');
-                    setEditingTech(null);
-                    setShowTechModal(true);
-                  }}
-                />
-              ) : (
-              <div className="flex flex-wrap gap-3">
-                {techStack.map((tech, index) => (
-                  <div
-                    key={index}
-                    className="group flex items-center space-x-2 px-4 py-2 bg-primary-50 text-primary-700 rounded-full hover:bg-accent-50 hover:text-accent-700 transition-all dark:bg-background dark:text-text-primary dark:hover:bg-accent-subtle dark:hover:text-accent-text"
-                  >
-                    <span className="font-medium">{tech}</span>
-                    <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => openEditTech(index, tech)}
-                        className="p-1 hover:bg-accent-100 rounded-full transition-colors"
-                        aria-label={`Edit ${tech}`}
-                        title={`Edit ${tech}`}
-                      >
-                        <Icon name="Edit" size={14} strokeWidth={2} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteTech(index)}
-                        className="p-1 hover:bg-error-100 rounded-full transition-colors text-error-600 dark:text-error"
-                        aria-label={`Remove ${tech}`}
-                        title={`Remove ${tech}`}
-                      >
-                        <Icon name="X" size={14} strokeWidth={2} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Category Modal */}
       <Modal
         isOpen={showCategoryModal}
-        onClose={() => { setShowCategoryModal(false); setEditingCategory(null); setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' }); }}
+        onClose={() => { setShowCategoryModal(false); setEditingCategory(null); setCategoryForm({ key: '', title: '', title_ar: '' }); }}
         title={editingCategory ? 'Edit Category' : 'Add Category'}
         footer={
           <>
             <button
-              onClick={() => { setShowCategoryModal(false); setEditingCategory(null); setCategoryForm({ key: '', title: '', title_ar: '', icon: 'Code', color: 'accent' }); }}
+              onClick={() => { setShowCategoryModal(false); setEditingCategory(null); setCategoryForm({ key: '', title: '', title_ar: '' }); }}
               className="flex-1 px-4 py-2 border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 transition-colors dark:border-border dark:text-text-primary dark:hover:bg-surface-elevated"
             >
               Cancel
@@ -505,42 +318,18 @@ const SkillsManager = () => {
             placeholder="e.g., Frontend Development"
             placeholderAr="مثال: تطوير الواجهات"
           />
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Icon</label>
-            <select
-              value={categoryForm.icon}
-              onChange={(e) => setCategoryForm({ ...categoryForm, icon: e.target.value })}
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            >
-              {iconOptions.map((icon) => (
-                <option key={icon} value={icon}>{icon}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Color</label>
-            <select
-              value={categoryForm.color}
-              onChange={(e) => setCategoryForm({ ...categoryForm, color: e.target.value })}
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            >
-              {colorOptions.map((color) => (
-                <option key={color} value={color}>{color}</option>
-              ))}
-            </select>
-          </div>
         </div>
       </Modal>
 
       {/* Skill Modal */}
       <Modal
         isOpen={showSkillModal}
-        onClose={() => { setShowSkillModal(false); setEditingSkill(null); setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' }); }}
+        onClose={() => { setShowSkillModal(false); setEditingSkill(null); setSkillForm({ name: '', name_ar: '' }); }}
         title={editingSkill ? 'Edit Skill' : 'Add Skill'}
         footer={
           <>
             <button
-              onClick={() => { setShowSkillModal(false); setEditingSkill(null); setSkillForm({ name: '', name_ar: '', level: 50, icon: 'Code' }); }}
+              onClick={() => { setShowSkillModal(false); setEditingSkill(null); setSkillForm({ name: '', name_ar: '' }); }}
               className="flex-1 px-4 py-2 border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 transition-colors dark:border-border dark:text-text-primary dark:hover:bg-surface-elevated"
             >
               Cancel
@@ -569,67 +358,6 @@ const SkillsManager = () => {
             <p className="mt-1 text-xs text-secondary-500 dark:text-muted">
               Technology names (React, Docker…) stay in English; add Arabic only for words such as "Design Patterns".
             </p>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">
-              Level: {skillForm.level}%
-            </label>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={skillForm.level}
-              onChange={(e) => setSkillForm({ ...skillForm, level: parseInt(e.target.value) })}
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Icon</label>
-            <select
-              value={skillForm.icon}
-              onChange={(e) => setSkillForm({ ...skillForm, icon: e.target.value })}
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            >
-              {iconOptions.map((icon) => (
-                <option key={icon} value={icon}>{icon}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Tech Modal */}
-      <Modal
-        isOpen={showTechModal}
-        onClose={() => { setShowTechModal(false); setEditingTech(null); setTechForm(''); }}
-        title={editingTech !== null ? 'Edit Technology' : 'Add Technology'}
-        footer={
-          <>
-            <button
-              onClick={() => { setShowTechModal(false); setEditingTech(null); setTechForm(''); }}
-              className="flex-1 px-4 py-2 border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 transition-colors dark:border-border dark:text-text-primary dark:hover:bg-surface-elevated"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={editingTech !== null ? handleUpdateTech : handleAddTech}
-              className="flex-1 px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent-600 transition-colors"
-            >
-              {editingTech !== null ? 'Update' : 'Add'}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-primary-700 mb-1 dark:text-text-primary">Technology Name</label>
-            <input
-              type="text"
-              value={techForm}
-              onChange={(e) => setTechForm(e.target.value)}
-              placeholder="e.g., React"
-              className="w-full px-4 py-2 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-            />
           </div>
         </div>
       </Modal>

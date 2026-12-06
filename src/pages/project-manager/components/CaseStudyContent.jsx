@@ -4,98 +4,7 @@ import Icon from 'components/AppIcon';
 import BilingualField from 'components/admin/BilingualField';
 
 const CaseStudyContent = ({ formData, setFormData }) => {
-  const [activeTemplate, setActiveTemplate] = useState(null);
   const [testimonial, setTestimonial] = useState({ name: '', role: '', company: '', content: '', avatar: '' });
-
-  const templates = {
-    problem: {
-      title: "Problem Definition Template",
-      content: `## The Challenge
-
-**Background Context:**
-[Describe the situation that led to this project]
-
-**Key Problems Identified:**
-- Problem 1: [Specific issue]
-- Problem 2: [Another issue]
-- Problem 3: [Additional challenge]
-
-**Impact of Problems:**
-- [How these problems affected users/business]
-- [Quantify the impact where possible]
-
-**Constraints:**
-- [Any limitations or constraints faced]`
-    },
-    solution: {
-      title: "Solution Approach Template",
-      content: `## Our Approach
-
-**Strategy:**
-[Overall approach and methodology]
-
-**Key Solutions Implemented:**
-1. **Solution 1**
-   - Description: [What was implemented]
-   - Rationale: [Why this approach was chosen]
-   - Outcome: [Result achieved]
-
-2. **Solution 2**
-   - Description: [What was implemented]
-   - Rationale: [Why this approach was chosen]
-   - Outcome: [Result achieved]
-
-**Technical Implementation:**
-- [Key technical decisions]
-- [Architecture choices]
-- [Tools and technologies used]
-
-**Design Process:**
-- [Design thinking process]
-- [User research findings]
-- [Iteration and refinement]`
-    },
-    results: {
-      title: "Results Documentation Template",
-      content: `## Results & Impact
-
-**Quantitative Results:**
-- Metric 1: [X% improvement]
-- Metric 2: [Y reduction in Z]
-- Metric 3: [Specific measurable outcome]
-
-**Qualitative Outcomes:**
-- [User feedback]
-- [Stakeholder satisfaction]
-- [Process improvements]
-
-**Key Achievements:**
-- [Major accomplishment 1]
-- [Major accomplishment 2]
-- [Major accomplishment 3]
-
-**Lessons Learned:**
-- [What worked well]
-- [What could be improved]
-- [Future considerations]
-
-**Next Steps:**
-- [Planned improvements]
-- [Future enhancements]
-- [Scalability considerations]`
-    }
-  };
-
-  const insertTemplate = (templateKey) => {
-    const template = templates[templateKey];
-    if (template) {
-      setFormData(prev => ({
-        ...prev,
-        [templateKey]: template.content
-      }));
-      setActiveTemplate(null);
-    }
-  };
 
   const addTestimonial = () => {
     if (testimonial.name && testimonial.content) {
@@ -215,23 +124,6 @@ const CaseStudyContent = ({ formData, setFormData }) => {
             placeholder="Document the results and impact of your solution..."
             placeholderAr="النتائج والأثر"
           />
-
-          {/* Prototype Embedding */}
-          <div>
-            <label className="block text-sm font-semibold text-secondary-700 mb-2 dark:text-text-secondary">
-              Interactive Prototype Embed
-            </label>
-            <input
-              type="url"
-              value={formData?.prototypeUrl || ''}
-              onChange={(e) => setFormData(prev => ({ ...prev, prototypeUrl: e.target.value }))}
-              className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors mb-2 dark:border-border"
-              placeholder="https://figma.com/proto/... or https://invision.com/..."
-            />
-            <p className="text-xs text-secondary-500 dark:text-muted">
-              Supports Figma, InVision, Adobe XD, and other prototype sharing URLs
-            </p>
-          </div>
 
           {/* Testimonials */}
           <div>

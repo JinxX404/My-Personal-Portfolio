@@ -188,76 +188,6 @@ export const deleteSkill = async (skillId) => {
   }
 };
 
-// ==================== TECH STACK ====================
-
-export const fetchTechStack = async () => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("tech_stack")
-      .select("*")
-      .order("order_index", { ascending: true });
-
-    return formatSupabaseResponse(data, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-export const createTechStackItem = async (name, orderIndex = 0) => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("tech_stack")
-      .insert([{ name, order_index: orderIndex }])
-      .select()
-      .single();
-
-    return formatSupabaseResponse(data, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-export const updateTechStackItem = async (id, name) => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("tech_stack")
-      .update({ name })
-      .eq("id", id)
-      .select()
-      .single();
-
-    return formatSupabaseResponse(data, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-export const deleteTechStackItem = async (id) => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { error } = await supabase.from("tech_stack").delete().eq("id", id);
-
-    return formatSupabaseResponse({ deleted: true }, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
 // ==================== BULK OPERATIONS ====================
 
 export const fetchAllSkillsData = async () => {
@@ -266,10 +196,9 @@ export const fetchAllSkillsData = async () => {
   }
 
   try {
-    const [categoriesResult, skillsResult, techStackResult] = await Promise.all([
+    const [categoriesResult, skillsResult] = await Promise.all([
       fetchSkillCategories(),
       fetchSkills(),
-      fetchTechStack(),
     ]);
 
     if (!categoriesResult.success) {
@@ -277,9 +206,6 @@ export const fetchAllSkillsData = async () => {
     }
     if (!skillsResult.success) {
       return skillsResult;
-    }
-    if (!techStackResult.success) {
-      return techStackResult;
     }
 
     const categoriesWithSkills = categoriesResult.data.map((category) => ({
@@ -293,7 +219,6 @@ export const fetchAllSkillsData = async () => {
       success: true,
       data: {
         categories: categoriesWithSkills,
-        techStack: techStackResult.data,
       },
     };
   } catch (error) {

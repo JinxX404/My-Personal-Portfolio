@@ -18,20 +18,6 @@ const BasicInformation = ({ formData, setFormData }) => {
     'Other'
   ];
 
-  const statusOptions = [
-    { value: 'completed', label: 'Completed', color: 'success' },
-    { value: 'in-progress', label: 'In Progress', color: 'warning' },
-    { value: 'planned', label: 'Planned', color: 'accent' },
-    { value: 'on-hold', label: 'On Hold', color: 'secondary' }
-  ];
-
-  const statusColorMap = {
-    success:   { border: 'border-success-500',   bg: 'bg-success-50',   dot: 'bg-success-500' },
-    warning:   { border: 'border-warning-500',   bg: 'bg-warning-50',   dot: 'bg-warning-500' },
-    accent:    { border: 'border-accent-500',    bg: 'bg-accent-50',    dot: 'bg-accent-500' },
-    secondary: { border: 'border-secondary-500', bg: 'bg-secondary-50', dot: 'bg-secondary-500' },
-  };
-
   return (
     <div className="bg-surface dark:bg-surface rounded-xl shadow-md p-6 mb-6 border border-border dark:border-border-strong">
       <div className="flex items-center mb-6">
@@ -109,33 +95,6 @@ const BasicInformation = ({ formData, setFormData }) => {
             onChange={(e) => handleInputChange('endDate', e.target.value)}
             className="w-full px-4 py-3 border border-secondary-300 rounded-lg focus:ring-2 focus:ring-accent-500 focus:border-accent-500 transition-colors dark:border-border"
           />
-        </div>
-
-        {/* Project Status */}
-        <div className="md:col-span-2">
-          <label className="block text-sm font-semibold text-text-secondary dark:text-text-secondary mb-2">
-            Project Status <span className="text-secondary-600 font-normal dark:text-muted">(optional)</span>
-          </label>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {statusOptions.map(status => {
-              const colors = statusColorMap[status.color] || statusColorMap.secondary;
-              return (
-              <button
-                key={status.value}
-                type="button"
-                onClick={() => handleInputChange('status', status.value)}
-                className={`p-3 rounded-lg border-2 transition-all duration-200 ${
-                  formData?.status === status.value
-                    ? `${colors.border} ${colors.bg}`
-                    : 'border-secondary-200 hover:border-secondary-300'
-                }`}
-              >
-                <div className={`w-3 h-3 rounded-full mx-auto mb-2 ${colors.dot}`}></div>
-                <span className="text-sm font-medium text-text-secondary dark:text-text-secondary">{status.label}</span>
-              </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* Description */}

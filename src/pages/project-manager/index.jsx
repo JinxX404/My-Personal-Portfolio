@@ -56,22 +56,14 @@ const ProjectManager = () => {
     projectType: '',
     startDate: '',
     endDate: '',
-    status: 'draft',
     description: '',
     
     // Visual Assets
     heroImages: [],
     screenshots: [],
-    mockups: [],
-    beforeAfter: [],
-    autoOptimize: true,
-    generateWebP: true,
-    responsiveImages: true,
     
     // Technical Details
     technologies: [],
-    complexity: '',
-    metrics: [],
     repositoryUrl: '',
     demoUrl: '',
     
@@ -79,14 +71,12 @@ const ProjectManager = () => {
     problem: '',
     solution: '',
     results: '',
-    prototypeUrl: '',
     testimonials: [],
     enableCaseStudy: false,
     
     // Publishing Options
     publishingStatus: 'draft',
     visibility: 'public',
-    password: '',
     category: '',
     featured: false,
     homePlacement: '',
@@ -122,28 +112,18 @@ const ProjectManager = () => {
             projectType: p.project_type || '',
             startDate: p.start_date || '',
             endDate: p.end_date || '',
-            status: p.status || 'draft',
             description: p.description || '',
             heroImages: p.hero_images || [],
             screenshots: p.screenshots || [],
-            mockups: p.mockups || [],
-            beforeAfter: [],
-            autoOptimize: true,
-            generateWebP: true,
-            responsiveImages: true,
             technologies: p.technologies || [],
-            complexity: p.complexity || '',
-            metrics: [],
             repositoryUrl: p.repository_url || '',
             demoUrl: p.demo_url || '',
             problem: p.problem || '',
             solution: p.solution || '',
             results: p.results || '',
-            prototypeUrl: '',
             testimonials: p.testimonials || [],
             publishingStatus: p.publishing_status || 'draft',
-            visibility: p.visibility || 'public',
-            password: '',
+            visibility: p.visibility === 'private' ? 'private' : 'public',
             category: p.category || '',
             featured: p.featured || false,
             homePlacement: p.home_placement === 'list' || p.home_placement === 'strip' ? p.home_placement : '',
@@ -232,11 +212,6 @@ const ProjectManager = () => {
     if (!formData.description?.trim()) errors.description = 'Project description is required';
     if (!formData.category?.trim()) errors.category = 'Category is required';
     
-    // Password validation only if visibility is password-protected
-    if (formData.visibility === 'password' && !formData.password?.trim()) {
-      errors.password = 'Password is required for password-protected projects';
-    }
-    
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -287,10 +262,9 @@ const ProjectManager = () => {
         return stored;
       };
 
-      const [heroImages, screenshots, mockups] = await Promise.all([
+      const [heroImages, screenshots] = await Promise.all([
         uploadImages(formData.heroImages || [], 'hero'),
         uploadImages(formData.screenshots || [], 'screenshots'),
-        uploadImages(formData.mockups || [], 'mockups'),
       ]);
 
       const projectData = {
@@ -304,14 +278,12 @@ const ProjectManager = () => {
         home_order: formData.homeOrder === '' || formData.homeOrder === null || formData.homeOrder === undefined
           ? null
           : Number(formData.homeOrder),
-        status: formData.status || 'draft',
         client: formData.client || null,
         project_type: formData.projectType || null,
         start_date: formData.startDate || null,
         end_date: formData.endDate || null,
         repository_url: formData.repositoryUrl || null,
         demo_url: formData.demoUrl || null,
-        complexity: formData.complexity || null,
         enable_case_study: formData.enableCaseStudy || false,
         problem: formData.enableCaseStudy ? (formData.problem || null) : null,
         solution: formData.enableCaseStudy ? (formData.solution || null) : null,
@@ -322,7 +294,6 @@ const ProjectManager = () => {
         meta_description: formData.metaDescription || null,
         hero_images: heroImages,
         screenshots: screenshots,
-        mockups: mockups,
         content_sections: formData.content_sections || [],
         testimonials: formData.testimonials || [],
         // Arabic: optional; empty saves as null so the site falls back to English.
@@ -366,56 +337,6 @@ const ProjectManager = () => {
     }
   }, [formData, addProject, editProject, editId, isEditing, navigate, missingArabicPaths]);
 
-  // Auto-save disabled - causes issues with image uploads
-  // TODO: Fix auto-save to properly handle file uploads before re-enabling
-  /*
-  const formDataRef = React.useRef(formData);
-  useEffect(() => { formDataRef.current = formData; }, [formData]);
-
-  useEffect(() => {
-    const autoSaveInterval = setInterval(() => {
-      const currentData = formDataRef.current;
-      if (currentData.title && currentData.title.trim()) {
-        const projectData = {
-          title: currentData.title,
-          description: currentData.description,
-          category: currentData.category || 'Uncategorized',
-          technologies: currentData.technologies?.length > 0 ? currentData.technologies : [],
-          publishing_status: 'draft',
-          featured: currentData.featured || false,
-          status: currentData.status || 'draft',
-          client: currentData.client || null,
-          project_type: currentData.projectType || null,
-          start_date: currentData.startDate || null,
-          end_date: currentData.endDate || null,
-          repository_url: currentData.repositoryUrl || null,
-          demo_url: currentData.demoUrl || null,
-          complexity: currentData.complexity || null,
-          enable_case_study: currentData.enableCaseStudy || false,
-          problem: currentData.enableCaseStudy ? (currentData.problem || null) : null,
-          solution: currentData.enableCaseStudy ? (currentData.solution || null) : null,
-          results: currentData.enableCaseStudy ? (currentData.results || null) : null,
-          visibility: currentData.visibility || 'public',
-          tags: currentData.tags?.length > 0 ? currentData.tags : [],
-          meta_title: currentData.metaTitle || null,
-          meta_description: currentData.metaDescription || null,
-          content_sections: currentData.content_sections || [],
-          hero_images: currentData.heroImages?.filter(img => typeof img === 'string') || [],
-          screenshots: currentData.screenshots?.filter(img => typeof img === 'string') || [],
-          mockups: currentData.mockups?.filter(img => typeof img === 'string') || [],
-        };
-        if (editId) {
-          editProject(editId, projectData);
-        } else {
-          addProject(projectData);
-        }
-      }
-    }, 30000);
-    
-    return () => clearInterval(autoSaveInterval);
-  }, [addProject, editProject, editId]);
-  */
-
   const renderSectionContent = () => {
     switch (activeSection) {
       case 'basic':
@@ -442,9 +363,8 @@ const ProjectManager = () => {
 
   const getCompletionStatus = () => {
     const requiredFields = [
-      'title', 'projectType', 'status', 'description',
-      'technologies', 'complexity', 'problem', 'solution', 'results',
-      'publishingStatus', 'visibility', 'category'
+      'title', 'projectType', 'description',
+      'technologies', 'publishingStatus', 'visibility', 'category'
     ];
     
     const completedFields = requiredFields.filter(field => {

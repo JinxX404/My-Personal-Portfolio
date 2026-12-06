@@ -16,7 +16,7 @@ const SiteSettingsTab = ({ settings, onChange }) => {
           <BilingualField
             className="md:col-span-2"
             label="Site Title"
-            hint="(used in the footer when the profile has no name)"
+            hint="(fallback site name in metadata)"
             value={settings.site_title}
             valueAr={settings.site_title_ar}
             onChange={(value) => onChange({ ...settings, site_title: value })}

@@ -6,7 +6,7 @@ import BilingualField from 'components/admin/BilingualField';
 import { uploadImage } from 'services/storageService';
 import { supabase, isSupabaseConfigured } from 'lib/supabase';
 
-const ProfileSettingsTab = ({ settings, onChange, freelanceProjects, onFreelanceProjectsChange }) => {
+const ProfileSettingsTab = ({ settings, onChange }) => {
   const [uploadingCv, setUploadingCv] = useState(false);
 
   const handleImageUpload = async (file, field) => {
@@ -318,25 +318,6 @@ const ProfileSettingsTab = ({ settings, onChange, freelanceProjects, onFreelance
               <option value="busy">⚠️ Busy (Limited availability)</option>
               <option value="unavailable">❌ Not available</option>
             </select>
-          </div>
-
-          {/* Freelance Projects Count */}
-          <div>
-            <label className="block text-sm font-semibold text-primary-700 mb-2 dark:text-text-primary">
-              Freelance Projects Count
-            </label>
-            <div className="relative">
-              <input
-                type="number"
-                min="0"
-                value={freelanceProjects || 0}
-                onChange={(e) => onFreelanceProjectsChange(parseInt(e.target.value) || 0)}
-                placeholder="e.g., 10"
-                className="w-full pl-12 pr-4 py-3 border border-primary-200 rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent dark:border-border"
-              />
-              <Icon name="Briefcase" size={20} className="absolute left-4 top-1/2 transform -translate-y-1/2 text-secondary-400 dark:text-muted" />
-            </div>
-            <p className="text-xs text-secondary-500 mt-1 dark:text-muted">Displayed in hero section stats</p>
           </div>
 
           {/* Resume/CV URLs */}

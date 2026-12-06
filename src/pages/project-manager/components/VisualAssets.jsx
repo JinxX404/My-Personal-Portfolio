@@ -286,29 +286,6 @@ const VisualAssets = ({ formData, setFormData }) => {
         <p className="text-xs text-secondary-500 dark:text-secondary-400 -mt-3">
           Auto reads the image shape. A tall desktop capture scrolls inside a browser frame, and a portrait shot sits in a phone frame. Pick a display to override that.
         </p>
-        <DropZone zone="mockups" title="Mockups & Designs" description="Design mockups, wireframes, and visual prototypes" accept="image/*" maxFiles={5} formData={formData} setFormData={setFormData} />
-        <DropZone zone="beforeAfter" title="Before/After" description="Images showing the improvement achieved" accept="image/*" maxFiles={4} formData={formData} setFormData={setFormData} />
-      </div>
-
-      <div className="mt-6 p-4 bg-secondary-50 dark:bg-primary-900/20 rounded-lg">
-        <div className="flex items-center mb-3">
-          <Icon name="Settings" size={16} className="text-secondary-600 mr-2 dark:text-text-secondary" />
-          <h4 className="text-sm font-semibold text-secondary-700 dark:text-secondary-300">Optimization Settings</h4>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <label className="flex items-center">
-            <input type="checkbox" checked={formData?.autoOptimize ?? true} onChange={(e) => setFormData(prev => ({ ...prev, autoOptimize: e.target.checked }))} className="mr-2 text-accent-600 focus:ring-accent-500 dark:text-accent-text" />
-            <span className="text-sm text-secondary-700 dark:text-secondary-300">Auto-optimize images</span>
-          </label>
-          <label className="flex items-center">
-            <input type="checkbox" checked={formData?.generateWebP ?? true} onChange={(e) => setFormData(prev => ({ ...prev, generateWebP: e.target.checked }))} className="mr-2 text-accent-600 focus:ring-accent-500 dark:text-accent-text" />
-            <span className="text-sm text-secondary-700 dark:text-secondary-300">Generate WebP format</span>
-          </label>
-          <label className="flex items-center">
-            <input type="checkbox" checked={formData?.responsiveImages ?? true} onChange={(e) => setFormData(prev => ({ ...prev, responsiveImages: e.target.checked }))} className="mr-2 text-accent-600 focus:ring-accent-500 dark:text-accent-text" />
-            <span className="text-sm text-secondary-700 dark:text-secondary-300">Create responsive sizes</span>
-          </label>
-        </div>
       </div>
     </div>
   );
