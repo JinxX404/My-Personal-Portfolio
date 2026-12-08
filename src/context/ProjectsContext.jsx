@@ -101,8 +101,8 @@ export const ProjectsProvider = ({ children }) => {
 
   const getProjectById = useCallback(async (projectId) => {
     if (!useSupabase) {
-      const project = projectsRef.current.find(p => p.id === projectId);
-      return { success: !!project, data: project };
+      const project = projectsRef.current.find(p => p.id === projectId) || null;
+      return { success: true, data: project };
     }
     return await fetchProjectById(projectId);
   }, [useSupabase]);

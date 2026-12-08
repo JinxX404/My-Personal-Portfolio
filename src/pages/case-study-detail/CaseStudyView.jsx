@@ -89,9 +89,21 @@ const CaseStudyView = ({
   if (!caseStudy) {
     return (
       <div className="d-wrap d-page">
-        <h1 className="cond" style={{ fontSize: 'clamp(40px, 8vw, 72px)' }}>{t('caseStudy.notFoundTitle')}</h1>
+        <PageMeta
+          page={t('caseStudy.notFoundTitle')}
+          description={t('caseStudy.notFoundBody')}
+          noindex
+        />
+        <p className="mono">404</p>
+        <h1 className="cond" style={{ fontSize: 'clamp(48px, 8vw, 96px)', marginTop: 12 }}>
+          {t('caseStudy.notFoundTitle')}
+        </h1>
         <p className="d-tagline">{t('caseStudy.notFoundBody')}</p>
-        <p className="d-note"><Link className="d-back" to={lp('/projects')}>{t('d.back')}</Link></p>
+        <p className="d-note">
+          <Link className="d-back" to={lp('/')}>{t('d.home')}</Link>
+          {' · '}
+          <Link className="d-back" to={lp('/projects')}>{t('d.back')}</Link>
+        </p>
       </div>
     );
   }

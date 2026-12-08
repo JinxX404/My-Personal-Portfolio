@@ -1,3 +1,5 @@
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from 'i18n/paths.mjs';
+
 // One place for page chunks, so the router and prefetcher share the same
 // import() calls (Vite then reuses one module per page).
 export const pageLoaders = {
@@ -27,8 +29,8 @@ const loaderForPath = (path = '') => {
   if (clean === '/projects' || clean === '/portfolio-gallery') return 'projects';
   if (/^\/projects\/[^/]+/.test(clean)) return 'project';
   if (clean.startsWith('/about-story')) return 'about';
-  if (clean.startsWith('/contact-hub')) return 'contact';
-  if (clean === '/services') return 'services';
+  if (SHOW_SERVICES_AND_CONTACT_ROUTES && clean.startsWith('/contact-hub')) return 'contact';
+  if (SHOW_SERVICES_AND_CONTACT_ROUTES && clean === '/services') return 'services';
   return null;
 };
 
@@ -56,7 +58,10 @@ function prefetchGroup(loaders, prefix = '') {
 
 /** After the first page is up, quietly fetch the other public pages. */
 export function prefetchPublicPagesWhenIdle() {
-  prefetchGroup(pageLoaders, 'pub:');
+  const activeLoaders = SHOW_SERVICES_AND_CONTACT_ROUTES
+    ? pageLoaders
+    : Object.fromEntries(Object.entries(pageLoaders).filter(([key]) => key !== 'contact' && key !== 'services'));
+  prefetchGroup(activeLoaders, 'pub:');
 }
 
 /** After entering /admin, preload every admin screen so tab switches never pause. */

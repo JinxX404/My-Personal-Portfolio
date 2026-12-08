@@ -1,5 +1,6 @@
 // Pure helpers for the style D public site. No React, so node tests can import them.
 import { pick, translateTerm } from '../i18n/content.mjs';
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
 import { safeHref } from './safeUrl.js';
 import { whatsappUrl } from './whatsapp.mjs';
 
@@ -561,6 +562,12 @@ export function stackCaption(stack, lang, fallback) {
   return stack?.caption || fallback;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value) {
+  return UUID_RE.test(String(value ?? '').trim());
+}
+
 /** Paths that are real pages. Everything else can answer 404 on Netlify. */
 const APP_ROUTES = [
   /^\/$/,
@@ -571,10 +578,12 @@ const APP_ROUTES = [
   /^\/ar\/projects\/[^/]+\/?$/,
   /^\/about-story\/?$/,
   /^\/ar\/about-story\/?$/,
-  /^\/contact-hub\/?$/,
-  /^\/ar\/contact-hub\/?$/,
-  /^\/services\/?$/,
-  /^\/ar\/services\/?$/,
+  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [
+    /^\/contact-hub\/?$/,
+    /^\/ar\/contact-hub\/?$/,
+    /^\/services\/?$/,
+    /^\/ar\/services\/?$/,
+  ] : []),
   /^\/login\/?$/,
   /^\/forgot-password\/?$/,
   /^\/homepage\/?$/,

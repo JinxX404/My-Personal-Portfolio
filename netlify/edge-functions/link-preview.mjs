@@ -5,6 +5,7 @@
 // Safe by design: any error, timeout, missing setting or non-HTML response
 // serves the page unchanged (and `onError: 'bypass'` covers crashes).
 import { buildPreview, injectHead, projectIdFromPath } from '../../src/lib/linkPreview.mjs';
+import { isUuid } from '../../src/lib/styleD.mjs';
 
 const TTL_MS = 5 * 60 * 1000; // data cache per edge instance
 const FETCH_TIMEOUT_MS = 1500;
@@ -62,6 +63,7 @@ const loadSettings = () =>
 let shareColumns = true;
 const loadProject = (id) =>
   cached(`project:${id}`, async () => {
+    if (!isUuid(id)) return null;
     const select = (shareColumns ? [...PROJECT_COLUMNS, ...SHARE_COLUMNS] : PROJECT_COLUMNS).join(',');
     let result = await rest(`projects?select=${select}&id=eq.${encodeURIComponent(id)}&limit=1`);
     if (!result.ok && shareColumns && /share_image/.test(result.body || '')) {

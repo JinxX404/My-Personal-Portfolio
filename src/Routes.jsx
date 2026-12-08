@@ -8,6 +8,7 @@ import ErrorBoundary from "components/ErrorBoundary";
 import RequireAuth from "components/RequireAuth";
 import { adminLoaders, pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
 import { I18nProvider, useI18n } from "i18n/I18nContext";
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from "i18n/paths.mjs";
 
 // Lazy-loaded page imports for code splitting
 const Homepage = lazy(pageLoaders.home);
@@ -70,8 +71,10 @@ const localizedRoutes = (prefix) => [
   <Route key={`${prefix}projects`} path={`${prefix}/projects`} element={<PortfolioGallery />} />,
   <Route key={`${prefix}project`} path={`${prefix}/projects/:id`} element={<CaseStudyDetail />} />,
   <Route key={`${prefix}about`} path={`${prefix}/about-story`} element={<AboutStory />} />,
-  <Route key={`${prefix}contact`} path={`${prefix}/contact-hub`} element={<ContactHub />} />,
-  <Route key={`${prefix}services`} path={`${prefix}/services`} element={<ServicesPage />} />,
+  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [
+    <Route key={`${prefix}contact`} path={`${prefix}/contact-hub`} element={<ContactHub />} />,
+    <Route key={`${prefix}services`} path={`${prefix}/services`} element={<ServicesPage />} />,
+  ] : []),
 ];
 
 const Routes = () => {

@@ -9,10 +9,18 @@ import SiteSettingsTab from './settings-tabs/SiteSettingsTab';
 import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../../../i18n/paths.mjs';
 
 const TABS = [
   { id: 'profile', label: 'Profile', slice: 'profile', placement: '/about-story', placementLabel: 'ABOUT & HOME', bilingual: true },
-  { id: 'social', label: 'Social Links', slice: 'social_links', placement: '/contact-hub', placementLabel: 'CONTACT HUB', bilingual: false },
+  {
+    id: 'social',
+    label: 'Social Links',
+    slice: 'social_links',
+    placement: SHOW_SERVICES_AND_CONTACT_ROUTES ? '/contact-hub' : '/#contact',
+    placementLabel: SHOW_SERVICES_AND_CONTACT_ROUTES ? 'CONTACT HUB' : 'HOME & CONTACT',
+    bilingual: false,
+  },
   { id: 'site', label: 'Site Identity', slice: 'site_settings', placement: '/', placementLabel: 'HOME & GLOBAL', bilingual: true },
   { id: 'seo', label: 'SEO', slice: 'seo_settings', placement: '/', placementLabel: 'META & OG', bilingual: true },
   { id: 'career', label: 'Career', slice: 'career_data', placement: '/about-story', placementLabel: 'TIMELINE', bilingual: true },

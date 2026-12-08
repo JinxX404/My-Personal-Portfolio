@@ -76,7 +76,7 @@ const Layout = ({ children }) => {
   const pageUrl = canonicalUrl(location.pathname);
   const twitterHandle = seoSettings?.twitter_handle || '';
   const googleVerification = seoSettings?.google_site_verification || '';
-  const noindex = Boolean(routeMeta.noindex);
+  const noindex = Boolean(routeMeta.noindex || pageMeta?.override?.noindex);
   const alternates = noindex ? [] : alternateUrls(location.pathname);
   const isHome = stripLanguage(location.pathname) === '/';
   const structuredData = pageMeta?.override?.jsonLd

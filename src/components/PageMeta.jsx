@@ -14,7 +14,7 @@ export function usePageMetaOverride() {
 }
 
 /** Page-specific title, description, image, and structured data. Layout renders the document head. */
-export function PageMeta({ page, description, image, jsonLd }) {
+export function PageMeta({ page, description, image, jsonLd, noindex = false }) {
   // Depend on the stable state setter, not the context value: the value changes
   // whenever the override does, which would re-run this effect forever.
   const setOverride = usePageMetaOverride()?.setOverride;
@@ -22,9 +22,9 @@ export function PageMeta({ page, description, image, jsonLd }) {
 
   useEffect(() => {
     if (!setOverride) return undefined;
-    setOverride({ page, description, image, jsonLd: jsonLdText });
+    setOverride({ page, description, image, jsonLd: jsonLdText, noindex });
     return () => setOverride(null);
-  }, [setOverride, page, description, image, jsonLdText]);
+  }, [setOverride, page, description, image, jsonLdText, noindex]);
 
   return null;
 }

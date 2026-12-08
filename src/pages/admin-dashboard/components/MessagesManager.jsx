@@ -14,6 +14,7 @@ import {
   listMessages,
   setMessageStatus,
 } from 'services/messagesService';
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from 'i18n/paths.mjs';
 
 const FILTERS = [
   { id: 'inbox', label: 'Inbox', match: (m) => m.status !== 'archived' },
@@ -140,7 +141,7 @@ const MessagesManager = () => {
       <SectionHeader
         num="02"
         title="Messages"
-        placement="/contact-hub"
+        placement={SHOW_SERVICES_AND_CONTACT_ROUTES ? '/contact-hub' : '/#contact'}
         placementLabel="CONTACT FORM"
         right={
           <button type="button" onClick={load} className="a-btn a-btn-secondary">
@@ -193,7 +194,9 @@ const MessagesManager = () => {
                 title={messages.length === 0 ? 'NO MESSAGES YET' : 'NO MATCHES'}
                 description={
                   messages.length === 0
-                    ? 'Submissions from /contact-hub will appear here.'
+                    ? (SHOW_SERVICES_AND_CONTACT_ROUTES
+                        ? 'Submissions from /contact-hub will appear here.'
+                        : 'Submissions from the contact form will appear here.')
                     : 'No messages matched the active folder or search.'
                 }
               />

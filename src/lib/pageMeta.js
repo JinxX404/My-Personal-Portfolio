@@ -1,4 +1,4 @@
-import { languageFromPath, localizePath, stripLanguage, isLocalizedPath } from '../i18n/paths.mjs';
+import { languageFromPath, localizePath, stripLanguage, isLocalizedPath, SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
 import { CANONICAL_ROLE, displayRole } from './styleD.mjs';
 
 export const SITE_ORIGIN = 'https://moatazz.site';
@@ -24,16 +24,18 @@ const ROUTES = [
     page: 'meta.about.page',
     description: 'meta.about.description',
   },
-  {
-    match: (pathname) => pathname.startsWith('/contact-hub'),
-    page: 'meta.contact.page',
-    description: 'meta.contact.description',
-  },
-  {
-    match: (pathname) => pathname === '/services' || pathname === '/services/',
-    page: 'meta.services.page',
-    description: 'meta.services.description',
-  },
+  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [
+    {
+      match: (pathname) => pathname.startsWith('/contact-hub'),
+      page: 'meta.contact.page',
+      description: 'meta.contact.description',
+    },
+    {
+      match: (pathname) => pathname === '/services' || pathname === '/services/',
+      page: 'meta.services.page',
+      description: 'meta.services.description',
+    },
+  ] : []),
   {
     match: (pathname) =>
       /^\/projects\/[^/]+/.test(pathname) || pathname.startsWith('/case-study-detail'),

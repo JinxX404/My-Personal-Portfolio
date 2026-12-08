@@ -17,6 +17,7 @@ import {
   intersectsViewport,
   isDateRange,
   isListedProject,
+  isUuid,
   jobTitle,
   mobileFactLine,
   normalizeTechName,
@@ -320,15 +321,27 @@ test('on-screen reveal targets are not left hidden', () => {
   assert.equal(intersectsViewport(null, 900), false);
 });
 
-test('unknown paths are 404s and real pages are not', () => {
+test('unknown and hidden paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/missing'), true);
   assert.equal(shouldServeNotFound('/ar/nope'), true);
+  assert.equal(shouldServeNotFound('/services'), true);
+  assert.equal(shouldServeNotFound('/ar/services'), true);
+  assert.equal(shouldServeNotFound('/contact-hub'), true);
+  assert.equal(shouldServeNotFound('/ar/contact-hub'), true);
   assert.equal(shouldServeNotFound('/'), false);
   assert.equal(shouldServeNotFound('/ar'), false);
   assert.equal(shouldServeNotFound('/ar/projects/abc'), false);
   assert.equal(shouldServeNotFound('/projects'), false);
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
   assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});
+
+test('isUuid recognizes valid UUIDs and rejects invalid project ids', () => {
+  assert.equal(isUuid('f2827b86-4d58-4c8b-9a39-6991d11dc167'), true);
+  assert.equal(isUuid('  F2827B86-4D58-4C8B-9A39-6991D11DC167  '), true);
+  assert.equal(isUuid('invalid-id'), false);
+  assert.equal(isUuid(''), false);
+  assert.equal(isUuid(null), false);
 });
 
 test('the CSP allows the Cloudflare Web Analytics beacon', () => {

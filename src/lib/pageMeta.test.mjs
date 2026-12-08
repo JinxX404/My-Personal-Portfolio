@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { alternateUrls, canonicalUrl, resolveRouteMeta, formatPageTitle } from './pageMeta.js';
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
 
 test('canonical URL stays in the page language', () => {
   assert.equal(canonicalUrl('/'), 'https://moatazz.site/');
@@ -23,12 +24,22 @@ test('hreflang alternates for bilingual pages only', () => {
 });
 
 test('route meta resolves in both languages; unknown /ar paths are 404s', () => {
-  assert.equal(resolveRouteMeta('/ar/contact-hub').page, 'meta.contact.page');
+  assert.equal(resolveRouteMeta('/ar/about-story').page, 'meta.about.page');
   assert.equal(resolveRouteMeta('/ar').isHome, true);
   assert.equal(resolveRouteMeta('/ar/login').noindex, true);
   assert.equal(resolveRouteMeta('/ar/login').page, 'meta.notFound.page');
   assert.equal(resolveRouteMeta('/login').page, 'meta.login.page');
-  assert.equal(resolveRouteMeta('/ar/services').page, 'meta.services.page');
+  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
+    assert.equal(resolveRouteMeta('/ar/contact-hub').page, 'meta.contact.page');
+    assert.equal(resolveRouteMeta('/ar/services').page, 'meta.services.page');
+  } else {
+    assert.equal(resolveRouteMeta('/services').page, 'meta.notFound.page');
+    assert.equal(resolveRouteMeta('/ar/services').page, 'meta.notFound.page');
+    assert.equal(resolveRouteMeta('/contact-hub').page, 'meta.notFound.page');
+    assert.equal(resolveRouteMeta('/ar/contact-hub').page, 'meta.notFound.page');
+    assert.equal(resolveRouteMeta('/services').noindex, true);
+    assert.equal(resolveRouteMeta('/ar/contact-hub').noindex, true);
+  }
   assert.equal(resolveRouteMeta('/services-manager').noindex, true);
 });
 

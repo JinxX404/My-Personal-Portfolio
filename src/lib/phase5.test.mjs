@@ -25,17 +25,20 @@ test('project id from path', () => {
 });
 
 test('route meta in both languages, with settings', () => {
-  const en = buildPreview({ pathname: '/services', settings: SETTINGS });
-  assert.equal(en.title, 'Services — Test Person | Developer');
-  assert.equal(en.url, 'https://moatazz.site/services');
+  const en = buildPreview({ pathname: '/about-story', settings: SETTINGS });
+  assert.equal(en.title, 'About — Test Person | Developer');
+  assert.equal(en.url, 'https://moatazz.site/about-story');
   assert.equal(en.image, 'https://cdn.example.com/og.png');
-  assert.deepEqual(en.alternates.map((a) => a.href), ['https://moatazz.site/services', 'https://moatazz.site/ar/services', 'https://moatazz.site/services']);
-  const ar = buildPreview({ pathname: '/ar/services', settings: SETTINGS });
+  assert.deepEqual(en.alternates.map((a) => a.href), ['https://moatazz.site/about-story', 'https://moatazz.site/ar/about-story', 'https://moatazz.site/about-story']);
+  const ar = buildPreview({ pathname: '/ar/about-story', settings: SETTINGS });
   assert.equal(ar.lang, 'ar');
   assert.equal(ar.dir, 'rtl');
-  assert.equal(ar.title, 'الخدمات — شخص تجريبي | مطور');
+  assert.equal(ar.title, 'نبذة عني — شخص تجريبي | مطور');
   assert.equal(ar.locale, 'ar_EG');
   assert.ok(!/[A-Za-z]{4,}/.test(ar.description.replace(/Full-Stack|\.NET/g, '')), 'Arabic description on /ar');
+  // Hidden /services and /contact-hub routes are treated as not-found (noindex).
+  assert.equal(buildPreview({ pathname: '/services', settings: SETTINGS }).noindex, true);
+  assert.equal(buildPreview({ pathname: '/ar/contact-hub', settings: SETTINGS }).noindex, true);
   // Without settings (Supabase down) it still works.
   assert.match(buildPreview({ pathname: '/ar' }).title, /^معتز محمد/);
 });
@@ -90,11 +93,11 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   const block = html.slice(html.indexOf(HEAD_START), html.indexOf(HEAD_END));
   // Defaults are Helmet-owned, so the app replaces them (no duplicate English description on /ar).
   for (const line of block.split('\n').filter((l) => l.includes('<meta'))) assert.ok(line.includes('data-rh="true"'), line);
-  const out = injectHead(html, buildPreview({ pathname: '/ar/services', settings: SETTINGS }));
+  const out = injectHead(html, buildPreview({ pathname: '/ar/about-story', settings: SETTINGS }));
   assert.ok(out.replace(/\r\n/g, '\n').startsWith('<!doctype html>\n<html lang="ar" dir="rtl">'));
   assert.equal((out.match(/name="description"/g) || []).length, 1);
   assert.equal((out.match(/<title>/g) || []).length, 1);
-  assert.ok(out.includes('الخدمات — شخص تجريبي'));
+  assert.ok(out.includes('نبذة عني — شخص تجريبي'));
   assert.ok(out.includes('<link rel="icon" href="/favicon.svg"'), 'rest of head untouched');
   assert.equal(injectHead('<html><head></head></html>', buildPreview({ pathname: '/' })), null);
 });

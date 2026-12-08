@@ -6,6 +6,7 @@ import { whatsappNumber, whatsappUrl } from './whatsapp.mjs';
 import { budgetLabel, budgetOptions, currencyOfBudget, defaultCurrency } from './budget.mjs';
 import { formatServicePrice, isMissingTableError, prepareFaqs, prepareServices, serviceContactPath } from './services.mjs';
 import { featuredTestimonials, missingArabic, SERVICE_SPEC } from '../i18n/content.mjs';
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
 import { buildSitemap } from '../../netlify/functions/sitemap.mjs';
 
 test('social links: Mostaql and hostname matching', () => {
@@ -95,11 +96,19 @@ test('homepage testimonials: featured only, from visible case studies', () => {
   assert.deepEqual(featuredTestimonials([], 'en'), []);
 });
 
-test('sitemap lists /services only when a service is published', () => {
+test('sitemap omits hidden /services and /contact-hub routes when disabled', () => {
   assert.ok(!buildSitemap([]).includes('/services<'));
   const xml = buildSitemap([], { hasServices: true });
-  assert.ok(xml.includes('/services</loc>'));
-  assert.ok(xml.includes('/ar/services</loc>'));
+  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
+    assert.ok(xml.includes('/services</loc>'));
+    assert.ok(xml.includes('/ar/services</loc>'));
+    assert.ok(xml.includes('/contact-hub</loc>'));
+  } else {
+    assert.ok(!xml.includes('/services</loc>'));
+    assert.ok(!xml.includes('/ar/services</loc>'));
+    assert.ok(!xml.includes('/contact-hub</loc>'));
+    assert.ok(!xml.includes('/ar/contact-hub</loc>'));
+  }
 });
 
 test('migration 009 is additive and admin-only for writes', async () => {

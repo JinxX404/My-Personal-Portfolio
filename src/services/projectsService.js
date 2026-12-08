@@ -12,6 +12,7 @@ import {
   screenshotLimitMessage,
   screenshotsWithinLimit,
 } from "../lib/screenshotLayout.mjs";
+import { isUuid } from "../lib/styleD.mjs";
 
 /**
  * Projects Service - Handles all database operations for projects
@@ -89,12 +90,21 @@ export const fetchProjectById = async (projectId) => {
     return { success: false, error: "Supabase not configured" };
   }
 
+  const id = String(projectId ?? "").trim();
+  if (!isUuid(id)) {
+    return { success: true, data: null };
+  }
+
   try {
     const { data, error } = await supabase
       .from("projects")
       .select("*")
-      .eq("id", projectId)
-      .single();
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error && (error.code === "22P02" || error.code === "PGRST116")) {
+      return { success: true, data: null };
+    }
 
     return formatSupabaseResponse(data, error);
   } catch (error) {

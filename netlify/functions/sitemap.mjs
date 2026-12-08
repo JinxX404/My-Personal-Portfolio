@@ -2,8 +2,15 @@
 // the anon key (the same rows the public site can already read). If Supabase is
 // unreachable it still answers with the fixed pages, so crawlers never get a 5xx.
 
+import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../../src/i18n/paths.mjs';
+
 const SITE_ORIGIN = 'https://moatazz.site';
-const STATIC_PATHS = ['/', '/projects', '/about-story', '/contact-hub'];
+const STATIC_PATHS = [
+  '/',
+  '/projects',
+  '/about-story',
+  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? ['/contact-hub'] : []),
+];
 // Listed only while at least one service is published (the page is hidden from
 // the menu otherwise).
 const SERVICES_PATH = '/rest/v1/services?select=id&published=eq.true&limit=1';
@@ -34,7 +41,7 @@ const arabicPath = (path) => (path === '/' ? '/ar' : `/ar${path}`);
 export function buildSitemap(projects = [], { hasServices = false } = {}) {
   const pages = [
     ...STATIC_PATHS.map((path) => ({ path })),
-    ...(hasServices ? [{ path: '/services' }] : []),
+    ...(SHOW_SERVICES_AND_CONTACT_ROUTES && hasServices ? [{ path: '/services' }] : []),
     ...projects
       .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id))
       .map((p) => ({
@@ -82,7 +89,10 @@ async function loadRows(path) {
 
 export default async () => {
   // The services table may not exist yet (migration 009); that just means no /services.
-  const [projects, services] = await Promise.all([loadRows(PROJECTS_PATH), loadRows(SERVICES_PATH)]);
+  const [projects, services] = await Promise.all([
+    loadRows(PROJECTS_PATH),
+    SHOW_SERVICES_AND_CONTACT_ROUTES ? loadRows(SERVICES_PATH) : Promise.resolve([]),
+  ]);
   return new Response(buildSitemap(projects, { hasServices: services.length > 0 }), {
     status: 200,
     headers: {
