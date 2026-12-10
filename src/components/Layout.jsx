@@ -14,6 +14,7 @@ import {
   canonicalUrl,
   formatPageTitle,
   personJsonLd,
+  isAnalyticsExcludedPath,
   resolveRouteMeta,
 } from 'lib/pageMeta';
 import { pick } from 'i18n/content.mjs';
@@ -29,10 +30,13 @@ const Layout = ({ children }) => {
   const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : t(routeMeta.page));
   const pageDescription = pageMeta?.override?.description || t(routeMeta.description);
 
-  // Google Analytics: load gtag once per ID, then report each route change.
+  // Google Analytics: load gtag once per ID, then one page_view per public route.
+  // Login and admin never load the script and never send a hit, including when
+  // the visitor arrives there from a public page. Config does not send page views.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';
+  const analyticsOff = isAnalyticsExcludedPath(location.pathname);
   useEffect(() => {
-    if (!gaId || window.__portfolioGaId === gaId) return;
+    if (!gaId || analyticsOff || window.__portfolioGaId === gaId) return;
     window.__portfolioGaId = gaId;
     const script = document.createElement('script');
     script.async = true;
@@ -41,17 +45,18 @@ const Layout = ({ children }) => {
     window.dataLayer = window.dataLayer || [];
     window.gtag = function gtag() { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
-    // Page views are sent by the effect below, not by the initial config.
+    // Page views are sent by the effect below, not by the initial config,
+    // and not by gtag's history listener.
     window.gtag('config', gaId, { send_page_view: false });
-  }, [gaId]);
+  }, [gaId, analyticsOff]);
 
   useEffect(() => {
-    if (!gaId || typeof window.gtag !== 'function') return;
+    if (!gaId || analyticsOff || typeof window.gtag !== 'function') return;
     window.gtag('event', 'page_view', {
       page_path: location.pathname + location.search,
       page_location: window.location.href,
     });
-  }, [gaId, location.pathname, location.search]);
+  }, [gaId, analyticsOff, location.pathname, location.search]);
 
   // List of routes where Header and Footer should be hidden
   const hideLayoutRoutes = [
