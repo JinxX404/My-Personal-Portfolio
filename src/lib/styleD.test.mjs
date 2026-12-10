@@ -12,6 +12,7 @@ import {
   contactRows,
   defaultStackEdges,
   displayRole,
+  filterProjectsByType,
   heroFacts,
   heroLineCap,
   heroLineFontSize,
@@ -25,6 +26,7 @@ import {
   normalizeTechName,
   partitionWork,
   projectDuration,
+  projectFilterOptions,
   resolveStack,
   separateBoxes,
   projectTitle,
@@ -457,4 +459,26 @@ test('chapterBlocks splits paragraphs and bullet lists cleanly', () => {
     { type: 'paragraph', text: 'Closing note.' },
   ]);
   assert.deepEqual(chapterBlocks(''), []);
+});
+
+test('project filters use only the types the listed projects actually have', () => {
+  const projects = [
+    { id: 'a', title: 'A', project_type: 'Website', publishing_status: 'published', visibility: 'public' },
+    { id: 'b', title: 'B', project_type: 'Web Application', publishing_status: 'published', visibility: 'public' },
+    { id: 'c', title: 'C', project_type: 'Website', publishing_status: 'published', visibility: 'public' },
+    { id: 'd', title: 'D', project_type: '', publishing_status: 'published', visibility: 'public' },
+    { id: 'e', title: 'E', project_type: 'Website', publishing_status: 'draft', visibility: 'public' },
+    { id: 'f', title: 'F', project_type: 'Website', publishing_status: 'published', visibility: 'private' },
+  ];
+  assert.deepEqual(projectFilterOptions(projects), [
+    { type: 'Web Application', count: 1 },
+    { type: 'Website', count: 2 },
+  ]);
+  assert.deepEqual(filterProjectsByType(projects, 'all').map((p) => p.id), ['a', 'b', 'c', 'd', 'e', 'f']);
+  // The helper filters by type only; the gallery passes it the listed projects,
+  // so draft/private rows never reach it there.
+  assert.deepEqual(filterProjectsByType(projects, 'Website').map((p) => p.id), ['a', 'c', 'e', 'f']);
+  assert.deepEqual(filterProjectsByType(projects, 'Desktop Software'), []);
+  assert.deepEqual(filterProjectsByType([], 'Website'), []);
+  assert.deepEqual(projectFilterOptions([]), []);
 });
