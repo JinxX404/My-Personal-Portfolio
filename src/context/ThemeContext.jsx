@@ -11,11 +11,22 @@ const getInitialTheme = () => {
     return storedTheme;
   }
 
-  return 'dark';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 };
 
 export const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useState(getInitialTheme);
+  const [theme, setThemeState] = useState(getInitialTheme);
+  const setTheme = useCallback((next) => {
+    setThemeState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next;
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, value);
+      } catch {
+        /* private mode */
+      }
+      return value;
+    });
+  }, []);
 
   const applyTheme = useCallback((nextTheme) => {
     const root = window.document.documentElement;
@@ -25,8 +36,6 @@ export const ThemeProvider = ({ children }) => {
     } else {
       root.classList.remove('dark');
     }
-
-    window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
 
     // Match the browser UI (mobile address bar) to the chosen theme, not just the OS one.
     const color = nextTheme === 'dark' ? '#0F0F0E' : '#EDEBE5';

@@ -38,9 +38,9 @@ const arabicPath = (path) => (path === '/' ? '/ar' : `/ar${path}`);
 
 // Every page is listed in English and Arabic (/ar), each with hreflang links to
 // both versions plus x-default (English), as Google asks for bilingual sites.
-export function buildSitemap(projects = [], { hasServices = false } = {}) {
+export function buildSitemap(projects = [], { hasServices = false, staticLastmod = '' } = {}) {
   const pages = [
-    ...STATIC_PATHS.map((path) => ({ path })),
+    ...STATIC_PATHS.map((path) => ({ path, lastmod: staticLastmod })),
     ...(SHOW_SERVICES_AND_CONTACT_ROUTES && hasServices ? [{ path: '/services' }] : []),
     ...projects
       .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id))
@@ -93,7 +93,10 @@ export default async () => {
     loadRows(PROJECTS_PATH),
     SHOW_SERVICES_AND_CONTACT_ROUTES ? loadRows(SERVICES_PATH) : Promise.resolve([]),
   ]);
-  return new Response(buildSitemap(projects, { hasServices: services.length > 0 }), {
+  return new Response(buildSitemap(projects, {
+    hasServices: services.length > 0,
+    staticLastmod: new Date().toISOString().slice(0, 10),
+  }), {
     status: 200,
     headers: {
       'content-type': 'application/xml; charset=utf-8',

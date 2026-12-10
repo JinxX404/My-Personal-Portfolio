@@ -1,6 +1,5 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import Icon from 'components/AppIcon';
 
 const TYPE_LABELS = {
   comment: 'NOTE',
@@ -20,7 +19,7 @@ const RecentActivity = ({ activities }) => {
               <p dir="auto" className="font-semibold text-sm truncate" style={{ color: 'var(--ink)' }}>
                 {activity.title || activity.message}
               </p>
-              <p dir="ltr" className="text-xs mt-0.5">
+              <p dir="auto" className="text-xs mt-0.5">
                 <span className="a-mono me-2">{TYPE_LABELS[activity.type] || 'EVENT'}</span>
                 {activity.detail && <bdi>{activity.detail}</bdi>}
                 {activity.detail && activity.time && ' · '}
@@ -28,7 +27,7 @@ const RecentActivity = ({ activities }) => {
               </p>
             </div>
             <div className="a-row-actions">
-              {activity.to && <Icon name="ArrowUpRight" size={14} style={{ color: 'var(--mute)' }} />}
+              {activity.to && <span aria-hidden="true" style={{ color: 'var(--mute)' }}>↗</span>}
             </div>
           </>
         );

@@ -101,7 +101,6 @@ const AdminDashboard = () => {
   return (
     <div>
       <SectionHeader
-        num="00"
         title="Overview"
         placement="/"
         placementLabel="LIVE PORTFOLIO"
@@ -151,12 +150,11 @@ const AdminDashboard = () => {
       {/* 01 Needs Attention */}
       <section id="needs-attention" className="mb-10">
         <SectionHeader
-          num="01"
           title="Needs Attention"
           placement="/ar"
           placementLabel="ARABIC SITE"
         />
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
           <ContentChecklist projects={projects} profile={profile} careerData={careerData} />
           <ArabicChecklist
             projects={projects}
@@ -171,7 +169,6 @@ const AdminDashboard = () => {
       {/* 02 Recent Changes */}
       <section>
         <SectionHeader
-          num="02"
           title="Recent Changes"
           right={
             <Link to="/admin/projects" className="a-btn a-btn-ghost">

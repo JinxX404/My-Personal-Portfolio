@@ -14,7 +14,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // Only group libraries every page needs. Page-specific libraries
-        // (framer-motion, zod) stay in the lazy chunks that use them, so the
+        // (zod) stays in the lazy chunks that use it, so the
         // home page does not preload code it never runs.
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router-dom', 'react-helmet-async'],

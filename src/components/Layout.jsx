@@ -14,9 +14,9 @@ import {
   canonicalUrl,
   formatPageTitle,
   personJsonLd,
-  publicKeywords,
   resolveRouteMeta,
 } from 'lib/pageMeta';
+import { pick } from 'i18n/content.mjs';
 
 const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 
@@ -69,9 +69,15 @@ const Layout = ({ children }) => {
 
   const shouldHide = hideLayoutRoutes.some(route => location.pathname.startsWith(route));
 
-  const siteTitle = formatPageTitle(pageName, profile, { name: t('site.defaultName'), role: t('site.defaultRole') });
-  const siteDescription = pageDescription || seoSettings?.meta_description || siteSettings?.site_description || t('meta.fallbackDescription');
-  const siteKeywords = publicKeywords(siteSettings?.site_keywords);
+  const seoTitle = pick(seoSettings, 'meta_title', lang);
+  const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
+  const siteTitle = routeMeta.isHome && seoTitle
+    ? seoTitle
+    : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
+  const seoDescription = pick(seoSettings, 'meta_description', lang);
+  const siteDescriptionSetting = pick(siteSettings, 'site_description', lang);
+  const siteDescription = (routeMeta.isHome ? (seoDescription || siteDescriptionSetting || pageDescription) : (pageDescription || seoDescription || siteDescriptionSetting))
+    || t('meta.fallbackDescription');
   const ogImage = absoluteHttpsUrl(pageMeta?.override?.image || seoSettings?.og_image);
   const pageUrl = canonicalUrl(location.pathname);
   const twitterHandle = seoSettings?.twitter_handle || '';
@@ -87,7 +93,6 @@ const Layout = ({ children }) => {
       <Helmet>
         <title>{siteTitle}</title>
         <meta name="description" content={siteDescription} />
-        {siteKeywords && <meta name="keywords" content={siteKeywords} />}
         <meta property="og:title" content={siteTitle} />
         <meta property="og:description" content={siteDescription} />
         <meta property="og:type" content="website" />

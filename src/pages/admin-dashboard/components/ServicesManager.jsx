@@ -11,7 +11,6 @@ import {
 import { useToast } from 'context/ToastContext';
 import { FAQ_SPEC, missingArabic, SERVICE_SPEC } from '../../../i18n/content.mjs';
 import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../../../i18n/paths.mjs';
-import { formatServicePrice } from 'lib/services.mjs';
 import { createRow, deleteRow, fetchAllFaqs, fetchAllServices, updateRow } from 'services/servicesService';
 import { invalidatePublicServices } from 'hooks/usePublicServices';
 
@@ -191,13 +190,11 @@ const ServicesManager = () => {
   };
 
   const serviceMissing = useMemo(() => services.reduce((n, s) => n + missingArabic(s, SERVICE_SPEC).length, 0), [services]);
-  const faqMissing = useMemo(() => faqs.reduce((n, f) => n + missingArabic(f, FAQ_SPEC).length, 0), [faqs]);
 
   return (
     <div>
       <SectionHeader
-        num="04"
-        title="Services & FAQ"
+        title="Services"
         placement={SHOW_SERVICES_AND_CONTACT_ROUTES ? '/services' : '/#services'}
         placementLabel={SHOW_SERVICES_AND_CONTACT_ROUTES ? 'SERVICES PAGE' : 'HOME · SERVICES'}
         right={
@@ -248,20 +245,6 @@ const ServicesManager = () => {
             <span className="a-mono" style={{ color: 'var(--a-warn)' }}>AR {serviceMissing}</span>
           )}
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'faq'}
-          aria-pressed={tab === 'faq'}
-          onClick={() => setTab('faq')}
-          className={`a-tab ${tab === 'faq' ? 'is-active' : ''}`}
-        >
-          <span>FAQ</span>
-          <span className="a-mono">({faqs.length})</span>
-          {faqMissing > 0 && (
-            <span className="a-mono" style={{ color: 'var(--a-warn)' }}>AR {faqMissing}</span>
-          )}
-        </button>
       </div>
 
       {loading ? (
@@ -272,7 +255,7 @@ const ServicesManager = () => {
         services.length === 0 ? (
           <AdminEmpty
             title="NO SERVICES YET"
-            description="Add offerings shown on /services. Prices are optional (empty displays 'Contact for a quote')."
+            description="Add an offering. Published services appear on the homepage."
             actionLabel={missingTable ? undefined : 'Add Service'}
             onAction={missingTable ? undefined : () => setServiceForm(emptyService())}
           />
@@ -280,7 +263,6 @@ const ServicesManager = () => {
           <div className="a-list" data-services-list>
             {services.map((service, index) => {
               const missing = missingArabic(service, SERVICE_SPEC);
-              const price = formatServicePrice(service, 'en');
               return (
                 <div key={service.id} className="a-row">
                   <span className="a-row-idx">{String(index + 1).padStart(2, '0')}</span>
@@ -293,12 +275,10 @@ const ServicesManager = () => {
                       <StatusMark tone={service.published ? 'live' : 'muted'} label={service.published ? 'Published' : 'Hidden'} />
                       {missing.length > 0 && <ArabicMissingBadge />}
                     </div>
-                    {service.title_ar && (
-                      <p dir="rtl" lang="ar" className="text-sm mt-0.5">{service.title_ar}</p>
+                    {service.title_ar && service.title_ar !== service.title && (
+                      <p dir="auto" lang="ar" className="text-sm mt-0.5">{service.title_ar}</p>
                     )}
                     <p className="a-mono mt-1">
-                      {price ? `From ${price}${service.price_note ? ` · ${service.price_note}` : ''}` : 'Contact for a quote'}
-                      {' · '}
                       {(service.deliverables || []).length} deliverable{(service.deliverables || []).length === 1 ? '' : 's'}
                     </p>
                   </div>
@@ -507,48 +487,6 @@ const ServicesManager = () => {
                 ))}
               </div>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-2">
-                <label htmlFor="service-price" className="a-label">
-                  Starting Price <span className="opacity-70">(optional)</span>
-                </label>
-                <input
-                  id="service-price"
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputMode="decimal"
-                  dir="ltr"
-                  value={serviceForm.price_from}
-                  onChange={(e) => setServiceForm({ ...serviceForm, price_from: e.target.value })}
-                  placeholder="Empty = Contact for a quote"
-                />
-              </div>
-              <div>
-                <label htmlFor="service-currency" className="a-label">Currency</label>
-                <select
-                  id="service-currency"
-                  value={serviceForm.currency}
-                  onChange={(e) => setServiceForm({ ...serviceForm, currency: e.target.value })}
-                >
-                  <option value="EGP">EGP</option>
-                  <option value="USD">USD</option>
-                </select>
-              </div>
-            </div>
-
-            {serviceForm.price_from !== '' && (
-              <BilingualField
-                label="Price Note"
-                hint="e.g. per page, per month"
-                maxLength={120}
-                value={serviceForm.price_note}
-                valueAr={serviceForm.price_note_ar}
-                onChange={(v) => setServiceForm({ ...serviceForm, price_note: v })}
-                onChangeAr={(v) => setServiceForm({ ...serviceForm, price_note_ar: v })}
-              />
-            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
               <div>

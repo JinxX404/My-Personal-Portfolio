@@ -131,38 +131,6 @@ export const ConfirmSheet = ({
   </Sheet>
 );
 
-export const AdminSwitch = ({ checked, onChange, label, description }) => (
-  <label
-    className="flex items-center justify-between gap-4 py-4 cursor-pointer"
-    style={{ borderBottom: '1px solid var(--line)' }}
-  >
-    <div className="min-w-0">
-      <div className="font-semibold text-sm" style={{ color: 'var(--ink)' }}>{label}</div>
-      {description && <p className="text-xs mt-0.5">{description}</p>}
-    </div>
-    <span className="relative inline-flex shrink-0 items-center">
-      <input
-        type="checkbox"
-        checked={Boolean(checked)}
-        onChange={(e) => onChange(e.target.checked)}
-        className="sr-only peer"
-      />
-      <span
-        className="w-11 h-6 rounded-full border transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
-        style={{
-          background: checked ? 'var(--acc)' : 'var(--bg)',
-          borderColor: checked ? 'var(--acc)' : 'var(--line)',
-        }}
-      />
-      <span
-        className={`absolute top-1 left-1 w-4 h-4 rounded-full transition-transform ${
-          checked ? 'translate-x-5 bg-white' : 'bg-[var(--ink)]'
-        }`}
-      />
-    </span>
-  </label>
-);
-
 export const AdminEmpty = ({ title, description, actionLabel, onAction, to }) => (
   <div className="a-panel text-center py-10">
     <p className="a-mono">{title}</p>

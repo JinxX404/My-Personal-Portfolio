@@ -46,11 +46,6 @@ const CaseStudyView = ({
         body: section.content || '',
       });
     });
-    if (caseStudy.enableCaseStudy) {
-      if (caseStudy.problem) items.push({ id: 'problem', title: t('d.problem'), body: caseStudy.problem });
-      if (caseStudy.solution) items.push({ id: 'solution', title: t('d.solution'), body: caseStudy.solution });
-      if (caseStudy.results) items.push({ id: 'results', title: t('d.results'), body: caseStudy.results });
-    }
     if (!items.length && caseStudy.description) {
       items.push({ id: 'overview', title: t('d.overview'), body: caseStudy.description });
     }
@@ -58,22 +53,62 @@ const CaseStudyView = ({
   }, [caseStudy, t]);
 
   useEffect(() => {
-    const links = [...document.querySelectorAll('.d-case-toc a')];
-    if (!links.length) return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        links.forEach((link) => link.classList.toggle('on', link.getAttribute('href') === `#${entry.target.id}`));
+    const bar = document.querySelector('.d-case-toc');
+    if (!bar) return undefined;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let activeId = '';
+    const sync = () => {
+      const links = [...bar.querySelectorAll('a')];
+      const barHeight = bar.offsetHeight || 0;
+      document.documentElement.style.setProperty('--case-toc-h', `${barHeight}px`);
+      let current = links[0];
+      links.forEach((link) => {
+        const id = link.getAttribute('href')?.slice(1);
+        const section = id && document.getElementById(id);
+        if (section && section.getBoundingClientRect().top <= barHeight + 12) current = link;
       });
-    }, { rootMargin: '-30% 0px -55% 0px' });
-    chapters.forEach((chapter) => {
-      const el = document.getElementById(chapter.id);
-      if (el) observer.observe(el);
+      const nextId = current?.getAttribute('href')?.slice(1) || '';
+      links.forEach((link) => link.classList.toggle('on', link === current));
+      const indicator = bar.querySelector('.ind');
+      if (current && indicator) {
+        indicator.style.width = `${current.offsetWidth}px`;
+        indicator.style.transform = `translateX(${current.offsetLeft}px)`;
+      }
+      if (current && nextId !== activeId) {
+        activeId = nextId;
+        current.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+      }
+    };
+    const observer = new IntersectionObserver(() => sync(), {
+      rootMargin: '-15% 0px -70% 0px',
+      threshold: [0, 0.2, 0.5, 1],
     });
-    const galleryEl = document.getElementById('gallery');
-    if (galleryEl) observer.observe(galleryEl);
-    return () => observer.disconnect();
+    bar.querySelectorAll('a').forEach((link) => {
+      const id = link.getAttribute('href')?.slice(1);
+      const section = id && document.getElementById(id);
+      if (section) observer.observe(section);
+    });
+    sync();
+    window.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+    };
   }, [chapters, gallery.length]);
+
+  const onTocClick = (event) => {
+    const link = event.target.closest('a');
+    const id = link?.getAttribute('href')?.slice(1);
+    const target = id && document.getElementById(id);
+    if (!link || !target) return;
+    event.preventDefault();
+    const bar = link.closest('.d-case-toc');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const top = target.getBoundingClientRect().top + window.scrollY - (bar?.offsetHeight || 0);
+    window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+  };
 
   if (isLoading) {
     return <div className="d-wrap d-page"><p className="mono">{t('common.loading')}</p></div>;
@@ -194,7 +229,8 @@ const CaseStudyView = ({
       </div>
       <div className="d-case-body">
         {toc.length > 0 && (
-          <nav className="d-case-toc" aria-label={t('d.sections')}>
+          <nav className="d-case-toc" aria-label={t('d.sections')} onClick={onTocClick}>
+            <span className="ind" aria-hidden="true" />
             {toc.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
           </nav>
         )}

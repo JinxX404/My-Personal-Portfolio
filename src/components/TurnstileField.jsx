@@ -30,6 +30,7 @@ const TurnstileField = ({ onToken }) => {
       if (cancelled || !window.turnstile || !containerRef.current) return;
       widgetId = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
+        theme: 'auto',
         language: lang,
         callback: (token) => onTokenRef.current(token || ''),
         'expired-callback': () => onTokenRef.current(''),

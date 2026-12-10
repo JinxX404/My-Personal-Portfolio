@@ -116,7 +116,6 @@ const SettingsManager = () => {
   return (
     <div>
       <SectionHeader
-        num="05"
         title="Settings"
         placement={activeMeta.placement}
         placementLabel={activeMeta.placementLabel}

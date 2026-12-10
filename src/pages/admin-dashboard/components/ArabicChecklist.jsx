@@ -31,8 +31,16 @@ export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {},
   projects
     .filter((project) => project.publishing_status !== 'draft')
     .forEach((project) => {
-      const source = { ...project, problem: null, solution: null, results: null, testimonials: [] };
-      const missing = missingArabic(source, PROJECT_SPEC);
+      const source = { ...project, problem: null, solution: null, results: null, client: null };
+      const spec = {
+        ...PROJECT_SPEC,
+        fields: PROJECT_SPEC.fields.filter((field) => !['client', 'problem', 'solution', 'results'].includes(field)),
+        lists: {
+          ...PROJECT_SPEC.lists,
+          testimonials: ['content'],
+        },
+      };
+      const missing = missingArabic(source, spec);
       if (missing.length) items.push({ key: `project-${project.id}`, kind: 'project', label: project.title || 'Untitled project', missing, to: `/admin/projects/${project.id}` });
     });
   const categories = Object.values(skillCategories || {}).filter((category) => missingArabic(category, SKILL_CATEGORY_SPEC).length);

@@ -43,36 +43,10 @@ const toCaseStudy = (raw, lang, profile) => {
     metaDescription: project.meta_description,
     repositoryUrl: project.repository_url,
     demoUrl: project.demo_url,
-    enableCaseStudy: project.enable_case_study || false,
-    problem: project.problem,
-    solution: project.solution,
-    results: project.results,
     content_sections: project.content_sections || [],
     hero_images: project.hero_images || [],
     screenshots: project.screenshots || [],
     mockups: project.mockups || [],
-    gallery: Array.isArray(project.screenshots)
-      ? project.screenshots.map((img, idx) => ({
-          id: idx + 1,
-          title:
-            typeof img === "object"
-              ? img.caption
-              : "",
-          image: typeof img === "object" ? img.url : img,
-          type: "desktop",
-        }))
-      : [],
-    testimonial:
-      Array.isArray(project.testimonials) &&
-      project.testimonials.length > 0
-        ? {
-            quote: project.testimonials[0].content || project.testimonials[0].quote,
-            author: project.testimonials[0].name,
-            role: project.testimonials[0].role || "",
-            company: project.testimonials[0].company || "",
-            avatar: project.testimonials[0].avatar || null,
-          }
-        : null,
   };
 };
 

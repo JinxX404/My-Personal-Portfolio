@@ -1,5 +1,5 @@
 {
-  "name": "Moataz Mohammed — Full-Stack .NET Developer",
+  "name": "Moataz Mohammed, Full-Stack .NET Developer",
   "short_name": "Moataz",
   "description": "Portfolio of Moataz Mohammed, a Full-Stack .NET developer.",
   "icons": [
@@ -30,6 +30,6 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#0b1020",
-  "background_color": "#0f172a"
+  "theme_color": "#0F0F0E",
+  "background_color": "#EDEBE5"
 }

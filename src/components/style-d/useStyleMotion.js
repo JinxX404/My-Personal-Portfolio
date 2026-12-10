@@ -39,7 +39,7 @@ export function useStyleMotion(pathname) {
     const revealTargets = () => {
       let count = 0;
       let parent = null;
-      document.querySelectorAll('.d-site .d-side > *, .d-pl a, .d-srv > div, .d-erow, .d-skl > div, .d-strip a, .d-ct .lead, .d-ct .d-clinks, .d-cap, .d-chapter, .d-summary, .d-feat > div').forEach((el) => {
+      document.querySelectorAll('.d-site .d-side > *, .d-pl a, .d-srv > div, .d-erow, .d-skl > div, .d-strip a, .d-ct .lead, .d-ct .d-clinks, .d-cap, .d-chapter, .d-summary').forEach((el) => {
         if (el.parentNode !== parent) {
           count = 0;
           parent = el.parentNode;

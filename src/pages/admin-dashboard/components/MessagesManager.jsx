@@ -139,7 +139,6 @@ const MessagesManager = () => {
   return (
     <div>
       <SectionHeader
-        num="02"
         title="Messages"
         placement={SHOW_SERVICES_AND_CONTACT_ROUTES ? '/contact-hub' : '/#contact'}
         placementLabel="CONTACT FORM"

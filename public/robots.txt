@@ -1,7 +1,9 @@
 User-agent: *
 Allow: /
 
+Disallow: /admin
 Disallow: /admin-dashboard
+Disallow: /services-manager
 Disallow: /project-manager
 Disallow: /skills-manager
 Disallow: /projects-manager

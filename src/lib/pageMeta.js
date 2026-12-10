@@ -145,8 +145,11 @@ export function personJsonLd(profile, socialLinks) {
     name,
     url: `${SITE_ORIGIN}/`,
   };
-  if (profile?.title) person.jobTitle = profile.title.trim();
-  if (profile?.bio) person.description = profile.bio.trim();
+  const role = (profile?.title || profile?.role || 'Full-Stack .NET Developer').trim();
+  if (role) person.jobTitle = role;
+  const short = (profile?.tagline || profile?.intro || '').trim()
+    || (profile?.bio ? profile.bio.trim().slice(0, 160) : '');
+  if (short) person.description = short;
   const image = profile?.avatar ? absoluteHttpsUrl(profile.avatar, '') : '';
   if (image && image !== SITE_ORIGIN) person.image = image;
   if (sameAs.length) person.sameAs = sameAs;

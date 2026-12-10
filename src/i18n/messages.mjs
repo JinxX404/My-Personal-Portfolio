@@ -72,7 +72,7 @@ export const messages = {
     // meta
     "meta.home.page": "Home",
     "meta.home.description": "Portfolio of Moataz Mohammed, a Full-Stack .NET Developer. Selected projects, skills, and ways to get in touch.",
-    "meta.projects.page": "Portfolio",
+    "meta.projects.page": "Work",
     "meta.projects.description": "Projects by Moataz Mohammed, a Full-Stack .NET Developer.",
     "meta.about.page": "About",
     "meta.about.description": "Background, skills, and experience of Moataz Mohammed, a Full-Stack .NET Developer.",
@@ -310,7 +310,7 @@ export const messages = {
     "contact.info.closedBody": "Not taking new projects at this time",
     // social
     "contact.social.title": "Connect Online",
-    "contact.social.subtitle": "Follow my journey and stay updated with my latest work and insights.",
+    "contact.social.subtitle": "GitHub, LinkedIn, and email.",
     // misc
     "notFound.title": "Page Not Found",
     "notFound.body": "Oops! The page you're looking for seems to have wandered off into the digital void.",
@@ -654,7 +654,7 @@ export const messages = {
     "contact.info.closedBody": "لا أستقبل مشاريع جديدة في الوقت الحالي",
     // social
     "contact.social.title": "تابعني على الإنترنت",
-    "contact.social.subtitle": "تابع مسيرتي وابقَ على اطلاع بأحدث أعمالي وأفكاري.",
+    "contact.social.subtitle": "GitHub وLinkedIn والبريد.",
     // misc
     "notFound.title": "الصفحة غير موجودة",
     "notFound.body": "عذرًا! يبدو أن الصفحة التي تبحث عنها غير موجودة أو نُقلت إلى مكان آخر.",

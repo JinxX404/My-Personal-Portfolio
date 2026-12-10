@@ -224,7 +224,6 @@ const SkillsManager = () => {
   return (
     <div>
       <SectionHeader
-        num="03"
         title="Skills"
         placement="/#skills"
         placementLabel="SKILLS CANVAS"
