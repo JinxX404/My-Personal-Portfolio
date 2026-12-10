@@ -11,7 +11,6 @@ import {
   publishProject,
   unpublishProject,
   toggleFeaturedProject,
-  getProjectStats,
 } from '../services/projectsService';
 import { isSupabaseConfigured } from '../lib/supabase';
 
@@ -149,22 +148,6 @@ export const ProjectsProvider = ({ children }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useSupabase]);
 
-  const getStats = useCallback(async () => {
-    if (!useSupabase) {
-      const list = projectsRef.current;
-      return {
-        success: true,
-        data: {
-          total: list.length,
-          published: list.filter(p => p.publishing_status === 'published').length,
-          draft: list.filter(p => p.publishing_status === 'draft').length,
-          featured: list.filter(p => p.featured).length,
-        },
-      };
-    }
-    return await getProjectStats();
-  }, [useSupabase]);
-
   // The callbacks above are stable, so this value only changes when the data does.
   // Pages that depend on getProjectById no longer refetch each time the list updates.
   const value = useMemo(() => ({
@@ -181,8 +164,7 @@ export const ProjectsProvider = ({ children }) => {
     removeProject,
     togglePublish,
     toggleFeatured,
-    getStats,
-  }), [projects, loading, error, useSupabase, loadProjects, getPublishedProjects, getFeaturedProjects, getProjectById, addProject, editProject, removeProject, togglePublish, toggleFeatured, getStats]);
+  }), [projects, loading, error, useSupabase, loadProjects, getPublishedProjects, getFeaturedProjects, getProjectById, addProject, editProject, removeProject, togglePublish, toggleFeatured]);
 
   return (
     <ProjectsContext.Provider value={value}>

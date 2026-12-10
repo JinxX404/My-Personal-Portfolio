@@ -24,6 +24,7 @@ const ContactPanel = ({ open, onClose }) => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
     if (open && !dialog.open) dialog.showModal();
+    if (open) dialog.querySelector('input[name="name"]')?.focus();
     if (!open && dialog.open) dialog.close();
     return undefined;
   }, [open]);

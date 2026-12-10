@@ -1,8 +1,6 @@
 // Email alert for a new contact message, sent through Resend.
 // Pure helpers (buildAlertEmail) are unit tested; sendContactAlert never
 // throws and never blocks the message from being saved.
-import { budgetLabel } from '../../src/lib/budget.mjs';
-
 const RESEND_URL = 'https://api.resend.com/emails';
 const SITE = 'https://moatazz.site';
 
@@ -17,8 +15,6 @@ const escapeHtml = (value) =>
 // Header values: one line, no control characters.
 const oneLine = (value, max = 150) =>
   String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-
-const INQUIRY = { project: 'Project', general: 'Other topic' };
 
 /** Settings from the environment, or null when any is missing (alerts off). */
 export function alertConfig(readEnv) {
@@ -38,11 +34,7 @@ export function buildAlertEmail(row, { from, to }) {
   const fields = [
     ['Name', row.name],
     ['Email', row.email],
-    ['Company', row.company],
     ['Phone', row.phone],
-    ['Topic', INQUIRY[row.inquiry_type] || row.inquiry_type],
-    ['Budget', row.budget ? budgetLabel(row.budget, 'en') : ''],
-    ['Timeline', row.timeline],
   ].filter(([, value]) => typeof value === 'string' && value.trim());
 
   const inbox = `${SITE}/messages-manager`;

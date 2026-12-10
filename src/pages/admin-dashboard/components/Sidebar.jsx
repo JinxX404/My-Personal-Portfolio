@@ -4,12 +4,12 @@ import { useTheme } from 'context/ThemeContext';
 import { countNewMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
 
 const NAV_ITEMS = [
-  { num: '01', name: 'Overview', path: '/admin', exact: true },
-  { num: '02', name: 'Work', path: '/admin/projects' },
-  { num: '03', name: 'Inbox', path: '/admin/messages', hasBadge: true },
-  { num: '04', name: 'Skills', path: '/admin/skills' },
-  { num: '05', name: 'Services', path: '/admin/services' },
-  { num: '06', name: 'Settings', path: '/admin/settings' },
+  { name: 'Overview', path: '/admin', exact: true },
+  { name: 'Projects', path: '/admin/projects' },
+  { name: 'Messages', path: '/admin/messages', hasBadge: true },
+  { name: 'Skills', path: '/admin/skills' },
+  { name: 'Services', path: '/admin/services' },
+  { name: 'Settings', path: '/admin/settings' },
 ];
 
 const Sidebar = ({ isOpen, onClose }) => {
@@ -65,10 +65,7 @@ const Sidebar = ({ isOpen, onClose }) => {
                 onClick={onClose}
                 className={`a-nav-link ${active ? 'is-active' : ''}`}
               >
-                <span className="flex items-center gap-2.5">
-                  <span style={{ color: active ? 'var(--acc)' : 'var(--mute)' }}>{item.num}</span>
-                  <span>{item.name}</span>
-                </span>
+                <span>{item.name}</span>
                 {item.hasBadge && newMessages > 0 && (
                   <span className="a-nav-count" aria-label={`${newMessages} new`}>
                     {newMessages}

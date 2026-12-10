@@ -36,7 +36,7 @@ export const isSupabaseConfigured = () => {
 };
 
 // Helper function to handle Supabase errors
-export const handleSupabaseError = (error, context = '') => {
+const handleSupabaseError = (error, context = '') => {
   console.error(`Supabase Error ${context}:`, error);
   return {
     success: false,

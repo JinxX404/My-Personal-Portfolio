@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
@@ -6,6 +6,8 @@ import AboutExcerpt from './AboutExcerpt';
 import {
   heroBio,
   heroFacts,
+  heroLineCap,
+  heroLineFontSize,
   jobTitle,
   mobileFactLine,
   nameGlyphs,
@@ -13,6 +15,66 @@ import {
 } from 'lib/styleD.mjs';
 
 const hasArabic = (value) => /[\u0600-\u06FF]/.test(value || '');
+
+/** Text width of one name line. The line is stretched, so scrollWidth has to be read while it shrink-wraps. */
+function measureHeroLine(line) {
+  const box = line.clientWidth;
+  const fontSize = Number.parseFloat(getComputedStyle(line).fontSize);
+  const previous = {
+    width: line.style.width,
+    maxWidth: line.style.maxWidth,
+    overflow: line.style.overflow,
+  };
+  line.style.overflow = 'visible';
+  line.style.maxWidth = 'none';
+  line.style.width = 'max-content';
+  const scrollWidth = line.scrollWidth;
+  line.style.width = previous.width;
+  line.style.maxWidth = previous.maxWidth;
+  line.style.overflow = previous.overflow;
+  return { box, fontSize, scrollWidth };
+}
+
+function fitHeroName(wrap) {
+  const lines = [...wrap.querySelectorAll('.d-big .w')];
+  if (!lines.length) return;
+  const cap = heroLineCap(wrap.clientWidth, window.innerHeight);
+  lines.forEach((line) => {
+    for (let pass = 0; pass < 2; pass += 1) {
+      const { box, fontSize, scrollWidth } = measureHeroLine(line);
+      const next = heroLineFontSize(fontSize, scrollWidth, box, cap);
+      if (!(next > 0) || Math.abs(next - fontSize) < 0.05) break;
+      line.style.fontSize = `${next}px`;
+    }
+  });
+}
+
+function useFitHeroName(wrapRef, signature) {
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return undefined;
+    const fit = () => fitHeroName(wrap);
+    fit();
+    let cancel = false;
+    if (document.fonts && document.fonts.status !== 'loaded') {
+      document.fonts.ready.then(() => {
+        if (!cancel) fit();
+      });
+    }
+    let width = Math.round(wrap.clientWidth);
+    const observer = new ResizeObserver((entries) => {
+      const next = Math.round(entries[0].contentRect.width);
+      if (next === width) return;
+      width = next;
+      fit();
+    });
+    observer.observe(wrap);
+    return () => {
+      cancel = true;
+      observer.disconnect();
+    };
+  }, [signature]);
+}
 
 const HeroBlock = () => {
   const { settings } = usePortfolioSettings();
@@ -30,11 +92,13 @@ const HeroBlock = () => {
   });
   const bio = heroBio(profile, lang);
   const mobileLine = mobileFactLine(profile, lang);
+  const wrapRef = useRef(null);
+  useFitHeroName(wrapRef, `${lang}:${name}`);
 
   return (
     <section className="d-hero hero-11">
       <div className="stage">
-        <div className="d-bigwrap bigwrap">
+        <div className="d-bigwrap bigwrap" ref={wrapRef}>
           <h1 className="d-big big cond" aria-label={name}>
             <span aria-hidden="true">
               <span className="w w1" dir={hasArabic(first) ? undefined : 'ltr'}>

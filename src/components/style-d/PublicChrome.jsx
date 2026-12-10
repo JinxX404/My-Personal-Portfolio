@@ -53,13 +53,13 @@ const PublicChrome = () => {
             hrefLang={other.lang}
             data-mag
             onClick={() => rememberLanguage(other.lang)}
-            aria-label={t('language.switchTo', { language: other.label })}
           >
             <span className="lang-full" lang={other.lang}>{other.label}</span>
-            <span className="lang-short" lang={other.lang}>{other.short}</span>
+            <span className="lang-short" lang={other.lang} aria-hidden="true">{other.short}</span>
           </Link>
-          <button type="button" data-mag onClick={onTheme} aria-label={theme === 'dark' ? t('theme.toLight') : t('theme.toDark')}>
-            {t('d.theme')}
+          <button type="button" data-mag onClick={onTheme}>
+            <span aria-hidden="true">{t('d.theme')}</span>
+            <span className="sr-only">{theme === 'dark' ? t('theme.toLight') : t('theme.toDark')}</span>
           </button>
         </div>
       </header>

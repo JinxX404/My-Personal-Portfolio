@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { detectPlatform } from './socialPlatforms.mjs';
 import { whatsappNumber, whatsappUrl } from './whatsapp.mjs';
-import { budgetLabel, budgetOptions, currencyOfBudget, defaultCurrency } from './budget.mjs';
-import { formatServicePrice, isMissingTableError, prepareFaqs, prepareServices, serviceContactPath } from './services.mjs';
-import { featuredTestimonials, missingArabic, SERVICE_SPEC } from '../i18n/content.mjs';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
+import { isMissingTableError, prepareServices } from './services.mjs';
+import { missingArabic, SERVICE_SPEC } from '../i18n/content.mjs';
 import { buildSitemap } from '../../netlify/functions/sitemap.mjs';
 
 test('social links: Mostaql and hostname matching', () => {
@@ -35,23 +33,7 @@ test('whatsapp number and link', () => {
   assert.equal(whatsappUrl('abc', 'hi'), '');
 });
 
-test('budget ranges in EGP and USD', () => {
-  assert.equal(defaultCurrency('ar'), 'EGP');
-  assert.equal(defaultCurrency('en'), 'USD');
-  assert.equal(currencyOfBudget('egp-10k-30k'), 'EGP');
-  assert.equal(currencyOfBudget('5k-15k'), 'USD');
-  assert.equal(currencyOfBudget('discuss'), null);
-  assert.equal(budgetLabel('egp-10k-30k', 'en'), 'EGP 10,000 - 30,000');
-  assert.equal(budgetLabel('5k-15k'), '$5,000 - $15,000');
-  // Old or unknown values are shown as they were stored.
-  assert.equal(budgetLabel('something else'), 'something else');
-  const egp = budgetOptions('EGP', 'ar').map((o) => o.value);
-  assert.ok(egp.every((v) => v.startsWith('egp-') || v === 'discuss'));
-  assert.ok(budgetOptions('USD', 'en').some((o) => o.value === 'under-5k'));
-  for (const o of budgetOptions('EGP', 'ar')) assert.ok(o.label.length <= 80, 'fits the contact function limit');
-});
-
-test('services: filter, order, localize and price', () => {
+test('services: filter, order and localize', () => {
   const rows = [
     { id: 'b', title: 'B', title_ar: 'ب', published: true, order_index: 2, deliverables: [{ text: 'x', text_ar: 'س' }, { text: 'y' }] },
     { id: 'a', title: 'A', published: true, order_index: 1, deliverables: [] },
@@ -63,13 +45,6 @@ test('services: filter, order, localize and price', () => {
   assert.equal(ar[1].title, 'ب');
   assert.deepEqual(ar[1].deliverables, ['س', 'y']);
   assert.equal(prepareServices(rows, 'en')[1].title, 'B');
-  assert.deepEqual(prepareFaqs([{ id: 1, question: 'Q', answer: 'A', question_ar: 'س', published: true }], 'ar')[0].question, 'س');
-
-  assert.equal(formatServicePrice({ price_from: null }, 'en'), null);
-  assert.equal(formatServicePrice({ price_from: 5000, currency: 'EGP' }, 'en'), 'EGP 5,000');
-  assert.equal(formatServicePrice({ price_from: 5000, currency: 'EGP' }, 'ar'), '5,000 جنيه');
-  assert.equal(formatServicePrice({ price_from: 300, currency: 'USD' }, 'en'), '$300');
-  assert.equal(serviceContactPath({ id: 'abc' }), '/contact-hub?service=abc');
 
   assert.equal(isMissingTableError({ code: 'PGRST205' }), true);
   assert.equal(isMissingTableError({ code: '42P01' }), true);
@@ -78,37 +53,13 @@ test('services: filter, order, localize and price', () => {
   assert.deepEqual(missingArabic({ title: 'T', deliverables: [{ text: 'x', text_ar: 'س' }] }, SERVICE_SPEC), ['title']);
 });
 
-test('homepage testimonials: featured only, from visible case studies', () => {
-  const projects = [
-    { id: 1, title: 'P1', title_ar: 'م1', testimonials: [
-      { content: 'Great', content_ar: 'ممتاز', name: 'N', featured: true },
-      { content: 'Fine', name: 'M' },
-    ] },
-    { id: 2, title: 'P2', enable_case_study: false, testimonials: [{ content: 'Hidden', name: 'H', featured: true }] },
-    { id: 3, title: 'P3', testimonials: [{ content: '', name: 'Empty', featured: true }] },
-    { id: 4, title: 'P4' },
-  ];
-  const ar = featuredTestimonials(projects, 'ar');
-  assert.equal(ar.length, 1);
-  assert.equal(ar[0].quote, 'ممتاز');
-  assert.equal(ar[0].projectTitle, 'م1');
-  assert.equal(featuredTestimonials(projects, 'en')[0].quote, 'Great');
-  assert.deepEqual(featuredTestimonials([], 'en'), []);
-});
-
-test('sitemap omits hidden /services and /contact-hub routes when disabled', () => {
-  assert.ok(!buildSitemap([]).includes('/services<'));
-  const xml = buildSitemap([], { hasServices: true });
-  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
-    assert.ok(xml.includes('/services</loc>'));
-    assert.ok(xml.includes('/ar/services</loc>'));
-    assert.ok(xml.includes('/contact-hub</loc>'));
-  } else {
-    assert.ok(!xml.includes('/services</loc>'));
-    assert.ok(!xml.includes('/ar/services</loc>'));
-    assert.ok(!xml.includes('/contact-hub</loc>'));
-    assert.ok(!xml.includes('/ar/contact-hub</loc>'));
-  }
+test('sitemap omits removed /services and /contact-hub routes and dates static pages', () => {
+  const xml = buildSitemap([], { staticLastmod: '2026-12-10' });
+  assert.ok(xml.includes('<lastmod>2026-12-10</lastmod>'));
+  assert.ok(!xml.includes('/services</loc>'));
+  assert.ok(!xml.includes('/ar/services</loc>'));
+  assert.ok(!xml.includes('/contact-hub</loc>'));
+  assert.ok(!xml.includes('/ar/contact-hub</loc>'));
 });
 
 test('migration 009 is additive and admin-only for writes', async () => {
@@ -128,4 +79,22 @@ test('migration 009 is additive and admin-only for writes', async () => {
   for (const policy of writes) assert.ok(policy.includes('is_admin()'), policy);
   assert.ok((sql.match(/using \(published = true\)/g) || []).length === 2);
   assert.ok(!/grant (insert|update|delete|all)[^;]*to anon/.test(sql), 'anon cannot write');
+});
+
+test('migration 013 drops only the unused FAQ, price, and contact columns', async () => {
+  const sql = (await readFile(new URL('../../supabase/migrations/013_lightweight_cleanup.sql', import.meta.url), 'utf8'))
+    .split('\n').filter((line) => !line.trim().startsWith('--')).join('\n').toLowerCase();
+  assert.ok(sql.includes('drop table if exists public.faqs'));
+  for (const column of ['price_from', 'currency', 'price_note', 'price_note_ar']) {
+    assert.ok(sql.includes(`drop column if exists ${column}`), column);
+  }
+  for (const column of ['company', 'budget', 'timeline', 'inquiry_type']) {
+    assert.ok(sql.includes(`drop column if exists ${column}`), column);
+  }
+  assert.ok(sql.includes('alter table if exists public.services'));
+  assert.ok(sql.includes('alter table if exists public.contact_submissions'));
+  assert.ok(sql.includes('add column if not exists role'));
+  assert.ok(sql.includes('add column if not exists role_ar'));
+  assert.ok(!/drop table if exists public\.services\b/.test(sql));
+  assert.ok(!/drop column if exists phone\b/.test(sql));
 });

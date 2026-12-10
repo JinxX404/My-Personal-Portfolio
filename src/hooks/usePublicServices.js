@@ -1,8 +1,7 @@
-// Published services and FAQ for the public site. Loaded once per visit and
-// shared (header link, Services page, sitemap-free). The last known "has
-// services" answer is remembered so the header link does not pop in late.
+// Published services for the public site. Loaded once per visit. The last
+// known "has services" answer is remembered so the header link does not pop in late.
 import { useEffect, useState } from 'react';
-import { fetchPublishedFaqs, fetchPublishedServices } from 'services/servicesService';
+import { fetchPublishedServices } from 'services/servicesService';
 
 const HAS_SERVICES_KEY = 'portfolio-has-services';
 let cache = null;
@@ -19,12 +18,11 @@ const readRemembered = () => {
 function load() {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
-    pending = Promise.all([fetchPublishedServices(), fetchPublishedFaqs()])
-      .then(([services, faqs]) => {
+    pending = fetchPublishedServices()
+      .then((services) => {
         cache = {
           services: services.success ? services.data : [],
-          faqs: faqs.success ? faqs.data : [],
-          error: !services.success || !faqs.success,
+          error: !services.success,
         };
         try {
           localStorage.setItem(HAS_SERVICES_KEY, cache.services.length ? '1' : '0');
@@ -42,7 +40,7 @@ function load() {
 
 export function usePublicServices() {
   const [state, setState] = useState(() =>
-    cache ? { ...cache, loaded: true } : { services: [], faqs: [], error: false, loaded: false }
+    cache ? { ...cache, loaded: true } : { services: [], error: false, loaded: false }
   );
   useEffect(() => {
     if (cache) return undefined;

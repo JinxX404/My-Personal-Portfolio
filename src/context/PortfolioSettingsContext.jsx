@@ -44,27 +44,17 @@ const defaultSettings = {
   },
   social_links: {
     github: '',
+    leetcode: '',
     linkedin: '',
-    twitter: '',
-    dribbble: '',
-    behance: '',
-    instagram: '',
-    facebook: '',
-    youtube: '',
-    medium: '',
-    dev_to: '',
-    stackoverflow: '',
-    codepen: ''
+    email: '',
   },
   site_settings: {
     site_title: 'Portfolio',
-    site_description: 'Professional portfolio showcasing my work and expertise',
-    site_keywords: 'Full-Stack .NET Developer, C#, ASP.NET, SQL Server',
-    enable_animations: true,
-    enable_contact_form: true
+    site_description: 'Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.',
+    site_keywords: 'Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt',
   },
   seo_settings: {
-    meta_title: 'Moataz Mohammed — Full-Stack .NET Developer',
+    meta_title: 'Moataz Mohammed | Full-Stack .NET Developer',
     meta_description: 'Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.',
     og_image: '',
     twitter_handle: '',

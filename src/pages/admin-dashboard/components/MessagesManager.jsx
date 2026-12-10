@@ -8,24 +8,17 @@ import {
   StatusMark,
 } from 'components/admin/AdminPrimitives';
 import { useToast } from 'context/ToastContext';
-import { budgetLabel } from 'lib/budget.mjs';
 import {
   deleteMessage,
   listMessages,
   setMessageStatus,
 } from 'services/messagesService';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from 'i18n/paths.mjs';
 
 const FILTERS = [
   { id: 'inbox', label: 'Inbox', match: (m) => m.status !== 'archived' },
   { id: 'new', label: 'New', match: (m) => (m.status || 'new') === 'new' },
   { id: 'archived', label: 'Archived', match: (m) => m.status === 'archived' },
 ];
-
-const INQUIRY_LABELS = {
-  project: 'Project inquiry',
-  general: 'General question',
-};
 
 const formatWhen = (value) => {
   const date = value ? new Date(value) : null;
@@ -82,7 +75,7 @@ const MessagesManager = () => {
     return messages.filter((m) => {
       if (!active.match(m)) return false;
       if (!q) return true;
-      return [m.name, m.email, m.subject, m.message, m.company]
+      return [m.name, m.email, m.subject, m.message]
         .filter(Boolean)
         .some((field) => field.toLowerCase().includes(q));
     });
@@ -139,9 +132,8 @@ const MessagesManager = () => {
   return (
     <div>
       <SectionHeader
-        num="02"
         title="Messages"
-        placement={SHOW_SERVICES_AND_CONTACT_ROUTES ? '/contact-hub' : '/#contact'}
+        placement="/#contact"
         placementLabel="CONTACT FORM"
         right={
           <button type="button" onClick={load} className="a-btn a-btn-secondary">
@@ -194,9 +186,7 @@ const MessagesManager = () => {
                 title={messages.length === 0 ? 'NO MESSAGES YET' : 'NO MATCHES'}
                 description={
                   messages.length === 0
-                    ? (SHOW_SERVICES_AND_CONTACT_ROUTES
-                        ? 'Submissions from /contact-hub will appear here.'
-                        : 'Submissions from the contact form will appear here.')
+                    ? 'Submissions from the contact form will appear here.'
                     : 'No messages matched the active folder or search.'
                 }
               />
@@ -275,7 +265,7 @@ const MessagesManager = () => {
                         label={(selected.status || 'new') === 'new' ? 'Unread' : selected.status === 'archived' ? 'Archived' : 'Read'}
                       />
                       <span className="a-mono">
-                        {INQUIRY_LABELS[selected.inquiry_type] || selected.inquiry_type || 'Message'} · {formatWhen(selected.created_at)}
+                        {formatWhen(selected.created_at)}
                       </span>
                     </div>
                     <h2 dir="auto" className="a-cond text-xl">
@@ -347,30 +337,12 @@ const MessagesManager = () => {
                       </button>
                     </dd>
                   </div>
-                  {selected.company && (
-                    <div>
-                      <dt className="a-mono">Company</dt>
-                      <dd className="mt-0.5" style={{ color: 'var(--ink)' }}><bdi>{selected.company}</bdi></dd>
-                    </div>
-                  )}
                   {selected.phone && (
                     <div>
                       <dt className="a-mono">Phone</dt>
                       <dd className="mt-0.5" style={{ color: 'var(--ink)' }}>
                         <a href={`tel:${selected.phone.replace(/\s+/g, '')}`} dir="ltr">{selected.phone}</a>
                       </dd>
-                    </div>
-                  )}
-                  {selected.budget && (
-                    <div>
-                      <dt className="a-mono">Budget</dt>
-                      <dd className="mt-0.5" style={{ color: 'var(--ink)' }}><bdi>{budgetLabel(selected.budget)}</bdi></dd>
-                    </div>
-                  )}
-                  {selected.timeline && (
-                    <div>
-                      <dt className="a-mono">Timeline</dt>
-                      <dd className="mt-0.5" style={{ color: 'var(--ink)' }}><bdi>{selected.timeline}</bdi></dd>
                     </div>
                   )}
                 </dl>

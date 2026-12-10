@@ -33,6 +33,8 @@ export const projectSchema = z.object({
     .max(100, "Client name must be less than 100 characters")
     .optional()
     .nullable(),
+  role: z.string().max(120).optional().nullable().or(z.literal("")),
+  role_ar: z.string().max(120).optional().nullable().or(z.literal("")),
   technologies: z.array(z.string()).optional().default([]),
   demo_url: z
     .string()
@@ -107,9 +109,6 @@ export const contactFormSchema = z.object({
     .string()
     .min(20, "Message must be at least 20 characters")
     .max(5000, "Message must be less than 5000 characters"),
-  inquiryType: z
-    .enum(["general", "project", "collaboration", "job", "other"])
-    .optional(),
 });
 
 // ==================== AUTH SCHEMAS ====================

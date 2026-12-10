@@ -13,6 +13,8 @@ import {
   defaultStackEdges,
   displayRole,
   heroFacts,
+  heroLineCap,
+  heroLineFontSize,
   homeAbout,
   intersectsViewport,
   isDateRange,
@@ -26,7 +28,12 @@ import {
   resolveStack,
   separateBoxes,
   projectTitle,
+  activeTocSection,
+  arabicCareerGaps,
+  arabicProjectGaps,
+  htmlStatus,
   shouldServeNotFound,
+  tocScrollTop,
   sideSlogan,
   splitDisplayName,
   splitTimeline,
@@ -93,7 +100,7 @@ test('the contact panel requires name, email and message, and subject is optiona
   );
   assert.equal(sent.ok, true);
   assert.equal(sent.payload.subject, 'Website message');
-  assert.equal(sent.payload.inquiryType, 'general');
+  assert.equal(sent.payload.inquiryType, undefined);
   const named = contactPayload({ name: 'Ada', email: 'ada@example.com', subject: 'A project', message: 'Hello' });
   assert.equal(named.payload.subject, 'A project');
 });
@@ -115,6 +122,14 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
   assert.deepEqual(withPhone.map((row) => row.key), ['email', 'cv', 'linkedin', 'github', 'phone', 'whatsapp']);
   assert.equal(withPhone.find((row) => row.key === 'phone').href, 'tel:+201045678210');
   assert.match(withPhone.find((row) => row.key === 'whatsapp').href, /^https:\/\/wa\.me\/201045678210$/);
+  assert.equal(withPhone.find((row) => row.key === 'whatsapp').label, 'WhatsApp');
+  const arabic = contactRows(
+    { email: 'me@example.com', whatsapp: '+20 10 4567 8210' },
+    {},
+    { email: 'Email', phone: 'Phone', cv: 'CV' },
+    'ar',
+  );
+  assert.equal(arabic.find((row) => row.key === 'whatsapp').label, 'واتساب');
 });
 
 test('project titles and training names stay on the English field', () => {
@@ -123,6 +138,22 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('hero line font size fills the box for a wide or a narrow face', () => {
+  const css = readFileSync(new URL('../styles/style-d.css', import.meta.url), 'utf8');
+  assert.match(css, /font-size:\s*min\(14\.5cqi,\s*22vh,\s*220px\)/);
+  // 6.5em at 80px is 520px, in a 354px clip. The result must fit.
+  const wide = heroLineFontSize(80, 80 * 6.5, 354, heroLineCap(354, 844));
+  assert.ok(wide * 6.5 <= 354, `wide face overflows: ${wide}`);
+  // 4.53em at the conservative 14.5cqi size still grows toward the box.
+  const start = 354 * 0.145;
+  const narrow = heroLineFontSize(start, start * 4.53, 354, heroLineCap(354, 844));
+  assert.ok(narrow > start);
+  assert.ok(narrow * 4.53 <= 354);
+  assert.equal(heroLineFontSize(40, 80, 400, 50), 50);
+  assert.equal(heroLineFontSize(50, 100, 100, 320), 50);
+  assert.equal(heroLineFontSize(0, 100, 100), 0);
 });
 
 test('one freelance entry shows Experience with the date kept together', () => {
@@ -334,6 +365,55 @@ test('unknown and hidden paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/projects'), false);
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
   assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});
+
+test('sticky toc picks the section that has reached the bar and scrolls under it', () => {
+  const sections = [
+    { id: 'one', top: 80 },
+    { id: 'two', top: 40 },
+    { id: 'three', top: 400 },
+  ];
+  assert.equal(activeTocSection(sections, 48), 'two');
+  assert.equal(activeTocSection([{ id: 'one', top: 200 }], 48), 'one');
+  assert.equal(activeTocSection([], 48), '');
+  assert.equal(tocScrollTop(500, 200, 64), 620);
+  assert.equal(tocScrollTop(10, 0, 64), 0);
+});
+
+test('missing project uuids are 404 and a failed lookup stays 200', () => {
+  const id = 'f2827b86-4d58-4c8b-9a39-6991d11dc167';
+  assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: false }), 404);
+  assert.equal(htmlStatus({ pathname: `/ar/projects/${id}`, projectExists: false }), 404);
+  assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: true }), 200);
+  assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: null }), 200);
+  assert.equal(htmlStatus({ pathname: '/missing', projectExists: null }), 404);
+  assert.equal(htmlStatus({ pathname: '/projects', projectExists: null }), 200);
+  assert.equal(htmlStatus({ pathname: '/projects/not-a-real-id' }), 404);
+  assert.equal(htmlStatus({ pathname: '/ar/projects/not-a-real-id' }), 404);
+});
+
+test('arabic parity ignores English titles, clients, tech names, and education names', () => {
+  assert.deepEqual(arabicProjectGaps({
+    title: 'LMS',
+    client: 'ITI',
+    description: 'A system',
+    description_ar: 'نظام',
+    technologies: ['React', 'C#'],
+    content_sections: [{ title: 'Overview', title_ar: 'نظرة', content: 'Built it', content_ar: 'تم' }],
+  }), []);
+  assert.deepEqual(arabicProjectGaps({ title: 'LMS', description: 'A system' }), ['description']);
+  const gaps = arabicCareerGaps({
+    philosophy: 'Build carefully',
+    philosophy_ar: 'أبني بعناية',
+    timeline: [
+      { title: '.NET Track', company: 'DEPI', description: 'Nine months', description_ar: 'تسعة أشهر' },
+      { title: 'Developer', company: 'Acme', description: 'Built APIs' },
+    ],
+  });
+  assert.deepEqual(gaps.filter((path) => path.startsWith('timeline[0]')), []);
+  assert.ok(gaps.includes('timeline[1].title'));
+  assert.ok(gaps.includes('timeline[1].company'));
+  assert.ok(gaps.includes('timeline[1].description'));
 });
 
 test('isUuid recognizes valid UUIDs and rejects invalid project ids', () => {

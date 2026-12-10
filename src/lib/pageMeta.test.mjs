@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternateUrls, canonicalUrl, resolveRouteMeta, formatPageTitle } from './pageMeta.js';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
+import { alternateUrls, canonicalUrl, formatPageTitle, personJsonLd, resolveRouteMeta } from './pageMeta.js';
 
 test('canonical URL stays in the page language', () => {
   assert.equal(canonicalUrl('/'), 'https://moatazz.site/');
@@ -29,21 +28,31 @@ test('route meta resolves in both languages; unknown /ar paths are 404s', () => 
   assert.equal(resolveRouteMeta('/ar/login').noindex, true);
   assert.equal(resolveRouteMeta('/ar/login').page, 'meta.notFound.page');
   assert.equal(resolveRouteMeta('/login').page, 'meta.login.page');
-  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
-    assert.equal(resolveRouteMeta('/ar/contact-hub').page, 'meta.contact.page');
-    assert.equal(resolveRouteMeta('/ar/services').page, 'meta.services.page');
-  } else {
-    assert.equal(resolveRouteMeta('/services').page, 'meta.notFound.page');
-    assert.equal(resolveRouteMeta('/ar/services').page, 'meta.notFound.page');
-    assert.equal(resolveRouteMeta('/contact-hub').page, 'meta.notFound.page');
-    assert.equal(resolveRouteMeta('/ar/contact-hub').page, 'meta.notFound.page');
-    assert.equal(resolveRouteMeta('/services').noindex, true);
-    assert.equal(resolveRouteMeta('/ar/contact-hub').noindex, true);
-  }
+  assert.equal(resolveRouteMeta('/services').page, 'meta.notFound.page');
+  assert.equal(resolveRouteMeta('/ar/services').page, 'meta.notFound.page');
+  assert.equal(resolveRouteMeta('/contact-hub').page, 'meta.notFound.page');
+  assert.equal(resolveRouteMeta('/ar/contact-hub').page, 'meta.notFound.page');
+  assert.equal(resolveRouteMeta('/services').noindex, true);
+  assert.equal(resolveRouteMeta('/ar/contact-hub').noindex, true);
   assert.equal(resolveRouteMeta('/services-manager').noindex, true);
 });
 
 test('page title', () => {
-  assert.equal(formatPageTitle(null, { full_name: 'A', title: 'B' }), 'A — B');
-  assert.equal(formatPageTitle('X', null, { name: 'N', role: 'R' }), 'X — N | R');
+  assert.equal(formatPageTitle(null, { full_name: 'A', title: 'B' }), 'A | B');
+  assert.equal(formatPageTitle('X', null, { name: 'N', role: 'R' }), 'X | N');
+  assert.equal(formatPageTitle(null, { full_name: 'Moataz Mohammed', title: 'Full Stack Developer' }), 'Moataz Mohammed | Full-Stack .NET Developer');
+});
+
+test('person json-ld uses the profile role and the short intro, not the tagline', () => {
+  const data = personJsonLd({
+    full_name: 'Moataz Mohammed',
+    title: 'Full Stack Developer',
+    tagline: "Let's Build What You Imagine",
+    intro: 'I build web applications with ASP.NET Core.',
+    hero_bio: 'Short intro.',
+    bio: 'A much longer biography that should not be the description.',
+  }, {});
+  const person = data['@graph'][0];
+  assert.equal(person.jobTitle, 'Full-Stack .NET Developer');
+  assert.equal(person.description, 'Short intro.');
 });

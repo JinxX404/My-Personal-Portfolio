@@ -1,9 +1,9 @@
-import { languageFromPath, localizePath, stripLanguage, isLocalizedPath, SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
+import { languageFromPath, localizePath, stripLanguage, isLocalizedPath } from '../i18n/paths.mjs';
 import { CANONICAL_ROLE, displayRole } from './styleD.mjs';
 
 export const SITE_ORIGIN = 'https://moatazz.site';
 
-const TEMPLATE_KEYWORDS = 'web developer, designer, react, nodejs';
+const TEMPLATE_KEYWORDS = 'Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt';
 
 // `page` and `description` are i18n keys (see src/i18n/messages.mjs).
 const ROUTES = [
@@ -24,18 +24,6 @@ const ROUTES = [
     page: 'meta.about.page',
     description: 'meta.about.description',
   },
-  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [
-    {
-      match: (pathname) => pathname.startsWith('/contact-hub'),
-      page: 'meta.contact.page',
-      description: 'meta.contact.description',
-    },
-    {
-      match: (pathname) => pathname === '/services' || pathname === '/services/',
-      page: 'meta.services.page',
-      description: 'meta.services.description',
-    },
-  ] : []),
   {
     match: (pathname) =>
       /^\/projects\/[^/]+/.test(pathname) || pathname.startsWith('/case-study-detail'),
@@ -84,8 +72,8 @@ export function resolveRouteMeta(pathname) {
 export function formatPageTitle(page, profile, defaults = {}) {
   const name = profile?.full_name?.trim() || defaults.name || 'Moataz Mohammed';
   const role = displayRole(profile?.title, defaults.role || CANONICAL_ROLE);
-  if (!page) return `${name} — ${role}`;
-  return `${page} — ${name} | ${role}`;
+  if (!page) return `${name} | ${role}`;
+  return `${page} | ${name}`;
 }
 
 // Old addresses that redirect in the router. Canonical links always use the new one.
@@ -145,8 +133,11 @@ export function personJsonLd(profile, socialLinks) {
     name,
     url: `${SITE_ORIGIN}/`,
   };
-  if (profile?.title) person.jobTitle = profile.title.trim();
-  if (profile?.bio) person.description = profile.bio.trim();
+  person.jobTitle = displayRole(profile?.title || profile?.role, CANONICAL_ROLE);
+  const short = [profile?.hero_bio, profile?.intro]
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .find(Boolean);
+  if (short) person.description = short;
   const image = profile?.avatar ? absoluteHttpsUrl(profile.avatar, '') : '';
   if (image && image !== SITE_ORIGIN) person.image = image;
   if (sameAs.length) person.sameAs = sameAs;

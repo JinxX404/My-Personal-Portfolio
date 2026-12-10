@@ -6,17 +6,12 @@ export const DEFAULT_LANGUAGE = 'en';
 export const RTL_LANGUAGES = new Set(['ar']);
 export const LANGUAGE_STORAGE_KEY = 'portfolio-language';
 
-// Standalone /services and /contact-hub routes are temporarily hidden while
-// keeping their page modules intact. Flip to true to re-enable them.
-export const SHOW_SERVICES_AND_CONTACT_ROUTES = false;
-
 // Public pages that exist in both languages. Admin, login and the old redirect
-// addresses stay English-only.
+// addresses stay English-only. /services and /contact-hub are not pages.
 const LOCALIZED_PATTERNS = [
   /^\/$/,
   /^\/projects(\/[^/]+)?\/?$/,
   /^\/about-story\/?$/,
-  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [/^\/contact-hub\/?$/, /^\/services\/?$/] : []),
 ];
 
 export function languageFromPath(pathname = '/') {

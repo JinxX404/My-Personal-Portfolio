@@ -4,7 +4,7 @@ import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { listMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
 import { useSkills } from 'context/SkillsContext';
-import { fetchAllFaqs, fetchAllServices } from 'services/servicesService';
+import { fetchAllServices } from 'services/servicesService';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
 
 import RecentActivity from './components/RecentActivity';
@@ -30,15 +30,13 @@ const AdminDashboard = () => {
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [services, setServices] = useState([]);
-  const [faqs, setFaqs] = useState([]);
 
-  // Services and FAQ feed the Arabic checklist and state strip.
+  // Services feed the Arabic checklist and state strip.
   useEffect(() => {
     let active = true;
-    Promise.all([fetchAllServices(), fetchAllFaqs()]).then(([s, f]) => {
+    fetchAllServices().then((s) => {
       if (!active) return;
       setServices(s.success ? s.data : []);
-      setFaqs(f.success ? f.data : []);
     });
     return () => { active = false; };
   }, []);
@@ -68,8 +66,8 @@ const AdminDashboard = () => {
   }), [projects, messages, services]);
 
   const arMissingCount = useMemo(
-    () => arabicGaps({ projects, settings, skillCategories, services, faqs }).length,
-    [projects, settings, skillCategories, services, faqs]
+    () => arabicGaps({ projects, settings, skillCategories, services }).length,
+    [projects, settings, skillCategories, services]
   );
 
   // Project edits and incoming messages in one timeline, newest first.
@@ -101,7 +99,6 @@ const AdminDashboard = () => {
   return (
     <div>
       <SectionHeader
-        num="00"
         title="Overview"
         placement="/"
         placementLabel="LIVE PORTFOLIO"
@@ -134,7 +131,7 @@ const AdminDashboard = () => {
           <strong style={metrics.newMessages > 0 ? { color: 'var(--acc)' } : undefined}>
             {loadingValue(metrics.newMessages, messagesLoading)}
           </strong>
-          <span>Unread Inbox</span>
+          <span>Unread Messages</span>
         </Link>
         <Link to="/admin/services" className="a-strip-item">
           <strong>{metrics.servicesLive}</strong>
@@ -151,19 +148,17 @@ const AdminDashboard = () => {
       {/* 01 Needs Attention */}
       <section id="needs-attention" className="mb-10">
         <SectionHeader
-          num="01"
           title="Needs Attention"
           placement="/ar"
           placementLabel="ARABIC SITE"
         />
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
           <ContentChecklist projects={projects} profile={profile} careerData={careerData} />
           <ArabicChecklist
             projects={projects}
             settings={settings}
             skillCategories={skillCategories}
             services={services}
-            faqs={faqs}
           />
         </div>
       </section>
@@ -171,7 +166,6 @@ const AdminDashboard = () => {
       {/* 02 Recent Changes */}
       <section>
         <SectionHeader
-          num="02"
           title="Recent Changes"
           right={
             <Link to="/admin/projects" className="a-btn a-btn-ghost">

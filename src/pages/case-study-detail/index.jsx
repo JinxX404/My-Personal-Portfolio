@@ -1,20 +1,18 @@
 import React, { useState, useLayoutEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useProjects } from "context/ProjectsContext";
-import { usePortfolioSettings } from "context/PortfolioSettingsContext";
 import CaseStudyView from "./CaseStudyView";
 import { coverForProject, projectShareImage } from "lib/projectMedia";
-import { jobTitle, projectDuration } from "lib/styleD.mjs";
+import { projectDuration } from "lib/styleD.mjs";
 import { useI18n } from "i18n/I18nContext";
-import { localizeProject } from "i18n/content.mjs";
+import { localizeProject, pick } from "i18n/content.mjs";
 
 // Shape a project record for the detail page, in the page language (Arabic
 // fields on /ar where filled in, English otherwise).
-const toCaseStudy = (raw, lang, profile) => {
+const toCaseStudy = (raw, lang) => {
   const project = localizeProject(raw, lang);
-  const role = typeof project.role === "string" && project.role.trim()
-    ? project.role.trim()
-    : jobTitle(profile, lang);
+  const englishRole = typeof raw.role === "string" ? raw.role.trim() : "";
+  const role = englishRole ? String(pick(raw, "role", lang) || englishRole).trim() : "";
   return {
     id: project.id,
     title: project.title || "",
@@ -35,7 +33,6 @@ const toCaseStudy = (raw, lang, profile) => {
       : [],
     category: project.category,
     categoryKey: raw.category,
-    status: project.status,
     heroImage: coverForProject(project),
     shareImage: projectShareImage(project, lang),
     description: project.description,
@@ -43,36 +40,10 @@ const toCaseStudy = (raw, lang, profile) => {
     metaDescription: project.meta_description,
     repositoryUrl: project.repository_url,
     demoUrl: project.demo_url,
-    enableCaseStudy: project.enable_case_study || false,
-    problem: project.problem,
-    solution: project.solution,
-    results: project.results,
     content_sections: project.content_sections || [],
     hero_images: project.hero_images || [],
     screenshots: project.screenshots || [],
     mockups: project.mockups || [],
-    gallery: Array.isArray(project.screenshots)
-      ? project.screenshots.map((img, idx) => ({
-          id: idx + 1,
-          title:
-            typeof img === "object"
-              ? img.caption
-              : "",
-          image: typeof img === "object" ? img.url : img,
-          type: "desktop",
-        }))
-      : [],
-    testimonial:
-      Array.isArray(project.testimonials) &&
-      project.testimonials.length > 0
-        ? {
-            quote: project.testimonials[0].content || project.testimonials[0].quote,
-            author: project.testimonials[0].name,
-            role: project.testimonials[0].role || "",
-            company: project.testimonials[0].company || "",
-            avatar: project.testimonials[0].avatar || null,
-          }
-        : null,
   };
 };
 
@@ -80,7 +51,6 @@ const CaseStudyDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { getProjectById, projects } = useProjects();
-  const { profile } = usePortfolioSettings();
   const { t, lp, lang } = useI18n();
 
   // Start from the project the app already holds (list cache), so opening a
@@ -153,8 +123,8 @@ const CaseStudyDetail = () => {
   }, [id, getProjectById, navigate, reloadKey]);
 
   const caseStudy = useMemo(
-    () => (rawProject ? toCaseStudy(rawProject, lang, profile) : null),
-    [rawProject, lang, profile]
+    () => (rawProject ? toCaseStudy(rawProject, lang) : null),
+    [rawProject, lang]
   );
 
   return (

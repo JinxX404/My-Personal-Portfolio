@@ -509,7 +509,7 @@ html.dark .a-site select {
 .a-strip-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  gap: 16px 24px;
   padding: 14px 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -573,11 +573,13 @@ html.dark .a-site select {
   }
 
   .a-row {
-    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
   }
 
   .a-row-actions {
-    grid-column: 2;
-    justify-self: start;
+    grid-column: auto;
+    justify-self: end;
+    white-space: nowrap;
   }
 }

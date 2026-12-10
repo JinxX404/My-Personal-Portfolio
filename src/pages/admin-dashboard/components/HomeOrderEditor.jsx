@@ -103,7 +103,7 @@ const HomeOrderEditor = () => {
       </div>
 
       {groups[group].length === 0 ? (
-        <p className="a-mono py-6 text-center">Empty slot — move a project here</p>
+        <p className="a-mono py-6 text-center">Empty slot. Move a project here.</p>
       ) : (
         <ul>
           {groups[group].map((id, index) => (

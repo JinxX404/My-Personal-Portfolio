@@ -3,6 +3,7 @@ import BilingualField from 'components/admin/BilingualField';
 
 const PROJECT_TYPES = [
   'Web Application',
+  'Website',
   'Mobile App',
   'Desktop Software',
   'API Development',
@@ -48,6 +49,20 @@ const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
           onChangeAr={(value) => handleInputChange('client_ar', value)}
           placeholder="Client or company name"
           placeholderAr="اسم العميل أو الشركة"
+        />
+
+        <BilingualField
+          className="md:col-span-2"
+          mode={langMode}
+          label="Role on this project"
+          hint="(leave blank to hide the Role row)"
+          value={formData?.role}
+          valueAr={formData?.role_ar}
+          onChange={(value) => handleInputChange('role', value)}
+          onChangeAr={(value) => handleInputChange('role_ar', value)}
+          placeholder="e.g. Backend engineer"
+          placeholderAr="الدور في هذا المشروع"
+          maxLength={120}
         />
 
         <div>

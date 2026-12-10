@@ -106,7 +106,6 @@ const ProjectsManager = () => {
   return (
     <div>
       <SectionHeader
-        num="01"
         title="Projects"
         placement="/projects"
         placementLabel="PROJECTS DIRECTORY"

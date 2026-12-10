@@ -1,6 +1,5 @@
 // Pure helpers for the style D public site. No React, so node tests can import them.
-import { pick, translateTerm } from '../i18n/content.mjs';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
+import { CAREER_SPEC, missingArabic, pick, PROJECT_SPEC, translateTerm } from '../i18n/content.mjs';
 import { safeHref } from './safeUrl.js';
 import { whatsappUrl } from './whatsapp.mjs';
 
@@ -36,6 +35,34 @@ export function normalizeTechName(value) {
   text = text.replace(/\bc\s*#(?!\w)|\bcsharp\b/gi, 'C#');
   text = text.replace(/(^|[^A-Za-z.])\.?\s*net\b/gi, (_, pre) => `${pre}.NET`);
   return text;
+}
+
+/** Largest font-size the hero fit may use. The line box is reserved at this size. */
+export const HERO_LINE_CAP = { ratio: 0.32, vh: 0.26, max: 320 };
+
+export function heroLineCap(containerWidth, viewportHeight) {
+  const width = Number(containerWidth);
+  const height = Number(viewportHeight);
+  const fromWidth = width > 0 ? width * HERO_LINE_CAP.ratio : Infinity;
+  const fromHeight = height > 0 ? height * HERO_LINE_CAP.vh : Infinity;
+  const cap = Math.min(fromWidth, fromHeight, HERO_LINE_CAP.max);
+  return Number.isFinite(cap) ? cap : 0;
+}
+
+/**
+ * Font size that makes one nowrap line fill its box without overflowing.
+ * scrollWidth and clientWidth are the same box (padding included), so the
+ * ratio stays valid when padding is in em. A half pixel is left inside the clip.
+ */
+export function heroLineFontSize(fontSize, scrollWidth, clientWidth, cap = 0) {
+  const size = Number(fontSize);
+  const scroll = Number(scrollWidth);
+  const box = Number(clientWidth);
+  if (!(size > 0) || !(scroll > 0) || !(box > 0)) return size > 0 ? size : 0;
+  if (Math.abs(scroll - box) <= 0.5) return cap > 0 ? Math.min(size, cap) : size;
+  const next = size * Math.max(0, box - 0.5) / scroll;
+  const limited = cap > 0 ? Math.min(next, cap) : next;
+  return Math.round(limited * 100) / 100;
 }
 
 export function splitDisplayName(fullName, fallback = 'Moataz Mohammed') {
@@ -101,7 +128,7 @@ export function heroFacts(profile, lang, labels) {
   ].filter(([, value]) => value);
 }
 
-/** "Assiut, Egypt · 3 years of experience" for the mobile hero. Either half can be missing. */
+/** "Assiut, Egypt · 2 years of experience" for the mobile hero. Either half can be missing. */
 export function mobileFactLine(profile, lang) {
   const place = locationLabel(profile, lang);
   const detail = experienceDetail(profile, lang);
@@ -245,7 +272,7 @@ function formatUnit(count, unit, lang) {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
-/** Human-readable project duration, preferring an explicit duration or formatting start_date–end_date. */
+/** Human-readable project duration, preferring an explicit duration or formatting start_date to end_date. */
 export function projectDuration(project, lang = 'en') {
   const explicit = typeof project?.duration === 'string' ? project.duration.trim() : '';
   if (explicit) return explicit;
@@ -340,7 +367,7 @@ function phoneLink(raw) {
  * Contact rows in the approved order. A row is omitted when its value is empty.
  * The number is whatever the admin saved. Nothing here is a real phone number.
  */
-export function contactRows(profile, social, labels) {
+export function contactRows(profile, social, labels, lang = 'en') {
   const rows = [];
   const email = String(profile?.email || '').trim();
   if (email && email.includes('@')) {
@@ -357,7 +384,7 @@ export function contactRows(profile, social, labels) {
   const whatsapp = whatsappUrl(profile?.whatsapp || '');
   if (whatsapp) {
     const shown = phoneLink(profile.whatsapp);
-    rows.push({ key: 'whatsapp', label: 'WhatsApp', href: whatsapp, value: shown?.display || String(profile.whatsapp).trim() });
+    rows.push({ key: 'whatsapp', label: lang === 'ar' ? 'واتساب' : 'WhatsApp', href: whatsapp, value: shown?.display || String(profile.whatsapp).trim() });
   }
   return rows;
 }
@@ -551,7 +578,6 @@ export function contactPayload(fields, { subjectFallback = 'Website message', ca
       email,
       subject,
       message,
-      inquiryType: 'general',
       turnstileToken: String(fields?.turnstileToken || '').trim(),
     },
   };
@@ -578,12 +604,6 @@ const APP_ROUTES = [
   /^\/ar\/projects\/[^/]+\/?$/,
   /^\/about-story\/?$/,
   /^\/ar\/about-story\/?$/,
-  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [
-    /^\/contact-hub\/?$/,
-    /^\/ar\/contact-hub\/?$/,
-    /^\/services\/?$/,
-    /^\/ar\/services\/?$/,
-  ] : []),
   /^\/login\/?$/,
   /^\/forgot-password\/?$/,
   /^\/homepage\/?$/,
@@ -614,6 +634,69 @@ export function isAppRoute(pathname = '/') {
 export function shouldServeNotFound(pathname = '/') {
   if (isStaticAssetPath(pathname)) return false;
   return !isAppRoute(pathname);
+}
+
+/**
+ * Status for an HTML document.
+ * `projectExists`: true = a public project row, false = confirmed missing,
+ * null = not a project URL or the lookup failed (do not force 404).
+ */
+function projectSlug(pathname = '/') {
+  const path = String(pathname).split('?')[0].replace(/\/+$/, '') || '/';
+  const match = path.match(/^\/(?:ar\/)?projects\/([^/]+)$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+export function htmlStatus({ pathname = '/', projectExists = null } = {}) {
+  const slug = projectSlug(pathname);
+  if (slug && !isUuid(slug)) return 404;
+  if (projectExists === false) return 404;
+  return shouldServeNotFound(pathname) ? 404 : 200;
+}
+
+/** Space between the sticky section bar and the chapter title it scrolls to. */
+export const TOC_GAP = 16;
+
+/** Section id whose top has reached the sticky bar. `sections` are { id, top }. */
+export function activeTocSection(sections, barHeight = 0, slack = TOC_GAP) {
+  const list = Array.isArray(sections) ? sections.filter((section) => section && section.id) : [];
+  let current = list[0]?.id || '';
+  for (const section of list) {
+    if (typeof section.top === 'number' && section.top <= barHeight + slack) current = section.id;
+  }
+  return current;
+}
+
+/** Document scroll position that places a section just under the sticky bar, with breathing room. */
+export function tocScrollTop(sectionTop, scrollY, barHeight = 0, gap = TOC_GAP) {
+  return Math.max(0, Number(sectionTop) + Number(scrollY) - (Number(barHeight) || 0) - (Number(gap) || 0));
+}
+
+const ENGLISH_PROJECT_FIELDS = new Set(['title', 'client', 'problem', 'solution', 'results']);
+
+/** Arabic gaps for a project. Titles, client names, and tech names stay English. */
+export function arabicProjectGaps(project) {
+  const spec = {
+    fields: (PROJECT_SPEC.fields || []).filter((field) => !ENGLISH_PROJECT_FIELDS.has(field)),
+    lists: { content_sections: PROJECT_SPEC.lists?.content_sections || ['title', 'content'] },
+  };
+  return missingArabic(project, spec);
+}
+
+/** Arabic gaps for career data. Education names (ITI, degrees, universities) stay English. */
+export function arabicCareerGaps(career) {
+  const missing = missingArabic(career, CAREER_SPEC);
+  const items = Array.isArray(career?.timeline) ? career.timeline : [];
+  return missing.filter((path) => {
+    const match = /^timeline\[(\d+)\]\.(title|company)$/.exec(path);
+    if (!match) return true;
+    return timelineKind(items[Number(match[1])]) !== 'education';
+  });
 }
 
 const LATIN_CHAR = /[A-Za-z0-9]/;
@@ -682,7 +765,7 @@ function latinStart(value, from) {
 }
 
 /**
- * Split prose so Latin terms, including date ranges like "Oct. 2025 – Aug. 2026",
+ * Split prose so Latin terms, including date ranges like "Oct. 2025 to Aug. 2026",
  * stay one left-to-right run inside Arabic text.
  */
 export function bidiSegments(text) {

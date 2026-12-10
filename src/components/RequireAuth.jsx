@@ -46,7 +46,7 @@ const RequireAuth = ({ children }) => {
           style={{ borderColor: 'var(--a-warn)', color: 'var(--a-warn)', background: 'var(--card)' }}
           role="status"
         >
-          DEV MODE — SUPABASE AUTH BYPASSED LOCALLY (SET VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY TO ENABLE)
+          DEV MODE: SUPABASE AUTH BYPASSED LOCALLY (SET VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY TO ENABLE)
         </div>
         {children}
       </div>

@@ -98,14 +98,37 @@ export function buildPreview({ pathname = '/', settings = null, project } = {}) 
     }
   }
 
+  const siteName = profile.full_name || site.site_title;
+  const titledProfile = siteName ? { ...profile, full_name: siteName } : profile;
   if (!noindex && stripLanguage(pathname) === '/') {
     jsonLd = personJsonLd(profile, settings?.social_links);
+    if (seo.meta_description || site.site_description) {
+      description = seo.meta_description || site.site_description;
+    }
   }
+  if (projectId && project && isPublicProject(project)) {
+    const local = localizeProject(project, lang);
+    jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': project.repository_url ? 'SoftwareSourceCode' : 'CreativeWork',
+      name: local.meta_title || local.title || page,
+      ...(description ? { description } : {}),
+      url: canonicalUrl(pathname),
+      inLanguage: lang,
+      author: { '@id': 'https://moatazz.site/#person' },
+      ...(project.repository_url ? { codeRepository: project.repository_url } : {}),
+    };
+  }
+
+  const title = (!projectId && route.isHome && seo.meta_title)
+    ? seo.meta_title
+    : formatPageTitle(page, titledProfile, defaults);
 
   return {
     lang,
     dir: directionFor(lang),
-    title: formatPageTitle(page, profile, defaults),
+    title,
+    h1: page || title,
     description: clip(description || seo.meta_description || site.site_description || text(lang, 'meta.fallbackDescription')),
     keywords: publicKeywords(site.site_keywords),
     url: canonicalUrl(pathname),
@@ -130,7 +153,6 @@ export function renderHeadTags(p) {
     `<title>${escapeAttr(p.title)}</title>`,
     meta('name', 'description', p.description),
   ];
-  if (p.keywords) tags.push(meta('name', 'keywords', p.keywords));
   tags.push(
     meta('property', 'og:title', p.title),
     meta('property', 'og:description', p.description),
@@ -179,5 +201,34 @@ export function injectHead(html, preview) {
   const head = `${HEAD_START}\n    ${renderHeadTags(preview)}\n    `;
   let out = html.slice(0, start) + head + html.slice(end);
   out = out.replace(/<html\b[^>]*>/i, `<html lang="${preview.lang}" dir="${preview.dir}">`);
+  // Inside #root so React replaces it on mount. Crawlers that skip JS still see the heading.
+  if (out.includes('<div id="root">') && !out.includes('id="crawler-summary"')) {
+    out = out.replace('<div id="root">', `<div id="root"><div id="crawler-summary">${crawlerMarkup(preview)}</div>`);
+  }
+  out = out.replace(
+    /<noscript>[\s\S]*?<\/noscript>/,
+    '<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>',
+  );
   return out;
+}
+
+/** Public links a crawler can follow without running JavaScript. */
+export function crawlerLinks(lang) {
+  const items = [
+    ['d.home', '/'],
+    ['d.work', '/projects'],
+    ['meta.about.page', '/about-story'],
+  ];
+  return items.map(([key, path]) => ({
+    href: lang === 'ar' ? (path === '/' ? '/ar' : `/ar${path}`) : path,
+    label: text(lang, key),
+  }));
+}
+
+function crawlerMarkup(preview) {
+  const links = crawlerLinks(preview.lang)
+    .map((item) => `<a href="${escapeAttr(item.href)}">${escapeAttr(item.label)}</a>`)
+    .join(' ');
+  const title = escapeAttr(preview.h1 || preview.title);
+  return `<h1>${title}</h1><p>${escapeAttr(preview.description || '')}</p><nav>${links}</nav>`;
 }

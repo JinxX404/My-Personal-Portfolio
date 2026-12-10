@@ -112,25 +112,7 @@ export const fetchProjectById = async (projectId) => {
   }
 };
 
-export const fetchProjectBySlug = async (slug) => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("*")
-      .eq("title", slug)
-      .single();
-
-    return formatSupabaseResponse(data, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-const HOME_COLUMNS = ['home_placement', 'home_order'];
+const OPTIONAL_COLUMNS = ['home_placement', 'home_order', 'role', 'role_ar'];
 
 /** Migration 011 is optional. A missing home_* column is stripped and the save is retried. */
 async function writeProjectRow(row, write) {
@@ -139,7 +121,7 @@ async function writeProjectRow(row, write) {
   if (!result?.error || !/PGRST204|column/i.test(text)) return result;
   const next = { ...row };
   let changed = false;
-  for (const key of HOME_COLUMNS) {
+  for (const key of OPTIONAL_COLUMNS) {
     if (key in next && text.includes(key)) {
       delete next[key];
       changed = true;
@@ -227,12 +209,6 @@ export const publishProject = async (projectId) => {
   });
 };
 
-export const markProjectInProgress = async (projectId) => {
-  return updateProject(projectId, {
-    publishing_status: "in_progress",
-  });
-};
-
 export const unpublishProject = async (projectId) => {
   return updateProject(projectId, {
     publishing_status: "draft",
@@ -257,80 +233,6 @@ export const deleteProject = async (projectId) => {
       .eq("id", projectId);
 
     return formatSupabaseResponse({ deleted: true }, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-// ==================== STATISTICS ====================
-
-export const getProjectStats = async () => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("status, publishing_status, featured");
-
-    if (error) {
-      return formatSupabaseResponse(null, error);
-    }
-
-    const stats = {
-      total: data.length,
-      published: data.filter((p) => p.publishing_status === "published").length,
-      draft: data.filter((p) => p.publishing_status === "draft").length,
-      featured: data.filter((p) => p.featured).length,
-      inProgress: data.filter((p) => p.status === "in-progress").length,
-      completed: data.filter((p) => p.status === "completed").length,
-    };
-
-    return { success: true, data: stats };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-// ==================== SEARCH & FILTER ====================
-
-export const searchProjects = async (searchTerm) => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("*")
-      .or(`title.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%`)
-      .order("created_at", { ascending: false });
-
-    return formatSupabaseResponse(data, error);
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
-
-export const getProjectCategories = async () => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: "Supabase not configured" };
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("category")
-      .not("category", "is", null);
-
-    if (error) {
-      return formatSupabaseResponse(null, error);
-    }
-
-    // Get unique categories
-    const categories = [...new Set(data.map((p) => p.category))];
-    return { success: true, data: categories };
   } catch (error) {
     return { success: false, error: error.message };
   }

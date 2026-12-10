@@ -18,7 +18,7 @@ const SiteSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.site_title_ar}
           onChange={(value) => onChange({ ...settings, site_title: value })}
           onChangeAr={(value) => onChange({ ...settings, site_title_ar: value })}
-          placeholder="My Portfolio"
+          placeholder="Portfolio"
           placeholderAr="عنوان الموقع"
         />
 
@@ -31,7 +31,7 @@ const SiteSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.site_description_ar}
           onChange={(value) => onChange({ ...settings, site_description: value })}
           onChangeAr={(value) => onChange({ ...settings, site_description_ar: value })}
-          placeholder="Welcome to my portfolio showcasing creative development work..."
+          placeholder="Portfolio of Moataz Mohammed, a Full-Stack .NET Developer."
           placeholderAr="وصف الموقع بالعربية..."
         />
 
@@ -44,7 +44,7 @@ const SiteSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
             type="text"
             value={settings.site_keywords || ''}
             onChange={(e) => onChange({ ...settings, site_keywords: e.target.value })}
-            placeholder="web developer, software engineer, react, nodejs"
+            placeholder="Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt"
           />
         </div>
       </div>

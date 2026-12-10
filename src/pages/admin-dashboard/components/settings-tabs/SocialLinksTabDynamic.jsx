@@ -6,9 +6,16 @@ const SocialLinksTabDynamic = ({ settings, onChange }) => {
   const [newLinkLabel, setNewLinkLabel] = useState('');
   const [newLinkUrl, setNewLinkUrl] = useState('');
 
-  const linksArray = Object.entries(settings || {})
-    .filter(([, value]) => value !== '')
+  const PINNED = ['github', 'leetcode', 'linkedin', 'email'];
+  const pinned = PINNED.map((key) => ({
+    key,
+    url: settings?.[key] || '',
+    platform: detectSocialPlatform(settings?.[key] || '', key),
+  }));
+  const extras = Object.entries(settings || {})
+    .filter(([key, value]) => value && !PINNED.includes(key) && !/email|mail/i.test(key))
     .map(([key, url]) => ({ key, url, platform: detectSocialPlatform(url, key) }));
+  const linksArray = [...pinned, ...extras];
 
   const handleAddLink = () => {
     if (!newLinkUrl.trim()) return;
@@ -98,15 +105,17 @@ const SocialLinksTabDynamic = ({ settings, onChange }) => {
               </div>
 
               <div className="a-row-actions flex items-center gap-2">
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="a-btn a-btn-ghost"
-                  title="Open link"
-                >
-                  Test ↗
-                </a>
+                {url ? (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="a-btn a-btn-ghost"
+                    title="Open link"
+                  >
+                    Test ↗
+                  </a>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => handleRemoveLink(key)}
