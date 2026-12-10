@@ -37,6 +37,34 @@ export function normalizeTechName(value) {
   return text;
 }
 
+/** Largest font-size the hero fit may use. The line box is reserved at this size. */
+export const HERO_LINE_CAP = { ratio: 0.32, vh: 0.26, max: 320 };
+
+export function heroLineCap(containerWidth, viewportHeight) {
+  const width = Number(containerWidth);
+  const height = Number(viewportHeight);
+  const fromWidth = width > 0 ? width * HERO_LINE_CAP.ratio : Infinity;
+  const fromHeight = height > 0 ? height * HERO_LINE_CAP.vh : Infinity;
+  const cap = Math.min(fromWidth, fromHeight, HERO_LINE_CAP.max);
+  return Number.isFinite(cap) ? cap : 0;
+}
+
+/**
+ * Font size that makes one nowrap line fill its box without overflowing.
+ * scrollWidth and clientWidth are the same box (padding included), so the
+ * ratio stays valid when padding is in em. A half pixel is left inside the clip.
+ */
+export function heroLineFontSize(fontSize, scrollWidth, clientWidth, cap = 0) {
+  const size = Number(fontSize);
+  const scroll = Number(scrollWidth);
+  const box = Number(clientWidth);
+  if (!(size > 0) || !(scroll > 0) || !(box > 0)) return size > 0 ? size : 0;
+  if (Math.abs(scroll - box) <= 0.5) return cap > 0 ? Math.min(size, cap) : size;
+  const next = size * Math.max(0, box - 0.5) / scroll;
+  const limited = cap > 0 ? Math.min(next, cap) : next;
+  return Math.round(limited * 100) / 100;
+}
+
 export function splitDisplayName(fullName, fallback = 'Moataz Mohammed') {
   const name = (typeof fullName === 'string' && fullName.trim()) || fallback;
   const parts = name.split(/\s+/).filter(Boolean);

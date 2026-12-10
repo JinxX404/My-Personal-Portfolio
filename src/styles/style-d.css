@@ -1301,25 +1301,36 @@ html[lang="ar"] .d-about-page > .d-tagline {
   .d-case-toc .ind { transition: none; }
 }
 
-/* English hero name. Size it from the container so MOHAMMED fits, and keep a
-   little padding inside the reveal mask so the resting glyph edges are not
-   cut. Arabic sizes above are unchanged. */
-html:not([lang="ar"]) .d-hero .d-bigwrap {
+/* Hero name. The first paint uses a size that fits a 6.5em word (the fallback
+   face is about that wide; Archivo condensed is narrower). A fit hook then
+   sizes each line. The wrap reserves the tallest line box so that grow does
+   not move the content below, and the reveal mask on .w stays tight. */
+.d-hero .d-bigwrap {
   width: 100%;
   max-width: 100%;
   min-width: 0;
   container-type: inline-size;
 }
+html:not([lang="ar"]) .d-hero .d-bigwrap {
+  min-height: calc(2 * 1.02 * min(32cqi, 26vh, 320px));
+}
+html[lang="ar"] .d-hero .d-bigwrap {
+  min-height: calc(2 * 1.32 * min(32cqi, 26vh, 320px));
+}
+.d-hero .d-big,
+.d-hero.hero-11 .d-big,
+html[lang="ar"] .d-hero .d-big,
+html[lang="ar"] .d-hero.hero-11 .d-big {
+  font-size: min(14.5cqi, 22vh, 220px);
+}
 html:not([lang="ar"]) .d-hero .d-big,
 html:not([lang="ar"]) .d-hero.hero-11 .d-big {
-  /* Archivo at wdth 62 / weight 850: MOHAMMED is about 4.53em. */
-  font-size: min(18.4cqi, 26vh, 300px);
   font-stretch: 62%;
   font-variation-settings: "wdth" 62, "wght" 850;
 }
-html:not([lang="ar"]) .d-hero .d-big .w {
+.d-hero .d-big .w {
   box-sizing: border-box;
   max-width: 100%;
-  padding-inline: 0.05em;
-  padding-bottom: 0.08em;
+  padding-inline: 0.04em;
+  padding-bottom: 0.06em;
 }

@@ -13,6 +13,8 @@ import {
   defaultStackEdges,
   displayRole,
   heroFacts,
+  heroLineCap,
+  heroLineFontSize,
   homeAbout,
   intersectsViewport,
   isDateRange,
@@ -136,6 +138,22 @@ test('project titles and training names stay on the English field', () => {
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
+});
+
+test('hero line font size fills the box for a wide or a narrow face', () => {
+  const css = readFileSync(new URL('../styles/style-d.css', import.meta.url), 'utf8');
+  assert.match(css, /font-size:\s*min\(14\.5cqi,\s*22vh,\s*220px\)/);
+  // 6.5em at 80px is 520px, in a 354px clip. The result must fit.
+  const wide = heroLineFontSize(80, 80 * 6.5, 354, heroLineCap(354, 844));
+  assert.ok(wide * 6.5 <= 354, `wide face overflows: ${wide}`);
+  // 4.53em at the conservative 14.5cqi size still grows toward the box.
+  const start = 354 * 0.145;
+  const narrow = heroLineFontSize(start, start * 4.53, 354, heroLineCap(354, 844));
+  assert.ok(narrow > start);
+  assert.ok(narrow * 4.53 <= 354);
+  assert.equal(heroLineFontSize(40, 80, 400, 50), 50);
+  assert.equal(heroLineFontSize(50, 100, 100, 320), 50);
+  assert.equal(heroLineFontSize(0, 100, 100), 0);
 });
 
 test('one freelance entry shows Experience with the date kept together', () => {
