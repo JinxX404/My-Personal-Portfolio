@@ -49,11 +49,11 @@ export default async (req) => {
 
   const name = clean(body?.name, 200);
   const email = clean(body?.email, 320);
-  const subject = clean(body?.subject, 200);
+  const subject = clean(body?.subject, 200) || 'Website message';
   const message = clean(body?.message, 5000);
 
-  if (!name || !email || !subject || !message || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return json({ ok: false, error: 'Name, email, subject, and message are required.' }, 400);
+  if (!name || !email || !message || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return json({ ok: false, error: 'Name, email and message are required.' }, 400);
   }
 
   const secret = readEnv('TURNSTILE_SECRET_KEY');

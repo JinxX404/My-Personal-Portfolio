@@ -100,7 +100,7 @@ export function heroFacts(profile, lang, labels) {
   ].filter(([, value]) => value);
 }
 
-/** "Assiut, Egypt · 3 years of experience" for the mobile hero. Either half can be missing. */
+/** "Assiut, Egypt · 2 years of experience" for the mobile hero. Either half can be missing. */
 export function mobileFactLine(profile, lang) {
   const place = locationLabel(profile, lang);
   const detail = experienceDetail(profile, lang);
@@ -244,7 +244,7 @@ function formatUnit(count, unit, lang) {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
-/** Human-readable project duration, preferring an explicit duration or formatting start_date–end_date. */
+/** Human-readable project duration, preferring an explicit duration or formatting start_date to end_date. */
 export function projectDuration(project, lang = 'en') {
   const explicit = typeof project?.duration === 'string' ? project.duration.trim() : '';
   if (explicit) return explicit;
@@ -737,7 +737,7 @@ function latinStart(value, from) {
 }
 
 /**
- * Split prose so Latin terms, including date ranges like "Oct. 2025 – Aug. 2026",
+ * Split prose so Latin terms, including date ranges like "Oct. 2025 to Aug. 2026",
  * stay one left-to-right run inside Arabic text.
  */
 export function bidiSegments(text) {

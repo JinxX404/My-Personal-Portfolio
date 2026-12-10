@@ -7,7 +7,7 @@
 
 export const LONG_PAGE_RATIO = 1.8;
 export const PHONE_RATIO = 1.15;
-// Retina phone screenshots land around 1170–1290px wide. Wider than that, a
+// Retina phone screenshots land around 1170 to 1290px wide. Wider than that, a
 // tall image is a desktop page capture rather than a phone screen.
 export const PHONE_MAX_WIDTH = 1300;
 export const LONG_PAGE_MIN_WIDTH = 1000;

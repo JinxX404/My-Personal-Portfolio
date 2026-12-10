@@ -134,7 +134,7 @@ const StackMapTab = ({ stackMap, onChange, skillCategories, langMode = 'both' })
 
         {nodes.length === 0 ? (
           <p className="a-mono py-4">
-            No custom nodes — Home #skills automatically builds the diagram from your skill categories.
+            No custom nodes. The home page builds the diagram from your skill categories.
           </p>
         ) : (
           <div className="space-y-2">

@@ -62,7 +62,7 @@ test('project pages: localized, share image first, hidden ones noindex', () => {
   // Lookup failed: generic project meta, still indexable.
   const unknown = buildPreview({ pathname: '/projects/p-1', settings: SETTINGS, project: undefined });
   assert.equal(unknown.noindex, false);
-  assert.match(unknown.title, /^Project Details/);
+  assert.match(unknown.title, /^Project details/);
 });
 
 test('admin and unknown /ar pages are noindex', () => {

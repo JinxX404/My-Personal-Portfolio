@@ -207,7 +207,7 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
             valueAr={formData?.meta_title_ar}
             onChange={(value) => setFormData((prev) => ({ ...prev, metaTitle: value }))}
             onChangeAr={(value) => setFormData((prev) => ({ ...prev, meta_title_ar: value }))}
-            placeholder="Optimized title for search engines"
+            placeholder="Title shown in search results"
             placeholderAr="عنوان مخصص لمحركات البحث"
             maxLength={60}
           />

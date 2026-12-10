@@ -18,7 +18,7 @@ const SiteSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.site_title_ar}
           onChange={(value) => onChange({ ...settings, site_title: value })}
           onChangeAr={(value) => onChange({ ...settings, site_title_ar: value })}
-          placeholder="My Portfolio"
+          placeholder="Portfolio"
           placeholderAr="عنوان الموقع"
         />
 
@@ -44,7 +44,7 @@ const SiteSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
             type="text"
             value={settings.site_keywords || ''}
             onChange={(e) => onChange({ ...settings, site_keywords: e.target.value })}
-            placeholder="Full-Stack .NET Developer, C#, ASP.NET"
+            placeholder="Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt"
           />
         </div>
       </div>

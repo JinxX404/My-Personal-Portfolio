@@ -1049,7 +1049,7 @@ html[lang="ar"] .d-case-stack-label {
 .d-chapter-list { max-width: 720px; margin: 0 0 18px; display: grid; gap: 10px; }
 .d-chapter-list li { position: relative; padding-inline-start: 20px; overflow-wrap: anywhere; }
 .d-chapter-list li::before {
-  content: "—";
+  content: "\2022";
   position: absolute;
   inset-inline-start: 0;
   color: var(--acc);

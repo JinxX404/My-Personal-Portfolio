@@ -115,7 +115,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.full_name_ar}
           onChange={(value) => onChange({ ...settings, full_name: value })}
           onChangeAr={(value) => onChange({ ...settings, full_name_ar: value })}
-          placeholder="Moataz Mohamed"
+          placeholder="Moataz Mohammed"
           placeholderAr="الاسم بالعربية"
         />
 
@@ -128,7 +128,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.title_ar}
           onChange={(value) => onChange({ ...settings, title: value })}
           onChangeAr={(value) => onChange({ ...settings, title_ar: value })}
-          placeholder="Full Stack Developer"
+          placeholder="Full-Stack .NET Developer"
           placeholderAr="المسمى المهني"
         />
 
@@ -140,7 +140,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.tagline_ar}
           onChange={(value) => onChange({ ...settings, tagline: value })}
           onChangeAr={(value) => onChange({ ...settings, tagline_ar: value })}
-          placeholder="Crafting reliable software"
+          placeholder="Let's Build What You Imagine"
           placeholderAr="العبارة التعريفية"
         />
 
@@ -194,7 +194,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.experience_label_ar}
           onChange={(value) => onChange({ ...settings, experience_label: value })}
           onChangeAr={(value) => onChange({ ...settings, experience_label_ar: value })}
-          placeholder="3 years"
+          placeholder="2 years"
           placeholderAr="3 سنوات"
         />
 
@@ -205,7 +205,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.experience_detail_ar}
           onChange={(value) => onChange({ ...settings, experience_detail: value })}
           onChangeAr={(value) => onChange({ ...settings, experience_detail_ar: value })}
-          placeholder="3 years of experience"
+          placeholder="2 years of experience"
           placeholderAr="3 سنوات خبرة"
         />
 
@@ -292,7 +292,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.location_ar}
           onChange={(value) => onChange({ ...settings, location: value })}
           onChangeAr={(value) => onChange({ ...settings, location_ar: value })}
-          placeholder="Cairo, Egypt"
+          placeholder="Assiut, Egypt"
           placeholderAr="المدينة، الدولة"
         />
 

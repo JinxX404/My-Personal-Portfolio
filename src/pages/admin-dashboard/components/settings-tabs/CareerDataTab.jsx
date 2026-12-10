@@ -114,7 +114,7 @@ const CareerDataTab = ({ careerData, onChange, langMode = 'both' }) => {
                     valueAr={item.year_ar}
                     onChange={(value) => updateTimelineItem(index, 'year', value)}
                     onChangeAr={(value) => updateTimelineItem(index, 'year_ar', value)}
-                    placeholder="March 2026 to now"
+                    placeholder="Mar 2026 to Present"
                     placeholderAr="من مارس 2026 حتى الآن"
                   />
 
@@ -125,7 +125,7 @@ const CareerDataTab = ({ careerData, onChange, langMode = 'both' }) => {
                     valueAr={item.title_ar}
                     onChange={(value) => updateTimelineItem(index, 'title', value)}
                     onChangeAr={(value) => updateTimelineItem(index, 'title_ar', value)}
-                    placeholder="Senior Engineer"
+                    placeholder="Freelance Full-Stack Developer"
                     placeholderAr="المسمى أو الشهادة"
                   />
 
