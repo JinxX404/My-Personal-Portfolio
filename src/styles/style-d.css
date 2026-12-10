@@ -442,6 +442,25 @@ html[lang="ar"] .d-pl .m b { font-family: Alexandria, sans-serif; }
 .d-pl a:hover .n { color: var(--acc); }
 .d-pl a:hover .m { color: var(--ink); }
 
+.d-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
+.d-filter button {
+  font: 500 12px 'JetBrains Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--ink);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+html[lang="ar"] .d-filter button { font-family: Alexandria, sans-serif; text-transform: none; letter-spacing: 0; }
+.d-filter button:hover { border-color: var(--ink); color: var(--acc); }
+.d-filter button.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.d-filter button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.d-filter button span { color: var(--mute); }
+.d-filter button.on span { color: var(--bg); opacity: .75; }
+
 .d-follow {
   position: fixed;
   top: 0;

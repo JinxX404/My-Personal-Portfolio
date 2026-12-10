@@ -354,6 +354,46 @@ export function projectMetaLine(project, lang) {
   return [projectKindLabel(project, lang), projectYear(project)].filter(Boolean).join(' · ');
 }
 
+/** Project types, in the admin form order (BasicInformation.jsx). */
+export const PROJECT_TYPE_ORDER = [
+  'Web Application',
+  'Website',
+  'Mobile App',
+  'Desktop Software',
+  'API Development',
+  'UI/UX Design',
+  'E-commerce',
+  'Other',
+];
+
+export const PROJECT_FILTER_ALL = 'all';
+
+/**
+ * Filter options for /projects: the project types actually present among the
+ * listed projects, in admin order, each with its count. A type nobody uses
+ * never becomes a button, and a project without a type only shows under All.
+ */
+export function projectFilterOptions(projects) {
+  const listed = (Array.isArray(projects) ? projects : []).filter(isListedProject);
+  const counts = new Map();
+  for (const project of listed) {
+    const type = String(project?.project_type || '').trim();
+    if (!type) continue;
+    counts.set(type, (counts.get(type) || 0) + 1);
+  }
+  const known = PROJECT_TYPE_ORDER.filter((type) => counts.has(type));
+  const unknown = [...counts.keys()].filter((type) => !PROJECT_TYPE_ORDER.includes(type));
+  return [...known, ...unknown].map((type) => ({ type, count: counts.get(type) }));
+}
+
+/** Listed projects of one type; 'all' (or anything blank) returns them all. */
+export function filterProjectsByType(projects, type) {
+  const list = Array.isArray(projects) ? projects : [];
+  const wanted = String(type || '').trim();
+  if (!wanted || wanted === PROJECT_FILTER_ALL) return list.slice();
+  return list.filter((project) => String(project?.project_type || '').trim() === wanted);
+}
+
 function phoneLink(raw) {
   if (typeof raw !== 'string') return null;
   const display = raw.trim();

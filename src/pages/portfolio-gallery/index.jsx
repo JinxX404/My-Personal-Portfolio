@@ -1,17 +1,32 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useProjects } from 'context/ProjectsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
-import { isListedProject, projectMetaLine, projectTitle } from 'lib/styleD.mjs';
+import {
+  filterProjectsByType,
+  isListedProject,
+  projectFilterOptions,
+  projectKindLabel,
+  projectMetaLine,
+  projectTitle,
+} from 'lib/styleD.mjs';
 import { PageMeta } from 'components/PageMeta';
 
 const PortfolioGallery = () => {
   const { projects, loading, error } = useProjects();
   const { t, lang, lp } = useI18n();
+  const [filter, setFilter] = useState('all');
   const list = useMemo(
     () => (projects || []).filter(isListedProject),
     [projects],
+  );
+  const options = useMemo(() => projectFilterOptions(list), [list]);
+  // A type that disappeared from the data falls back to the unfiltered list.
+  const activeFilter = options.some((option) => option.type === filter) ? filter : 'all';
+  const visible = useMemo(
+    () => filterProjectsByType(list, activeFilter),
+    [list, activeFilter],
   );
 
   return (
@@ -22,8 +37,32 @@ const PortfolioGallery = () => {
       </div>
       {loading && list.length === 0 && <p className="d-note mono">{t('common.loading')}</p>}
       {error && <p className="d-note">{error}</p>}
+      {options.length > 1 && (
+        <div className="d-filter" role="group" aria-label={t('d.filterLabel')}>
+          <button
+            type="button"
+            className={activeFilter === 'all' ? 'on' : ''}
+            aria-pressed={activeFilter === 'all'}
+            onClick={() => setFilter('all')}
+          >
+            {t('d.filterAll')} <span>({list.length})</span>
+          </button>
+          {options.map((option) => (
+            <button
+              key={option.type}
+              type="button"
+              className={activeFilter === option.type ? 'on' : ''}
+              aria-pressed={activeFilter === option.type}
+              onClick={() => setFilter(option.type)}
+            >
+              {projectKindLabel({ project_type: option.type }, lang)} <span>({option.count})</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {visible.length === 0 && !loading && !error && <p className="d-note">{t('d.filterEmpty')}</p>}
       <div className="d-pl keep">
-        {list.map((project, index) => {
+        {visible.map((project, index) => {
           const title = projectTitle(project) || t('project.untitled');
           const meta = projectMetaLine(project, lang);
           const summary = pick(project, 'description', lang);
