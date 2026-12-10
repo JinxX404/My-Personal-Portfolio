@@ -50,8 +50,20 @@ test('analytics stays off login and admin, including /ar', () => {
   assert.equal(isAnalyticsExcludedPath('/ar'), false);
   assert.equal(isAnalyticsExcludedPath('/projects/abc'), false);
   assert.equal(isAnalyticsExcludedPath('/ar/about-story'), false);
-  assert.equal(isAnalyticsExcludedPath('/forgot-password'), false);
-  assert.equal(isAnalyticsExcludedPath('/admin-dashboard'), false);
+  assert.equal(isAnalyticsExcludedPath('/forgot-password'), true);
+  assert.equal(isAnalyticsExcludedPath('/forgot-password/'), true);
+  assert.equal(isAnalyticsExcludedPath('/ar/forgot-password'), true);
+  assert.equal(isAnalyticsExcludedPath('/admin-dashboard'), true);
+  assert.equal(isAnalyticsExcludedPath('/admin-dashboard/'), true);
+  assert.equal(isAnalyticsExcludedPath('/projects-manager'), true);
+  assert.equal(isAnalyticsExcludedPath('/project-manager'), true);
+  assert.equal(isAnalyticsExcludedPath('/project-manager?id=abc'), true);
+  assert.equal(isAnalyticsExcludedPath('/project-manager/edit'), true);
+  assert.equal(isAnalyticsExcludedPath('/messages-manager'), true);
+  assert.equal(isAnalyticsExcludedPath('/skills-manager'), true);
+  assert.equal(isAnalyticsExcludedPath('/services-manager'), true);
+  assert.equal(isAnalyticsExcludedPath('/settings-manager'), true);
+  assert.equal(isAnalyticsExcludedPath('/ar/admin-dashboard'), true);
 });
 
 test('page title', () => {
