@@ -60,14 +60,29 @@ const NOT_FOUND = {
 };
 
 /**
- * Login and admin are not measured. Covers /login, /admin, /admin/*, and the
- * same paths under /ar. /admin-dashboard is a different path and is not included.
+ * No gtag and no page_view. Each entry matches the path and anything under it.
+ * Includes login, password reset, /admin/*, and the legacy dashboard aliases
+ * that redirect before the next paint. The same paths under /ar are covered
+ * after the language prefix is removed. /projects is not /project-manager.
  */
+export const ANALYTICS_EXCLUDED_PREFIXES = [
+  '/login',
+  '/forgot-password',
+  '/admin',
+  '/admin-dashboard',
+  '/projects-manager',
+  '/project-manager',
+  '/messages-manager',
+  '/skills-manager',
+  '/services-manager',
+  '/settings-manager',
+];
+
 export function isAnalyticsExcludedPath(pathname = '/') {
   const raw = String(pathname || '/').split(/[?#]/)[0] || '/';
   let path = stripLanguage(raw);
   if (path.length > 1) path = path.replace(/\/+$/, '');
-  return path === '/login' || path === '/admin' || path.startsWith('/admin/');
+  return ANALYTICS_EXCLUDED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
 /** Route meta for a path in either language. Unknown paths are 404s (noindex). */
