@@ -1,11 +1,11 @@
 // src/services/servicesService.js
-// Services and FAQ (tables from migration 009). Before that migration is
-// applied the reads return an empty list with `missingTable: true`, so the
-// public site simply hides these sections.
+// Services (table from migration 009). Before that migration is applied the
+// reads return an empty list with `missingTable: true`, so the public site
+// simply hides the section.
 import { supabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
 import { isMissingTableError } from '../lib/services.mjs';
 
-const TABLES = new Set(['services', 'faqs']);
+const TABLES = new Set(['services']);
 
 const notConfigured = { success: false, error: 'Supabase not configured' };
 
@@ -33,7 +33,7 @@ async function write(table, action, payload, id) {
     else query = supabase.from(table).delete().eq('id', id);
     const { data, error } = await query;
     if (error && isMissingTableError(error)) {
-      return { success: false, missingTable: true, error: 'The services/FAQ tables are not in the database yet (apply migration 009).' };
+      return { success: false, missingTable: true, error: 'The services table is not in the database yet (apply migration 009).' };
     }
     return formatSupabaseResponse(action === 'delete' ? null : data, error);
   } catch (error) {
@@ -42,9 +42,7 @@ async function write(table, action, payload, id) {
 }
 
 export const fetchPublishedServices = () => list('services', { publishedOnly: true });
-export const fetchPublishedFaqs = () => list('faqs', { publishedOnly: true });
 export const fetchAllServices = () => list('services', { publishedOnly: false });
-export const fetchAllFaqs = () => list('faqs', { publishedOnly: false });
 
 export const createRow = (table, payload) => write(table, 'insert', payload);
 export const updateRow = (table, id, payload) => write(table, 'update', payload, id);

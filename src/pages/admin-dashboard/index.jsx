@@ -4,7 +4,7 @@ import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { listMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
 import { useSkills } from 'context/SkillsContext';
-import { fetchAllFaqs, fetchAllServices } from 'services/servicesService';
+import { fetchAllServices } from 'services/servicesService';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
 
 import RecentActivity from './components/RecentActivity';
@@ -30,15 +30,13 @@ const AdminDashboard = () => {
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [services, setServices] = useState([]);
-  const [faqs, setFaqs] = useState([]);
 
-  // Services and FAQ feed the Arabic checklist and state strip.
+  // Services feed the Arabic checklist and state strip.
   useEffect(() => {
     let active = true;
-    Promise.all([fetchAllServices(), fetchAllFaqs()]).then(([s, f]) => {
+    fetchAllServices().then((s) => {
       if (!active) return;
       setServices(s.success ? s.data : []);
-      setFaqs(f.success ? f.data : []);
     });
     return () => { active = false; };
   }, []);
@@ -68,8 +66,8 @@ const AdminDashboard = () => {
   }), [projects, messages, services]);
 
   const arMissingCount = useMemo(
-    () => arabicGaps({ projects, settings, skillCategories, services, faqs }).length,
-    [projects, settings, skillCategories, services, faqs]
+    () => arabicGaps({ projects, settings, skillCategories, services }).length,
+    [projects, settings, skillCategories, services]
   );
 
   // Project edits and incoming messages in one timeline, newest first.
@@ -161,7 +159,6 @@ const AdminDashboard = () => {
             settings={settings}
             skillCategories={skillCategories}
             services={services}
-            faqs={faqs}
           />
         </div>
       </section>

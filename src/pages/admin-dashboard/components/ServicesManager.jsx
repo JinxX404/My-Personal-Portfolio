@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Icon from 'components/AppIcon';
 import BilingualField, { ArabicMissingBadge } from 'components/admin/BilingualField';
 import {
@@ -9,9 +9,9 @@ import {
   StatusMark,
 } from 'components/admin/AdminPrimitives';
 import { useToast } from 'context/ToastContext';
-import { FAQ_SPEC, missingArabic, SERVICE_SPEC } from '../../../i18n/content.mjs';
+import { missingArabic, SERVICE_SPEC } from '../../../i18n/content.mjs';
 import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../../../i18n/paths.mjs';
-import { createRow, deleteRow, fetchAllFaqs, fetchAllServices, updateRow } from 'services/servicesService';
+import { createRow, deleteRow, fetchAllServices, updateRow } from 'services/servicesService';
 import { invalidatePublicServices } from 'hooks/usePublicServices';
 
 const ICONS = [
@@ -23,16 +23,13 @@ const ICONS = [
 const emptyService = () => ({
   title: '', title_ar: '', description: '', description_ar: '',
   deliverables: [{ text: '', text_ar: '' }],
-  price_from: '', currency: 'EGP', price_note: '', price_note_ar: '',
   icon: 'Briefcase', published: false,
 });
-const emptyFaq = () => ({ question: '', question_ar: '', answer: '', answer_ar: '', published: false });
 
 const blankToNull = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 /** Form state -> database row (trimmed, empty Arabic stored as NULL). */
 export function serviceRow(form) {
-  const price = form.price_from === '' || form.price_from === null || form.price_from === undefined ? null : Number(form.price_from);
   return {
     title: form.title.trim(),
     title_ar: blankToNull(form.title_ar),
@@ -41,34 +38,19 @@ export function serviceRow(form) {
     deliverables: (form.deliverables || [])
       .filter((d) => (d.text || '').trim() || (d.text_ar || '').trim())
       .map((d) => ({ text: (d.text || '').trim(), text_ar: (d.text_ar || '').trim() })),
-    price_from: Number.isFinite(price) && price >= 0 ? price : null,
-    currency: form.currency === 'USD' ? 'USD' : 'EGP',
-    price_note: price === null ? null : blankToNull(form.price_note),
-    price_note_ar: price === null ? null : blankToNull(form.price_note_ar),
     icon: form.icon || 'Briefcase',
     published: Boolean(form.published),
   };
 }
 
-const faqRow = (form) => ({
-  question: form.question.trim(),
-  question_ar: blankToNull(form.question_ar),
-  answer: form.answer.trim(),
-  answer_ar: blankToNull(form.answer_ar),
-  published: Boolean(form.published),
-});
-
 const nextOrder = (rows) => rows.reduce((max, row) => Math.max(max, row.order_index ?? 0), -1) + 1;
 
 const ServicesManager = () => {
   const { success, warning, error: showError } = useToast();
-  const [tab, setTab] = useState('services');
   const [services, setServices] = useState([]);
-  const [faqs, setFaqs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [missingTable, setMissingTable] = useState(false);
   const [serviceForm, setServiceForm] = useState(null);
-  const [faqForm, setFaqForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -76,11 +58,10 @@ const ServicesManager = () => {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [s, f] = await Promise.all([fetchAllServices(), fetchAllFaqs()]);
+    const s = await fetchAllServices();
     setServices(s.success ? s.data : []);
-    setFaqs(f.success ? f.data : []);
-    setMissingTable(Boolean(s.missingTable || f.missingTable));
-    if (!s.success || !f.success) showError(s.error || f.error || 'Could not load services');
+    setMissingTable(Boolean(s.missingTable));
+    if (!s.success) showError(s.error || 'Could not load services');
     setLoading(false);
   }, [showError]);
 
@@ -105,10 +86,6 @@ const ServicesManager = () => {
       setFormError('English title is required.');
       return;
     }
-    if (serviceForm.price_from !== '' && !(Number(serviceForm.price_from) >= 0)) {
-      setFormError('Price must be a positive number, or empty for "Contact for a quote".');
-      return;
-    }
     setFormError('');
     setSaving(true);
     const row = serviceRow(serviceForm);
@@ -128,9 +105,6 @@ const ServicesManager = () => {
     title_ar: service.title_ar || '',
     description: service.description || '',
     description_ar: service.description_ar || '',
-    price_from: service.price_from ?? '',
-    price_note: service.price_note || '',
-    price_note_ar: service.price_note_ar || '',
     deliverables: Array.isArray(service.deliverables) && service.deliverables.length
       ? service.deliverables.map((d) => ({ text: d.text || '', text_ar: d.text_ar || '' }))
       : [{ text: '', text_ar: '' }],
@@ -140,24 +114,6 @@ const ServicesManager = () => {
     ...prev,
     deliverables: prev.deliverables.map((d, i) => (i === index ? { ...d, [field]: value } : d)),
   }));
-
-  const saveFaq = async () => {
-    if (!faqForm.question.trim() || !faqForm.answer.trim()) {
-      setFormError('English question and answer are required.');
-      return;
-    }
-    setFormError('');
-    setSaving(true);
-    const row = faqRow(faqForm);
-    const result = faqForm.id
-      ? await updateRow('faqs', faqForm.id, row)
-      : await createRow('faqs', { ...row, order_index: nextOrder(faqs) });
-    setSaving(false);
-    if (afterWrite(result, faqForm.id ? 'Question updated.' : 'Question added.', missingArabic(row, FAQ_SPEC))) {
-      setFaqForm(null);
-      load();
-    }
-  };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
@@ -189,8 +145,6 @@ const ServicesManager = () => {
     if (afterWrite(result, row.published ? 'Hidden from the site.' : 'Published.')) load();
   };
 
-  const serviceMissing = useMemo(() => services.reduce((n, s) => n + missingArabic(s, SERVICE_SPEC).length, 0), [services]);
-
   return (
     <div>
       <SectionHeader
@@ -202,13 +156,13 @@ const ServicesManager = () => {
             type="button"
             onClick={() => {
               setFormError('');
-              tab === 'services' ? setServiceForm(emptyService()) : setFaqForm(emptyFaq());
+              setServiceForm(emptyService());
             }}
             disabled={missingTable}
             className="a-btn a-btn-primary"
           >
             <Icon name="Plus" size={14} />
-            <span>{tab === 'services' ? 'Add Service' : 'Add Question'}</span>
+            <span>Add Service</span>
           </button>
         }
       />
@@ -226,32 +180,15 @@ const ServicesManager = () => {
           role="status"
           data-missing-table
         >
-          Apply <code>supabase/migrations/009_services_faq.sql</code> before adding services or FAQs.
+          Apply <code>supabase/migrations/009_services_faq.sql</code> before adding services.
         </div>
       )}
-
-      <div className="a-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'services'}
-          aria-pressed={tab === 'services'}
-          onClick={() => setTab('services')}
-          className={`a-tab ${tab === 'services' ? 'is-active' : ''}`}
-        >
-          <span>Services</span>
-          <span className="a-mono">({services.length})</span>
-          {serviceMissing > 0 && (
-            <span className="a-mono" style={{ color: 'var(--a-warn)' }}>AR {serviceMissing}</span>
-          )}
-        </button>
-      </div>
 
       {loading ? (
         <div className="py-16 text-center">
           <p className="a-mono">Loading services…</p>
         </div>
-      ) : tab === 'services' ? (
+      ) : (
         services.length === 0 ? (
           <AdminEmpty
             title="NO SERVICES YET"
@@ -331,82 +268,6 @@ const ServicesManager = () => {
             })}
           </div>
         )
-      ) : faqs.length === 0 ? (
-        <AdminEmpty
-          title="NO QUESTIONS YET"
-          description="Common questions answered once, shown below Services."
-          actionLabel={missingTable ? undefined : 'Add Question'}
-          onAction={missingTable ? undefined : () => setFaqForm(emptyFaq())}
-        />
-      ) : (
-        <div className="a-list" data-faq-list>
-          {faqs.map((faq, index) => (
-            <div key={faq.id} className="a-row">
-              <span className="a-row-idx">{String(index + 1).padStart(2, '0')}</span>
-
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="font-semibold text-base" style={{ color: 'var(--ink)' }}>
-                    {faq.question}
-                  </h2>
-                  <StatusMark tone={faq.published ? 'live' : 'muted'} label={faq.published ? 'Published' : 'Hidden'} />
-                  {missingArabic(faq, FAQ_SPEC).length > 0 && <ArabicMissingBadge />}
-                </div>
-                {faq.question_ar && (
-                  <p dir="rtl" lang="ar" className="text-sm mt-0.5">{faq.question_ar}</p>
-                )}
-                <p className="text-xs mt-1 line-clamp-2">{faq.answer}</p>
-              </div>
-
-              <div className="a-row-actions flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => togglePublished('faqs', faq)}
-                  className="a-btn a-btn-secondary !px-3 !py-1.5"
-                >
-                  {faq.published ? 'Hide' : 'Publish'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move('faqs', faqs, index, -1)}
-                  disabled={index === 0}
-                  className="a-btn a-btn-ghost !p-1.5"
-                  aria-label={`Move ${faq.question} up`}
-                >
-                  <Icon name="ChevronUp" size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move('faqs', faqs, index, 1)}
-                  disabled={index === faqs.length - 1}
-                  className="a-btn a-btn-ghost !p-1.5"
-                  aria-label={`Move ${faq.question} down`}
-                >
-                  <Icon name="ChevronDown" size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormError('');
-                    setFaqForm({ ...emptyFaq(), ...faq, question_ar: faq.question_ar || '', answer_ar: faq.answer_ar || '' });
-                  }}
-                  className="a-btn a-btn-ghost"
-                  aria-label={`Edit ${faq.question}`}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget({ table: 'faqs', row: faq, label: faq.question })}
-                  className="a-btn a-btn-danger !px-3 !py-1.5"
-                  aria-label={`Delete ${faq.question}`}
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
       )}
 
       {/* Service Sheet */}
@@ -509,58 +370,6 @@ const ServicesManager = () => {
                 <span>Published (visible on the site)</span>
               </label>
             </div>
-          </div>
-        )}
-      </Sheet>
-
-      {/* FAQ Sheet */}
-      <Sheet
-        isOpen={Boolean(faqForm)}
-        onClose={() => setFaqForm(null)}
-        wide
-        title={faqForm?.id ? 'Edit Question' : 'Add Question'}
-        footer={
-          <>
-            <button type="button" onClick={() => setFaqForm(null)} className="a-btn a-btn-secondary">Cancel</button>
-            <button type="button" onClick={saveFaq} disabled={saving} className="a-btn a-btn-primary">
-              {saving ? 'Saving…' : faqForm?.id ? 'Update Question' : 'Add Question'}
-            </button>
-          </>
-        }
-      >
-        {faqForm && (
-          <div className="space-y-5" data-faq-form>
-            {formError && <p className="text-sm" style={{ color: 'var(--a-bad)' }} role="alert">{formError}</p>}
-
-            <BilingualField
-              label="Question"
-              required
-              maxLength={300}
-              value={faqForm.question}
-              valueAr={faqForm.question_ar}
-              onChange={(v) => setFaqForm({ ...faqForm, question: v })}
-              onChangeAr={(v) => setFaqForm({ ...faqForm, question_ar: v })}
-            />
-            <BilingualField
-              label="Answer"
-              required
-              multiline
-              rows={6}
-              maxLength={3000}
-              value={faqForm.answer}
-              valueAr={faqForm.answer_ar}
-              onChange={(v) => setFaqForm({ ...faqForm, answer: v })}
-              onChangeAr={(v) => setFaqForm({ ...faqForm, answer_ar: v })}
-            />
-            <label className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: 'var(--ink)' }}>
-              <input
-                type="checkbox"
-                checked={faqForm.published}
-                onChange={(e) => setFaqForm({ ...faqForm, published: e.target.checked })}
-                className="h-4 w-4"
-              />
-              <span>Published (visible on the site)</span>
-            </label>
           </div>
         )}
       </Sheet>

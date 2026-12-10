@@ -93,7 +93,7 @@ test('the contact panel requires name, email and message, and subject is optiona
   );
   assert.equal(sent.ok, true);
   assert.equal(sent.payload.subject, 'Website message');
-  assert.equal(sent.payload.inquiryType, 'general');
+  assert.equal(sent.payload.inquiryType, undefined);
   const named = contactPayload({ name: 'Ada', email: 'ada@example.com', subject: 'A project', message: 'Hello' });
   assert.equal(named.payload.subject, 'A project');
 });

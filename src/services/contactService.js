@@ -4,13 +4,9 @@ import { turnstileSiteKey } from '../components/TurnstileField';
 const toRow = (data) => ({
   name: data.name,
   email: data.email,
-  company: data.company || null,
   phone: data.phone || null,
   subject: data.subject,
   message: data.message,
-  inquiry_type: data.inquiryType || 'general',
-  budget: data.budget || null,
-  timeline: data.timeline || null,
 });
 
 async function insertContact(data) {

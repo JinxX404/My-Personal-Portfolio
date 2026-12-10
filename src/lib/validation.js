@@ -107,9 +107,6 @@ export const contactFormSchema = z.object({
     .string()
     .min(20, "Message must be at least 20 characters")
     .max(5000, "Message must be less than 5000 characters"),
-  inquiryType: z
-    .enum(["general", "project", "collaboration", "job", "other"])
-    .optional(),
 });
 
 // ==================== AUTH SCHEMAS ====================

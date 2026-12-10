@@ -103,8 +103,8 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
 });
 
 const ROW = {
-  name: 'Sara <S>', email: 'sara@example.com', company: null, phone: '', subject: 'Hello\r\nBcc: x@example.com',
-  message: 'Line 1\n<script>alert(1)</script>', inquiry_type: 'project', budget: 'egp-10k-30k', timeline: '1-month',
+  name: 'Sara <S>', email: 'sara@example.com', phone: '', subject: 'Hello\r\nBcc: x@example.com',
+  message: 'Line 1\n<script>alert(1)</script>',
 };
 
 test('contact alert: off unless all three settings exist', () => {
@@ -114,14 +114,14 @@ test('contact alert: off unless all three settings exist', () => {
   assert.deepEqual(alertConfig(env({ RESEND_API_KEY: 'k', ALERT_EMAIL_TO: 'a@example.com, b@example.com', ALERT_EMAIL_FROM: 'Site <s@example.com>' })).to, ['a@example.com', 'b@example.com']);
 });
 
-test('contact alert email: safe subject, escaped html, reply-to visitor, budget in words', () => {
+test('contact alert email: safe subject, escaped html, reply-to visitor', () => {
   const email = buildAlertEmail(ROW, { from: 'Site <s@example.com>', to: ['me@example.com'] });
   assert.equal(email.reply_to, 'sara@example.com');
   assert.ok(!/[\r\n]/.test(email.subject));
   assert.ok(email.subject.startsWith('New message: Hello Bcc'));
   assert.ok(email.html.includes('&lt;script&gt;'));
   assert.ok(!email.html.includes('<script>'));
-  assert.ok(email.text.includes('Budget: EGP 10,000 - 30,000'));
+  assert.ok(!email.text.includes('Budget:'));
   assert.ok(!email.text.includes('Company:'), 'empty fields left out');
   assert.ok(email.text.includes('https://moatazz.site/messages-manager'));
 });

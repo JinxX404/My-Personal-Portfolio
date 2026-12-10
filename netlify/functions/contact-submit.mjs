@@ -92,13 +92,9 @@ export default async (req) => {
   const row = {
     name,
     email,
-    company: clean(body?.company, 200),
     phone: clean(body?.phone, 50),
     subject,
     message,
-    inquiry_type: clean(body?.inquiryType, 40) || 'general',
-    budget: clean(body?.budget, 80),
-    timeline: clean(body?.timeline, 80),
   };
 
   let insertResponse;

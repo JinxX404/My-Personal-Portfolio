@@ -551,7 +551,6 @@ export function contactPayload(fields, { subjectFallback = 'Website message', ca
       email,
       subject,
       message,
-      inquiryType: 'general',
       turnstileToken: String(fields?.turnstileToken || '').trim(),
     },
   };

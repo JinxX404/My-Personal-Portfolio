@@ -199,10 +199,9 @@ export function isMissingArabicColumnError(error) {
 // ---------------------------------------------------------------- Phase 4
 
 export const SERVICE_SPEC = {
-  fields: ['title', 'description', 'price_note'],
+  fields: ['title', 'description'],
   lists: { deliverables: ['text'] },
 };
-export const FAQ_SPEC = { fields: ['question', 'answer'] };
 
 /** Testimonials marked "featured" on public projects, localized, newest project first. */
 export function featuredTestimonials(projects = [], lang = 'en') {
