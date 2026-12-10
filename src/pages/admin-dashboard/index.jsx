@@ -131,7 +131,7 @@ const AdminDashboard = () => {
           <strong style={metrics.newMessages > 0 ? { color: 'var(--acc)' } : undefined}>
             {loadingValue(metrics.newMessages, messagesLoading)}
           </strong>
-          <span>Unread Inbox</span>
+          <span>Unread Messages</span>
         </Link>
         <Link to="/admin/services" className="a-strip-item">
           <strong>{metrics.servicesLive}</strong>

@@ -983,7 +983,7 @@ html[lang="ar"] .d-case-stack-label {
 }
 .d-case-hero { margin-top: 40px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
 .d-case-hero img { width: 100%; aspect-ratio: 16/9; object-fit: cover; }
-.d-case-body { display: block; padding: 0 0 var(--d-rhythm); }
+.d-case-body { display: block; padding: 0; }
 .d-case-toc {
   position: sticky;
   top: 0;
@@ -995,6 +995,7 @@ html[lang="ar"] .d-case-stack-label {
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   margin-inline: -32px;
+  margin-bottom: 24px;
   padding: 12px 32px 0;
   scrollbar-width: none;
 }
@@ -1076,7 +1077,7 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
 }
 html[lang="ar"] .d-about-page > h1 {
   line-height: 1.32;
-  margin-bottom: clamp(24px, 3vw, 36px);
+  margin-bottom: 0;
 }
 .d-about-page > .d-tagline,
 .d-about-page > .d-about-note {
@@ -1225,7 +1226,6 @@ html[lang="ar"] .d-about-page > .d-tagline {
     line-height: 1.75;
   }
   .d-summary { grid-template-columns: 1fr 1fr; }
-  .d-case-body { padding: 0 0 var(--d-rhythm); }
   .d-site { --d-rhythm: 48px; }
   .d-case-toc { position: sticky; top: 0; margin-inline: -18px; padding: 10px 18px 0; gap: 16px; background: var(--bg); z-index: 8; }
   .d-chapter { scroll-margin-top: var(--case-toc-h, 56px); }

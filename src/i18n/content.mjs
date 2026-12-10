@@ -31,12 +31,10 @@ export function isFallback(source, field, lang) {
 
 export const PROJECT_SPEC = {
   fields: [
-    'title', 'description', 'client',
-    'problem', 'solution', 'results', 'meta_title', 'meta_description',
+    'title', 'description', 'client', 'meta_title', 'meta_description',
   ],
   lists: {
     content_sections: ['title', 'content'],
-    testimonials: ['content', 'name', 'role', 'company'],
   },
 };
 
@@ -202,29 +200,3 @@ export const SERVICE_SPEC = {
   fields: ['title', 'description'],
   lists: { deliverables: ['text'] },
 };
-
-/** Testimonials marked "featured" on public projects, localized, newest project first. */
-export function featuredTestimonials(projects = [], lang = 'en') {
-  const out = [];
-  for (const project of Array.isArray(projects) ? projects : []) {
-    // Same rule as the project page: testimonials show only with the case study on.
-    if (!project || project.enable_case_study === false || !Array.isArray(project.testimonials)) continue;
-    const local = localize(project, PROJECT_SPEC, lang);
-    local.testimonials.forEach((item, index) => {
-      const raw = project.testimonials[index];
-      const quote = item && (item.content || item.quote);
-      if (!raw || raw.featured !== true || !hasText(quote)) return;
-      out.push({
-        key: `${project.id}-${raw.id || index}`,
-        projectId: project.id,
-        projectTitle: local.title || '',
-        quote,
-        name: item.name || '',
-        role: item.role || '',
-        company: item.company || '',
-        avatar: item.avatar || '',
-      });
-    });
-  }
-  return out;
-}

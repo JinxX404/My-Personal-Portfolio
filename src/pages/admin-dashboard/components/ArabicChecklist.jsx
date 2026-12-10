@@ -3,43 +3,33 @@ import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import { StatusMark } from 'components/admin/AdminPrimitives';
 import {
-  CAREER_SPEC,
   describeMissing,
   missingArabic,
   PROFILE_SPEC,
-  PROJECT_SPEC,
   SEO_SPEC,
   SERVICE_SPEC,
   SITE_SPEC,
   SKILL_CATEGORY_SPEC,
 } from '../../../i18n/content.mjs';
+import { arabicCareerGaps, arabicProjectGaps } from '../../../lib/styleD.mjs';
 
 /** Everything with English text but no Arabic, grouped by where to fix it. */
 export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {}, services = [] }) => {
   const items = [];
   const settingsTabs = [
     { tab: 'profile', label: 'Profile', source: settings.profile, spec: PROFILE_SPEC },
-    { tab: 'career', label: 'Career data', source: settings.career_data, spec: CAREER_SPEC },
+    { tab: 'career', label: 'Career data', source: settings.career_data, gaps: arabicCareerGaps(settings.career_data) },
     { tab: 'site', label: 'Site settings', source: settings.site_settings, spec: SITE_SPEC },
     { tab: 'seo', label: 'SEO', source: settings.seo_settings, spec: SEO_SPEC },
   ];
-  settingsTabs.forEach(({ tab, label, source, spec }) => {
-    const missing = missingArabic(source, spec);
+  settingsTabs.forEach(({ tab, label, source, spec, gaps }) => {
+    const missing = gaps || missingArabic(source, spec);
     if (missing.length) items.push({ key: `settings-${tab}`, kind: 'settings', label, missing, to: '/admin/settings', state: { tab } });
   });
   projects
     .filter((project) => project.publishing_status !== 'draft')
     .forEach((project) => {
-      const source = { ...project, problem: null, solution: null, results: null, client: null };
-      const spec = {
-        ...PROJECT_SPEC,
-        fields: PROJECT_SPEC.fields.filter((field) => !['client', 'problem', 'solution', 'results'].includes(field)),
-        lists: {
-          ...PROJECT_SPEC.lists,
-          testimonials: ['content'],
-        },
-      };
-      const missing = missingArabic(source, spec);
+      const missing = arabicProjectGaps(project);
       if (missing.length) items.push({ key: `project-${project.id}`, kind: 'project', label: project.title || 'Untitled project', missing, to: `/admin/projects/${project.id}` });
     });
   const categories = Object.values(skillCategories || {}).filter((category) => missingArabic(category, SKILL_CATEGORY_SPEC).length);

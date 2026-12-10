@@ -201,9 +201,31 @@ export function injectHead(html, preview) {
   const head = `${HEAD_START}\n    ${renderHeadTags(preview)}\n    `;
   let out = html.slice(0, start) + head + html.slice(end);
   out = out.replace(/<html\b[^>]*>/i, `<html lang="${preview.lang}" dir="${preview.dir}">`);
-  const summary = `<div id="crawler-summary" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0"><h1>${escapeAttr(preview.h1 || preview.title)}</h1><p>${escapeAttr(preview.description || '')}</p></div>`;
+  const markup = crawlerMarkup(preview);
+  const summary = `<div id="crawler-summary" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${markup}</div>`;
   if (out.includes('<div id="root">') && !out.includes('id="crawler-summary"')) {
     out = out.replace('<div id="root">', `${summary}<div id="root">`);
   }
+  out = out.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript>${markup}</noscript>`);
   return out;
+}
+
+/** Public links a crawler can follow without running JavaScript. */
+export function crawlerLinks(lang) {
+  const items = [
+    ['d.home', '/'],
+    ['d.work', '/projects'],
+    ['meta.about.page', '/about-story'],
+  ];
+  return items.map(([key, path]) => ({
+    href: lang === 'ar' ? (path === '/' ? '/ar' : `/ar${path}`) : path,
+    label: text(lang, key),
+  }));
+}
+
+function crawlerMarkup(preview) {
+  const links = crawlerLinks(preview.lang)
+    .map((item) => `<a href="${escapeAttr(item.href)}">${escapeAttr(item.label)}</a>`)
+    .join(' ');
+  return `<h1>${escapeAttr(preview.h1 || preview.title)}</h1><p>${escapeAttr(preview.description || '')}</p><nav>${links}</nav>`;
 }

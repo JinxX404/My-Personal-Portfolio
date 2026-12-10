@@ -7,7 +7,7 @@ import { useI18n } from 'i18n/I18nContext';
 import { safeHref } from 'lib/safeUrl';
 import { SITE_ORIGIN, absoluteHttpsUrl } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
-import { chapterBlocks, isListedProject, projectTitle } from 'lib/styleD.mjs';
+import { activeTocSection, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
 import { normalizeGalleryImages } from 'lib/projectMedia';
 
@@ -61,13 +61,13 @@ const CaseStudyView = ({
       const links = [...bar.querySelectorAll('a')];
       const barHeight = bar.offsetHeight || 0;
       document.documentElement.style.setProperty('--case-toc-h', `${barHeight}px`);
-      let current = links[0];
-      links.forEach((link) => {
+      const sections = links.map((link) => {
         const id = link.getAttribute('href')?.slice(1);
         const section = id && document.getElementById(id);
-        if (section && section.getBoundingClientRect().top <= barHeight + 12) current = link;
-      });
-      const nextId = current?.getAttribute('href')?.slice(1) || '';
+        return section ? { id, top: section.getBoundingClientRect().top } : null;
+      }).filter(Boolean);
+      const nextId = activeTocSection(sections, barHeight);
+      const current = links.find((link) => link.getAttribute('href') === `#${nextId}`) || links[0];
       links.forEach((link) => link.classList.toggle('on', link === current));
       const indicator = bar.querySelector('.ind');
       if (current && indicator) {
@@ -106,8 +106,8 @@ const CaseStudyView = ({
     event.preventDefault();
     const bar = link.closest('.d-case-toc');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const top = target.getBoundingClientRect().top + window.scrollY - (bar?.offsetHeight || 0);
-    window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+    const top = tocScrollTop(target.getBoundingClientRect().top, window.scrollY, bar?.offsetHeight || 0);
+    window.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
   };
 
   if (isLoading) {

@@ -264,8 +264,8 @@ SELECT
   }'::jsonb,
   '{
     "site_title": "Portfolio",
-    "site_description": "Professional portfolio showcasing my work and expertise",
-    "site_keywords": "web developer, designer, react, nodejs",
+    "site_description": "Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.",
+    "site_keywords": "Full-Stack .NET Developer, C#, ASP.NET, SQL Server",
     "logo_url": "",
     "favicon_url": "",
     "primary_color": "#3B82F6",
@@ -276,8 +276,8 @@ SELECT
     "enable_contact_form": true
   }'::jsonb,
   '{
-    "meta_title": "Professional Portfolio",
-    "meta_description": "Showcasing innovative projects and technical expertise",
+    "meta_title": "Moataz Mohammed, Full-Stack .NET Developer",
+    "meta_description": "Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.",
     "og_image": "",
     "twitter_handle": "",
     "google_analytics_id": "",

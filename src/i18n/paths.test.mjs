@@ -7,7 +7,6 @@ import {
   alternatePath,
   isLocalizedPath,
   directionFor,
-  SHOW_SERVICES_AND_CONTACT_ROUTES,
 } from './paths.mjs';
 import { messages } from './messages.mjs';
 
@@ -33,12 +32,7 @@ test('localizePath keeps English URLs and prefixes Arabic public pages', () => {
   assert.equal(localizePath('/projects?filter=web#top', 'ar'), '/ar/projects?filter=web#top');
   assert.equal(localizePath('/ar/about-story', 'en'), '/about-story');
   assert.equal(localizePath('/ar/about-story', 'ar'), '/ar/about-story');
-  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
-    assert.equal(localizePath('/ar/contact-hub', 'en'), '/contact-hub');
-    assert.equal(localizePath('/ar/contact-hub', 'ar'), '/ar/contact-hub');
-  } else {
-    assert.equal(localizePath('/ar/contact-hub', 'ar'), '/contact-hub');
-  }
+  assert.equal(localizePath('/ar/contact-hub', 'ar'), '/contact-hub');
   // English-only pages are never prefixed.
   assert.equal(localizePath('/login', 'ar'), '/login');
   assert.equal(localizePath('/admin-dashboard', 'ar'), '/admin-dashboard');
@@ -51,18 +45,12 @@ test('alternatePath only for pages that exist in both languages', () => {
   assert.equal(alternatePath('/login', 'ar'), null);
   assert.equal(alternatePath('/nope', 'ar'), null);
   assert.equal(isLocalizedPath('/projects/'), true);
-  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
-    assert.equal(alternatePath('/services', 'ar'), '/ar/services');
-    assert.equal(alternatePath('/ar/services', 'en'), '/services');
-    assert.equal(localizePath('/contact-hub?service=abc', 'ar'), '/ar/contact-hub?service=abc');
-  } else {
-    assert.equal(isLocalizedPath('/services'), false);
-    assert.equal(isLocalizedPath('/contact-hub'), false);
-    assert.equal(alternatePath('/services', 'ar'), null);
-    assert.equal(alternatePath('/ar/services', 'en'), null);
-    assert.equal(alternatePath('/contact-hub', 'ar'), null);
-    assert.equal(alternatePath('/ar/contact-hub', 'en'), null);
-  }
+  assert.equal(isLocalizedPath('/services'), false);
+  assert.equal(isLocalizedPath('/contact-hub'), false);
+  assert.equal(alternatePath('/services', 'ar'), null);
+  assert.equal(alternatePath('/ar/services', 'en'), null);
+  assert.equal(alternatePath('/contact-hub', 'ar'), null);
+  assert.equal(alternatePath('/ar/contact-hub', 'en'), null);
   assert.equal(localizePath('/services-manager', 'ar'), '/services-manager');
 });
 

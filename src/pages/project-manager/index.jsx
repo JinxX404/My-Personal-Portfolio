@@ -147,7 +147,7 @@ const ProjectManager = () => {
     meta_description: formData.metaDescription,
     meta_description_ar: formData.meta_description_ar,
     content_sections: formData.content_sections,
-  }, PROJECT_SPEC), [formData]);
+  }, PROJECT_SPEC).filter((path) => !/^(title|client)(\.|$)/.test(path)), [formData]);
 
   const missingBySection = useMemo(() => {
     const counts = {};

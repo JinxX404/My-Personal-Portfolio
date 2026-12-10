@@ -143,6 +143,11 @@ test('migration 008 adds exactly the _ar columns the app writes', () => {
       (found[table] ||= []).push(column);
     }
   }
+  // 012 drops the retired case-study columns that 008 added.
+  const retired = new Set(['problem_ar', 'solution_ar', 'results_ar']);
+  for (const table of Object.keys(found)) {
+    found[table] = found[table].filter((column) => !retired.has(column));
+  }
   const sorted = (object) => Object.fromEntries(Object.entries(object).map(([k, v]) => [k, [...v].sort()]).sort());
   assert.deepEqual(sorted(found), sorted(AR_COLUMNS));
   assert.doesNotMatch(code, /drop\s+column|alter\s+column|drop\s+table/i);

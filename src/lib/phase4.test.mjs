@@ -4,8 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { detectPlatform } from './socialPlatforms.mjs';
 import { whatsappNumber, whatsappUrl } from './whatsapp.mjs';
 import { isMissingTableError, prepareServices } from './services.mjs';
-import { featuredTestimonials, missingArabic, SERVICE_SPEC } from '../i18n/content.mjs';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
+import { missingArabic, SERVICE_SPEC } from '../i18n/content.mjs';
 import { buildSitemap } from '../../netlify/functions/sitemap.mjs';
 
 test('social links: Mostaql and hostname matching', () => {
@@ -54,37 +53,13 @@ test('services: filter, order and localize', () => {
   assert.deepEqual(missingArabic({ title: 'T', deliverables: [{ text: 'x', text_ar: 'س' }] }, SERVICE_SPEC), ['title']);
 });
 
-test('homepage testimonials: featured only, from visible case studies', () => {
-  const projects = [
-    { id: 1, title: 'P1', title_ar: 'م1', testimonials: [
-      { content: 'Great', content_ar: 'ممتاز', name: 'N', featured: true },
-      { content: 'Fine', name: 'M' },
-    ] },
-    { id: 2, title: 'P2', enable_case_study: false, testimonials: [{ content: 'Hidden', name: 'H', featured: true }] },
-    { id: 3, title: 'P3', testimonials: [{ content: '', name: 'Empty', featured: true }] },
-    { id: 4, title: 'P4' },
-  ];
-  const ar = featuredTestimonials(projects, 'ar');
-  assert.equal(ar.length, 1);
-  assert.equal(ar[0].quote, 'ممتاز');
-  assert.equal(ar[0].projectTitle, 'م1');
-  assert.equal(featuredTestimonials(projects, 'en')[0].quote, 'Great');
-  assert.deepEqual(featuredTestimonials([], 'en'), []);
-});
-
-test('sitemap omits hidden /services and /contact-hub routes when disabled', () => {
-  assert.ok(!buildSitemap([]).includes('/services<'));
-  const xml = buildSitemap([], { hasServices: true });
-  if (SHOW_SERVICES_AND_CONTACT_ROUTES) {
-    assert.ok(xml.includes('/services</loc>'));
-    assert.ok(xml.includes('/ar/services</loc>'));
-    assert.ok(xml.includes('/contact-hub</loc>'));
-  } else {
-    assert.ok(!xml.includes('/services</loc>'));
-    assert.ok(!xml.includes('/ar/services</loc>'));
-    assert.ok(!xml.includes('/contact-hub</loc>'));
-    assert.ok(!xml.includes('/ar/contact-hub</loc>'));
-  }
+test('sitemap omits removed /services and /contact-hub routes and dates static pages', () => {
+  const xml = buildSitemap([], { staticLastmod: '2026-12-10' });
+  assert.ok(xml.includes('<lastmod>2026-12-10</lastmod>'));
+  assert.ok(!xml.includes('/services</loc>'));
+  assert.ok(!xml.includes('/ar/services</loc>'));
+  assert.ok(!xml.includes('/contact-hub</loc>'));
+  assert.ok(!xml.includes('/ar/contact-hub</loc>'));
 });
 
 test('migration 009 is additive and admin-only for writes', async () => {

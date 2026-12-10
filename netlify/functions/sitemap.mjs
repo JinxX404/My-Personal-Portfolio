@@ -2,18 +2,12 @@
 // the anon key (the same rows the public site can already read). If Supabase is
 // unreachable it still answers with the fixed pages, so crawlers never get a 5xx.
 
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../../src/i18n/paths.mjs';
-
 const SITE_ORIGIN = 'https://moatazz.site';
 const STATIC_PATHS = [
   '/',
   '/projects',
   '/about-story',
-  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? ['/contact-hub'] : []),
 ];
-// Listed only while at least one service is published (the page is hidden from
-// the menu otherwise).
-const SERVICES_PATH = '/rest/v1/services?select=id&published=eq.true&limit=1';
 const PROJECTS_PATH =
   '/rest/v1/projects?select=id,updated_at,created_at' +
   '&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc';
@@ -38,10 +32,9 @@ const arabicPath = (path) => (path === '/' ? '/ar' : `/ar${path}`);
 
 // Every page is listed in English and Arabic (/ar), each with hreflang links to
 // both versions plus x-default (English), as Google asks for bilingual sites.
-export function buildSitemap(projects = [], { hasServices = false, staticLastmod = '' } = {}) {
+export function buildSitemap(projects = [], { staticLastmod = '' } = {}) {
   const pages = [
     ...STATIC_PATHS.map((path) => ({ path, lastmod: staticLastmod })),
-    ...(SHOW_SERVICES_AND_CONTACT_ROUTES && hasServices ? [{ path: '/services' }] : []),
     ...projects
       .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id))
       .map((p) => ({
@@ -88,13 +81,8 @@ async function loadRows(path) {
 }
 
 export default async () => {
-  // The services table may not exist yet (migration 009); that just means no /services.
-  const [projects, services] = await Promise.all([
-    loadRows(PROJECTS_PATH),
-    SHOW_SERVICES_AND_CONTACT_ROUTES ? loadRows(SERVICES_PATH) : Promise.resolve([]),
-  ]);
+  const projects = await loadRows(PROJECTS_PATH);
   return new Response(buildSitemap(projects, {
-    hasServices: services.length > 0,
     staticLastmod: new Date().toISOString().slice(0, 10),
   }), {
     status: 200,

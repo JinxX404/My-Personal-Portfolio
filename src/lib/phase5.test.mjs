@@ -98,6 +98,9 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   assert.equal((out.match(/name="description"/g) || []).length, 1);
   assert.equal((out.match(/<title>/g) || []).length, 1);
   assert.ok(out.includes('نبذة عني — شخص تجريبي'));
+  assert.ok(out.includes('id="crawler-summary"'));
+  assert.ok(out.includes('<nav><a href="/ar">الرئيسية</a> <a href="/ar/projects">الأعمال</a> <a href="/ar/about-story">نبذة عني</a></nav>'));
+  assert.ok(out.includes('<noscript><h1>'));
   assert.ok(out.includes('<link rel="icon" href="/favicon.svg"'), 'rest of head untouched');
   assert.equal(injectHead('<html><head></head></html>', buildPreview({ pathname: '/' })), null);
 });

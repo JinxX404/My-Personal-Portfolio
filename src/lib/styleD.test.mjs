@@ -26,7 +26,12 @@ import {
   resolveStack,
   separateBoxes,
   projectTitle,
+  activeTocSection,
+  arabicCareerGaps,
+  arabicProjectGaps,
+  htmlStatus,
   shouldServeNotFound,
+  tocScrollTop,
   sideSlogan,
   splitDisplayName,
   splitTimeline,
@@ -334,6 +339,53 @@ test('unknown and hidden paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/projects'), false);
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
   assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+});
+
+test('sticky toc picks the section that has reached the bar and scrolls under it', () => {
+  const sections = [
+    { id: 'one', top: 80 },
+    { id: 'two', top: 40 },
+    { id: 'three', top: 400 },
+  ];
+  assert.equal(activeTocSection(sections, 48), 'two');
+  assert.equal(activeTocSection([{ id: 'one', top: 200 }], 48), 'one');
+  assert.equal(activeTocSection([], 48), '');
+  assert.equal(tocScrollTop(500, 200, 64), 636);
+  assert.equal(tocScrollTop(10, 0, 64), 0);
+});
+
+test('missing project uuids are 404 and a failed lookup stays 200', () => {
+  const id = 'f2827b86-4d58-4c8b-9a39-6991d11dc167';
+  assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: false }), 404);
+  assert.equal(htmlStatus({ pathname: `/ar/projects/${id}`, projectExists: false }), 404);
+  assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: true }), 200);
+  assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: null }), 200);
+  assert.equal(htmlStatus({ pathname: '/missing', projectExists: null }), 404);
+  assert.equal(htmlStatus({ pathname: '/projects', projectExists: null }), 200);
+});
+
+test('arabic parity ignores English titles, clients, tech names, and education names', () => {
+  assert.deepEqual(arabicProjectGaps({
+    title: 'LMS',
+    client: 'ITI',
+    description: 'A system',
+    description_ar: 'نظام',
+    technologies: ['React', 'C#'],
+    content_sections: [{ title: 'Overview', title_ar: 'نظرة', content: 'Built it', content_ar: 'تم' }],
+  }), []);
+  assert.deepEqual(arabicProjectGaps({ title: 'LMS', description: 'A system' }), ['description']);
+  const gaps = arabicCareerGaps({
+    philosophy: 'Build carefully',
+    philosophy_ar: 'أبني بعناية',
+    timeline: [
+      { title: '.NET Track', company: 'DEPI', description: 'Nine months', description_ar: 'تسعة أشهر' },
+      { title: 'Developer', company: 'Acme', description: 'Built APIs' },
+    ],
+  });
+  assert.deepEqual(gaps.filter((path) => path.startsWith('timeline[0]')), []);
+  assert.ok(gaps.includes('timeline[1].title'));
+  assert.ok(gaps.includes('timeline[1].company'));
+  assert.ok(gaps.includes('timeline[1].description'));
 });
 
 test('isUuid recognizes valid UUIDs and rejects invalid project ids', () => {

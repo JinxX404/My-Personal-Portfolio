@@ -1,6 +1,5 @@
 // Pure helpers for the style D public site. No React, so node tests can import them.
-import { pick, translateTerm } from '../i18n/content.mjs';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../i18n/paths.mjs';
+import { CAREER_SPEC, missingArabic, pick, PROJECT_SPEC, translateTerm } from '../i18n/content.mjs';
 import { safeHref } from './safeUrl.js';
 import { whatsappUrl } from './whatsapp.mjs';
 
@@ -577,12 +576,6 @@ const APP_ROUTES = [
   /^\/ar\/projects\/[^/]+\/?$/,
   /^\/about-story\/?$/,
   /^\/ar\/about-story\/?$/,
-  ...(SHOW_SERVICES_AND_CONTACT_ROUTES ? [
-    /^\/contact-hub\/?$/,
-    /^\/ar\/contact-hub\/?$/,
-    /^\/services\/?$/,
-    /^\/ar\/services\/?$/,
-  ] : []),
   /^\/login\/?$/,
   /^\/forgot-password\/?$/,
   /^\/homepage\/?$/,
@@ -613,6 +606,53 @@ export function isAppRoute(pathname = '/') {
 export function shouldServeNotFound(pathname = '/') {
   if (isStaticAssetPath(pathname)) return false;
   return !isAppRoute(pathname);
+}
+
+/**
+ * Status for an HTML document.
+ * `projectExists`: true = a public project row, false = confirmed missing,
+ * null = not a project URL or the lookup failed (do not force 404).
+ */
+export function htmlStatus({ pathname = '/', projectExists = null } = {}) {
+  if (projectExists === false) return 404;
+  return shouldServeNotFound(pathname) ? 404 : 200;
+}
+
+/** Section id whose top has reached the sticky bar. `sections` are { id, top }. */
+export function activeTocSection(sections, barHeight = 0, slack = 12) {
+  const list = Array.isArray(sections) ? sections.filter((section) => section && section.id) : [];
+  let current = list[0]?.id || '';
+  for (const section of list) {
+    if (typeof section.top === 'number' && section.top <= barHeight + slack) current = section.id;
+  }
+  return current;
+}
+
+/** Document scroll position that places a section just under the sticky bar. */
+export function tocScrollTop(sectionTop, scrollY, barHeight = 0) {
+  return Math.max(0, Number(sectionTop) + Number(scrollY) - (Number(barHeight) || 0));
+}
+
+const ENGLISH_PROJECT_FIELDS = new Set(['title', 'client', 'problem', 'solution', 'results']);
+
+/** Arabic gaps for a project. Titles, client names, and tech names stay English. */
+export function arabicProjectGaps(project) {
+  const spec = {
+    fields: (PROJECT_SPEC.fields || []).filter((field) => !ENGLISH_PROJECT_FIELDS.has(field)),
+    lists: { content_sections: PROJECT_SPEC.lists?.content_sections || ['title', 'content'] },
+  };
+  return missingArabic(project, spec);
+}
+
+/** Arabic gaps for career data. Education names (ITI, degrees, universities) stay English. */
+export function arabicCareerGaps(career) {
+  const missing = missingArabic(career, CAREER_SPEC);
+  const items = Array.isArray(career?.timeline) ? career.timeline : [];
+  return missing.filter((path) => {
+    const match = /^timeline\[(\d+)\]\.(title|company)$/.exec(path);
+    if (!match) return true;
+    return timelineKind(items[Number(match[1])]) !== 'education';
+  });
 }
 
 const LATIN_CHAR = /[A-Za-z0-9]/;

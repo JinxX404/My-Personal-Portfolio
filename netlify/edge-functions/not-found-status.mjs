@@ -2,7 +2,7 @@
 // not-found page. Real files and known routes stay 200.
 // A /projects/<uuid> that the database does not have is also 404. A failed
 // lookup stays 200 so a Supabase blip does not hide a real project.
-import { isUuid, shouldServeNotFound } from '../../src/lib/styleD.mjs';
+import { htmlStatus, isUuid } from '../../src/lib/styleD.mjs';
 
 function projectUuid(pathname) {
   const match = pathname.match(/^\/(?:ar\/)?projects\/([^/]+)\/?$/);
@@ -43,12 +43,8 @@ export default async (request, context) => {
   if (request.method !== 'GET' && request.method !== 'HEAD') return context.next();
   const { pathname } = new URL(request.url);
   const id = projectUuid(pathname);
-  const unknownPath = shouldServeNotFound(pathname);
-  if (!unknownPath && !id) return context.next();
-  if (id && !unknownPath) {
-    const exists = await projectExists(id);
-    if (exists !== false) return context.next();
-  }
+  const exists = id ? await projectExists(id) : null;
+  if (htmlStatus({ pathname, projectExists: exists }) !== 404) return context.next();
 
   const response = await context.next();
   if (!response || response.status !== 200) return response;

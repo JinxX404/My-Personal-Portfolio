@@ -10,7 +10,6 @@ import {
 } from 'components/admin/AdminPrimitives';
 import { useToast } from 'context/ToastContext';
 import { missingArabic, SERVICE_SPEC } from '../../../i18n/content.mjs';
-import { SHOW_SERVICES_AND_CONTACT_ROUTES } from '../../../i18n/paths.mjs';
 import { createRow, deleteRow, fetchAllServices, updateRow } from 'services/servicesService';
 import { invalidatePublicServices } from 'hooks/usePublicServices';
 
@@ -149,8 +148,8 @@ const ServicesManager = () => {
     <div>
       <SectionHeader
         title="Services"
-        placement={SHOW_SERVICES_AND_CONTACT_ROUTES ? '/services' : '/#services'}
-        placementLabel={SHOW_SERVICES_AND_CONTACT_ROUTES ? 'SERVICES PAGE' : 'HOME · SERVICES'}
+        placement="/#services"
+        placementLabel="HOME · SERVICES"
         right={
           <button
             type="button"
@@ -168,9 +167,7 @@ const ServicesManager = () => {
       />
 
       <p className="text-sm mb-4">
-        {SHOW_SERVICES_AND_CONTACT_ROUTES
-          ? <>Public <code>/services</code> and its menu link stay hidden until at least one service is published.</>
-          : <>Published services appear in the homepage <code>#services</code> section. (The standalone <code>/services</code> page is currently hidden.)</>}
+        Published services appear in the homepage <code>#services</code> section.
       </p>
 
       {missingTable && (
