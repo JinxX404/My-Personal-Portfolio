@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternateUrls, canonicalUrl, formatPageTitle, personJsonLd, resolveRouteMeta } from './pageMeta.js';
+import { alternateUrls, canonicalUrl, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, resolveRouteMeta } from './pageMeta.js';
 
 test('canonical URL stays in the page language', () => {
   assert.equal(canonicalUrl('/'), 'https://moatazz.site/');
@@ -35,6 +35,23 @@ test('route meta resolves in both languages; unknown /ar paths are 404s', () => 
   assert.equal(resolveRouteMeta('/services').noindex, true);
   assert.equal(resolveRouteMeta('/ar/contact-hub').noindex, true);
   assert.equal(resolveRouteMeta('/services-manager').noindex, true);
+});
+
+test('analytics stays off login and admin, including /ar', () => {
+  assert.equal(isAnalyticsExcludedPath('/login'), true);
+  assert.equal(isAnalyticsExcludedPath('/login/'), true);
+  assert.equal(isAnalyticsExcludedPath('/admin'), true);
+  assert.equal(isAnalyticsExcludedPath('/admin/'), true);
+  assert.equal(isAnalyticsExcludedPath('/admin/projects/new'), true);
+  assert.equal(isAnalyticsExcludedPath('/ar/login'), true);
+  assert.equal(isAnalyticsExcludedPath('/ar/admin'), true);
+  assert.equal(isAnalyticsExcludedPath('/ar/admin/settings'), true);
+  assert.equal(isAnalyticsExcludedPath('/'), false);
+  assert.equal(isAnalyticsExcludedPath('/ar'), false);
+  assert.equal(isAnalyticsExcludedPath('/projects/abc'), false);
+  assert.equal(isAnalyticsExcludedPath('/ar/about-story'), false);
+  assert.equal(isAnalyticsExcludedPath('/forgot-password'), false);
+  assert.equal(isAnalyticsExcludedPath('/admin-dashboard'), false);
 });
 
 test('page title', () => {

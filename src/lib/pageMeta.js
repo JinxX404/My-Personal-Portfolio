@@ -59,6 +59,17 @@ const NOT_FOUND = {
   noindex: true,
 };
 
+/**
+ * Login and admin are not measured. Covers /login, /admin, /admin/*, and the
+ * same paths under /ar. /admin-dashboard is a different path and is not included.
+ */
+export function isAnalyticsExcludedPath(pathname = '/') {
+  const raw = String(pathname || '/').split(/[?#]/)[0] || '/';
+  let path = stripLanguage(raw);
+  if (path.length > 1) path = path.replace(/\/+$/, '');
+  return path === '/login' || path === '/admin' || path.startsWith('/admin/');
+}
+
 /** Route meta for a path in either language. Unknown paths are 404s (noindex). */
 export function resolveRouteMeta(pathname) {
   const lang = languageFromPath(pathname);
