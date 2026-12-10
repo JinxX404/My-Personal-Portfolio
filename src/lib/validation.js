@@ -33,6 +33,8 @@ export const projectSchema = z.object({
     .max(100, "Client name must be less than 100 characters")
     .optional()
     .nullable(),
+  role: z.string().max(120).optional().nullable().or(z.literal("")),
+  role_ar: z.string().max(120).optional().nullable().or(z.literal("")),
   technologies: z.array(z.string()).optional().default([]),
   demo_url: z
     .string()

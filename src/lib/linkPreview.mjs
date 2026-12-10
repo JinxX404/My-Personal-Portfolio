@@ -201,12 +201,14 @@ export function injectHead(html, preview) {
   const head = `${HEAD_START}\n    ${renderHeadTags(preview)}\n    `;
   let out = html.slice(0, start) + head + html.slice(end);
   out = out.replace(/<html\b[^>]*>/i, `<html lang="${preview.lang}" dir="${preview.dir}">`);
-  const markup = crawlerMarkup(preview);
-  const summary = `<div id="crawler-summary" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">${markup}</div>`;
+  // Inside #root so React replaces it on mount. Crawlers that skip JS still see the heading.
   if (out.includes('<div id="root">') && !out.includes('id="crawler-summary"')) {
-    out = out.replace('<div id="root">', `${summary}<div id="root">`);
+    out = out.replace('<div id="root">', `<div id="root"><div id="crawler-summary">${crawlerMarkup(preview)}</div>`);
   }
-  out = out.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript>${markup}</noscript>`);
+  out = out.replace(
+    /<noscript>[\s\S]*?<\/noscript>/,
+    '<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>',
+  );
   return out;
 }
 
@@ -227,5 +229,6 @@ function crawlerMarkup(preview) {
   const links = crawlerLinks(preview.lang)
     .map((item) => `<a href="${escapeAttr(item.href)}">${escapeAttr(item.label)}</a>`)
     .join(' ');
-  return `<h1>${escapeAttr(preview.h1 || preview.title)}</h1><p>${escapeAttr(preview.description || '')}</p><nav>${links}</nav>`;
+  const title = escapeAttr(preview.h1 || preview.title);
+  return `<h1>${title}</h1><p>${escapeAttr(preview.description || '')}</p><nav>${links}</nav>`;
 }

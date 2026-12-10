@@ -497,7 +497,8 @@ html[lang="ar"] .d-pl .m b { font-family: Alexandria, sans-serif; }
 }
 .d-strip a:nth-child(even) img { aspect-ratio: 4/5; }
 .d-strip a:hover img { transform: scale(1.02); }
-.d-strip h3 { font-size: 17px; font-weight: 700; margin-top: 10px; display: flex; justify-content: space-between; gap: 10px; }
+.d-strip h3 { font-size: 17px; font-weight: 700; margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: baseline; }
+.d-strip h3 bdi { min-width: 0; flex: 1 1 8rem; white-space: normal; overflow-wrap: anywhere; }
 .d-strip p { font-size: 14px; color: var(--mute); }
 .d-strip .sel { display: none; }
 html.anim .d-site .d-strip a.d-rv img {
@@ -910,9 +911,28 @@ html.has-cur .d-cur { opacity: 1; }
   font-variation-settings: "wdth" 70;
   text-transform: uppercase;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
-html[lang="ar"] .d-case-head h1 { letter-spacing: 0; line-height: 1.25; text-transform: none; font-family: Alexandria, sans-serif; }
-.d-tagline { margin-top: 14px; font-size: clamp(20px, 2.4vw, 28px); line-height: 1.3; color: var(--mute); font-weight: 500; max-width: 40rem; }
+html[lang="ar"] .d-case-head h1,
+html[lang="ar"] .d-case-head h1 bdi,
+html[lang="ar"] .d-pl h3,
+html[lang="ar"] .d-pl h3 bdi,
+html[lang="ar"] .d-strip h3,
+html[lang="ar"] .d-strip h3 bdi,
+html[lang="ar"] .d-pn b,
+html[lang="ar"] .d-pn b bdi {
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-transform: none;
+  font-family: Alexandria, sans-serif;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow-wrap: anywhere;
+}
+.d-site .d-tagline { margin-top: 14px; font-size: clamp(20px, 2.4vw, 28px); line-height: 1.3; color: var(--mute); font-weight: 500; max-width: 40rem; }
 .d-about-page .d-body { margin-top: 28px; max-width: 40rem; font-size: 16.5px; line-height: 1.7; color: var(--ink); }
 .d-page .d-sh { margin-bottom: var(--d-rhythm); }
 html[lang="ar"] .d-tagline { line-height: 1.5; }
@@ -1019,7 +1039,7 @@ html[lang="ar"] .d-case-stack-label {
   white-space: nowrap;
 }
 .d-case-toc a.on, .d-case-toc a:hover { color: var(--ink); }
-.d-chapter { padding-bottom: var(--d-rhythm); scroll-margin-top: var(--case-toc-h, 64px); min-width: 0; }
+.d-chapter { padding-bottom: var(--d-rhythm); scroll-margin-top: calc(var(--case-toc-h, 64px) + 16px); min-width: 0; }
 .d-chapter > :last-child,
 .d-chapter-list:last-child { margin-bottom: 0; }
 .d-chapter h2 { font-size: clamp(30px, 3.4vw, 40px); margin-bottom: 20px; font-weight: 800; }
@@ -1055,13 +1075,11 @@ html[lang="ar"] .d-pn small { font-family: Alexandria, sans-serif; text-transfor
 .d-pn b {
   font-weight: 700;
   font-size: 22px;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  line-height: 1.3;
+  display: block;
+  overflow: visible;
   white-space: normal;
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 
@@ -1126,7 +1144,17 @@ html[lang="ar"] .d-about-page > .d-tagline {
   .d-top .r { gap: 10px; flex-wrap: nowrap; }
   .d-top a, .d-top button,
   html[lang="ar"] .d-top a, html[lang="ar"] .d-top button { font-size: 11px; letter-spacing: .02em; }
-  .d-top .lang-full { display: none; }
+  .d-top .lang-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .d-top .lang-short { display: inline; }
   .d-hero.hero-11 .d-hero-row { display: flex; }
   .d-hero { min-height: auto; padding: 12vh 18px 28px; }
@@ -1228,7 +1256,11 @@ html[lang="ar"] .d-about-page > .d-tagline {
   .d-summary { grid-template-columns: 1fr 1fr; }
   .d-site { --d-rhythm: 48px; }
   .d-case-toc { position: sticky; top: 0; margin-inline: -18px; padding: 10px 18px 0; gap: 16px; background: var(--bg); z-index: 8; }
-  .d-chapter { scroll-margin-top: var(--case-toc-h, 56px); }
+  .d-chapter { scroll-margin-top: calc(var(--case-toc-h, 56px) + 16px); }
+  .d-hero { min-height: 360px; }
+  .d-side { min-height: 220px; }
+  .d-ticker { min-height: 48px; }
+  #work { min-height: 280px; }
   .d-gallery { grid-template-columns: 1fr; }
   .d-pn { grid-template-columns: 1fr; }
   .d-pn a:last-child { text-align: start; }

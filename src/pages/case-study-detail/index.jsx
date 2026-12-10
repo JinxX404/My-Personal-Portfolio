@@ -1,20 +1,18 @@
 import React, { useState, useLayoutEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useProjects } from "context/ProjectsContext";
-import { usePortfolioSettings } from "context/PortfolioSettingsContext";
 import CaseStudyView from "./CaseStudyView";
 import { coverForProject, projectShareImage } from "lib/projectMedia";
-import { jobTitle, projectDuration } from "lib/styleD.mjs";
+import { projectDuration } from "lib/styleD.mjs";
 import { useI18n } from "i18n/I18nContext";
-import { localizeProject } from "i18n/content.mjs";
+import { localizeProject, pick } from "i18n/content.mjs";
 
 // Shape a project record for the detail page, in the page language (Arabic
 // fields on /ar where filled in, English otherwise).
-const toCaseStudy = (raw, lang, profile) => {
+const toCaseStudy = (raw, lang) => {
   const project = localizeProject(raw, lang);
-  const role = typeof project.role === "string" && project.role.trim()
-    ? project.role.trim()
-    : jobTitle(profile, lang);
+  const englishRole = typeof raw.role === "string" ? raw.role.trim() : "";
+  const role = englishRole ? String(pick(raw, "role", lang) || englishRole).trim() : "";
   return {
     id: project.id,
     title: project.title || "",
@@ -35,7 +33,6 @@ const toCaseStudy = (raw, lang, profile) => {
       : [],
     category: project.category,
     categoryKey: raw.category,
-    status: project.status,
     heroImage: coverForProject(project),
     shareImage: projectShareImage(project, lang),
     description: project.description,
@@ -54,7 +51,6 @@ const CaseStudyDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { getProjectById, projects } = useProjects();
-  const { profile } = usePortfolioSettings();
   const { t, lp, lang } = useI18n();
 
   // Start from the project the app already holds (list cache), so opening a
@@ -127,8 +123,8 @@ const CaseStudyDetail = () => {
   }, [id, getProjectById, navigate, reloadKey]);
 
   const caseStudy = useMemo(
-    () => (rawProject ? toCaseStudy(rawProject, lang, profile) : null),
-    [rawProject, lang, profile]
+    () => (rawProject ? toCaseStudy(rawProject, lang) : null),
+    [rawProject, lang]
   );
 
   return (

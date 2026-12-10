@@ -120,6 +120,14 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
   assert.deepEqual(withPhone.map((row) => row.key), ['email', 'cv', 'linkedin', 'github', 'phone', 'whatsapp']);
   assert.equal(withPhone.find((row) => row.key === 'phone').href, 'tel:+201045678210');
   assert.match(withPhone.find((row) => row.key === 'whatsapp').href, /^https:\/\/wa\.me\/201045678210$/);
+  assert.equal(withPhone.find((row) => row.key === 'whatsapp').label, 'WhatsApp');
+  const arabic = contactRows(
+    { email: 'me@example.com', whatsapp: '+20 10 4567 8210' },
+    {},
+    { email: 'Email', phone: 'Phone', cv: 'CV' },
+    'ar',
+  );
+  assert.equal(arabic.find((row) => row.key === 'whatsapp').label, 'واتساب');
 });
 
 test('project titles and training names stay on the English field', () => {
@@ -350,7 +358,7 @@ test('sticky toc picks the section that has reached the bar and scrolls under it
   assert.equal(activeTocSection(sections, 48), 'two');
   assert.equal(activeTocSection([{ id: 'one', top: 200 }], 48), 'one');
   assert.equal(activeTocSection([], 48), '');
-  assert.equal(tocScrollTop(500, 200, 64), 636);
+  assert.equal(tocScrollTop(500, 200, 64), 620);
   assert.equal(tocScrollTop(10, 0, 64), 0);
 });
 
@@ -362,6 +370,8 @@ test('missing project uuids are 404 and a failed lookup stays 200', () => {
   assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: null }), 200);
   assert.equal(htmlStatus({ pathname: '/missing', projectExists: null }), 404);
   assert.equal(htmlStatus({ pathname: '/projects', projectExists: null }), 200);
+  assert.equal(htmlStatus({ pathname: '/projects/not-a-real-id' }), 404);
+  assert.equal(htmlStatus({ pathname: '/ar/projects/not-a-real-id' }), 404);
 });
 
 test('arabic parity ignores English titles, clients, tech names, and education names', () => {

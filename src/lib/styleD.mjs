@@ -339,7 +339,7 @@ function phoneLink(raw) {
  * Contact rows in the approved order. A row is omitted when its value is empty.
  * The number is whatever the admin saved. Nothing here is a real phone number.
  */
-export function contactRows(profile, social, labels) {
+export function contactRows(profile, social, labels, lang = 'en') {
   const rows = [];
   const email = String(profile?.email || '').trim();
   if (email && email.includes('@')) {
@@ -356,7 +356,7 @@ export function contactRows(profile, social, labels) {
   const whatsapp = whatsappUrl(profile?.whatsapp || '');
   if (whatsapp) {
     const shown = phoneLink(profile.whatsapp);
-    rows.push({ key: 'whatsapp', label: 'WhatsApp', href: whatsapp, value: shown?.display || String(profile.whatsapp).trim() });
+    rows.push({ key: 'whatsapp', label: lang === 'ar' ? 'واتساب' : 'WhatsApp', href: whatsapp, value: shown?.display || String(profile.whatsapp).trim() });
   }
   return rows;
 }
@@ -613,13 +613,29 @@ export function shouldServeNotFound(pathname = '/') {
  * `projectExists`: true = a public project row, false = confirmed missing,
  * null = not a project URL or the lookup failed (do not force 404).
  */
+function projectSlug(pathname = '/') {
+  const path = String(pathname).split('?')[0].replace(/\/+$/, '') || '/';
+  const match = path.match(/^\/(?:ar\/)?projects\/([^/]+)$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
 export function htmlStatus({ pathname = '/', projectExists = null } = {}) {
+  const slug = projectSlug(pathname);
+  if (slug && !isUuid(slug)) return 404;
   if (projectExists === false) return 404;
   return shouldServeNotFound(pathname) ? 404 : 200;
 }
 
+/** Space between the sticky section bar and the chapter title it scrolls to. */
+export const TOC_GAP = 16;
+
 /** Section id whose top has reached the sticky bar. `sections` are { id, top }. */
-export function activeTocSection(sections, barHeight = 0, slack = 12) {
+export function activeTocSection(sections, barHeight = 0, slack = TOC_GAP) {
   const list = Array.isArray(sections) ? sections.filter((section) => section && section.id) : [];
   let current = list[0]?.id || '';
   for (const section of list) {
@@ -628,9 +644,9 @@ export function activeTocSection(sections, barHeight = 0, slack = 12) {
   return current;
 }
 
-/** Document scroll position that places a section just under the sticky bar. */
-export function tocScrollTop(sectionTop, scrollY, barHeight = 0) {
-  return Math.max(0, Number(sectionTop) + Number(scrollY) - (Number(barHeight) || 0));
+/** Document scroll position that places a section just under the sticky bar, with breathing room. */
+export function tocScrollTop(sectionTop, scrollY, barHeight = 0, gap = TOC_GAP) {
+  return Math.max(0, Number(sectionTop) + Number(scrollY) - (Number(barHeight) || 0) - (Number(gap) || 0));
 }
 
 const ENGLISH_PROJECT_FIELDS = new Set(['title', 'client', 'problem', 'solution', 'results']);

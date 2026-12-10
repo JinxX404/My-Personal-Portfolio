@@ -181,7 +181,7 @@ const CaseStudyView = ({
         }}
       />
       <div className="d-case-head">
-        <Link className="d-back" to={lp('/projects')}>← {t('d.back')}</Link>
+        <Link className="d-back" to={lp('/projects')}>{lang === 'ar' ? '→' : '←'} {t('d.back')}</Link>
         <h1><bdi>{title}</bdi></h1>
         {caseStudy.subtitle && <p className="d-tagline">{caseStudy.subtitle}</p>}
         {facts.length > 0 && (

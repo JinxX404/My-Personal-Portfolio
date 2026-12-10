@@ -17,7 +17,7 @@ import ShareImagePanel from './components/ShareImagePanel';
 import ContentSections from './components/ContentSections';
 
 const AR_FIELDS = [
-  'title_ar', 'description_ar', 'client_ar',
+  'title_ar', 'description_ar', 'client_ar', 'role_ar',
   'meta_title_ar', 'meta_description_ar',
 ];
 const emptyArabic = () => Object.fromEntries(AR_FIELDS.map((key) => [key, '']));
@@ -25,7 +25,7 @@ const arabicOrNull = (value) => (typeof value === 'string' && value.trim() ? val
 
 // Which editor section holds each translatable field.
 const SECTION_OF_FIELD = {
-  title: 'basic', description: 'basic', client: 'basic',
+  title: 'basic', description: 'basic', client: 'basic', role: 'basic',
   content_sections: 'story',
   meta_title: 'publish', meta_description: 'publish',
 };
@@ -49,6 +49,7 @@ const ProjectManager = () => {
   const [formData, setFormData] = useState({
     title: '',
     client: '',
+    role: '',
     projectType: '',
     startDate: '',
     endDate: '',
@@ -90,6 +91,7 @@ const ProjectManager = () => {
           setFormData({
             title: p.title || '',
             client: p.client || '',
+            role: p.role || '',
             projectType: p.project_type || '',
             startDate: p.start_date || '',
             endDate: p.end_date || '',
@@ -228,6 +230,7 @@ const ProjectManager = () => {
           ? null
           : Number(formData.homeOrder),
         client: formData.client || null,
+        role: formData.role?.trim() ? formData.role.trim() : null,
         project_type: formData.projectType || null,
         start_date: formData.startDate || null,
         end_date: formData.endDate || null,
@@ -243,6 +246,7 @@ const ProjectManager = () => {
         title_ar: arabicOrNull(formData.title_ar),
         description_ar: arabicOrNull(formData.description_ar),
         client_ar: arabicOrNull(formData.client_ar),
+        role_ar: arabicOrNull(formData.role_ar),
         meta_title_ar: arabicOrNull(formData.meta_title_ar),
         meta_description_ar: arabicOrNull(formData.meta_description_ar),
       };

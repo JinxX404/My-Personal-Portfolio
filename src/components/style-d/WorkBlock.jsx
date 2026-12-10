@@ -49,8 +49,14 @@ const WorkBlock = ({ num = '01' }) => {
           <div className="d-more-h more-h">
             <span className="mono">{t('d.more')}</span>
             <div className="ctl">
-              <button type="button" data-mag data-s="-1" aria-label={t('d.prev')}>{prevGlyph}</button>
-              <button type="button" data-mag data-s="1" aria-label={t('d.next')}>{nextGlyph}</button>
+              <button type="button" data-mag data-s="-1">
+                <span aria-hidden="true">{prevGlyph}</span>
+                <span className="sr-only">{t('d.prev')}</span>
+              </button>
+              <button type="button" data-mag data-s="1">
+                <span aria-hidden="true">{nextGlyph}</span>
+                <span className="sr-only">{t('d.next')}</span>
+              </button>
             </div>
           </div>
           <div className="d-strip strip" tabIndex={0}>

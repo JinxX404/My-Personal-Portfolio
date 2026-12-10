@@ -31,7 +31,7 @@ export function isFallback(source, field, lang) {
 
 export const PROJECT_SPEC = {
   fields: [
-    'title', 'description', 'client', 'meta_title', 'meta_description',
+    'title', 'description', 'client', 'role', 'meta_title', 'meta_description',
   ],
   lists: {
     content_sections: ['title', 'content'],
@@ -64,6 +64,7 @@ export const VOCABULARY_AR = {
   Security: 'أمان',
   // project types
   'Web Application': 'تطبيق ويب',
+  Website: 'موقع إلكتروني',
   'Desktop Software': 'برنامج سطح مكتب',
 };
 

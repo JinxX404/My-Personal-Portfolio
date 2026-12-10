@@ -93,6 +93,8 @@ test('migration 013 drops only the unused FAQ, price, and contact columns', asyn
   }
   assert.ok(sql.includes('alter table if exists public.services'));
   assert.ok(sql.includes('alter table if exists public.contact_submissions'));
+  assert.ok(sql.includes('add column if not exists role'));
+  assert.ok(sql.includes('add column if not exists role_ar'));
   assert.ok(!/drop table if exists public\.services\b/.test(sql));
   assert.ok(!/drop column if exists phone\b/.test(sql));
 });

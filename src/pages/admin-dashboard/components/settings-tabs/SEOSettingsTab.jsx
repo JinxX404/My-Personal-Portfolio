@@ -26,7 +26,7 @@ const SEOSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.meta_title_ar}
           onChange={(value) => onChange({ ...settings, meta_title: value })}
           onChangeAr={(value) => onChange({ ...settings, meta_title_ar: value })}
-          placeholder="Moataz Mohamed — Full Stack Developer"
+          placeholder="Moataz Mohammed | Full-Stack .NET Developer"
           placeholderAr="عنوان الصفحة الافتراضي لمحركات البحث"
           maxLength={60}
         />

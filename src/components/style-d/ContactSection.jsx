@@ -33,7 +33,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
     email: t('d.email'),
     phone: t('d.phone'),
     cv: t('d.cv'),
-  });
+  }, lang);
 
   return (
     <section className={`d-sec d-ct${numbered ? '' : ' d-page'}`} id={numbered ? 'contact' : undefined}>

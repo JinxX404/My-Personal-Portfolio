@@ -3,7 +3,7 @@ import { CANONICAL_ROLE, displayRole } from './styleD.mjs';
 
 export const SITE_ORIGIN = 'https://moatazz.site';
 
-const TEMPLATE_KEYWORDS = 'web developer, designer, react, nodejs';
+const TEMPLATE_KEYWORDS = 'Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt';
 
 // `page` and `description` are i18n keys (see src/i18n/messages.mjs).
 const ROUTES = [
@@ -72,8 +72,8 @@ export function resolveRouteMeta(pathname) {
 export function formatPageTitle(page, profile, defaults = {}) {
   const name = profile?.full_name?.trim() || defaults.name || 'Moataz Mohammed';
   const role = displayRole(profile?.title, defaults.role || CANONICAL_ROLE);
-  if (!page) return `${name} — ${role}`;
-  return `${page} — ${name} | ${role}`;
+  if (!page) return `${name} | ${role}`;
+  return `${page} | ${name}`;
 }
 
 // Old addresses that redirect in the router. Canonical links always use the new one.
@@ -133,10 +133,10 @@ export function personJsonLd(profile, socialLinks) {
     name,
     url: `${SITE_ORIGIN}/`,
   };
-  const role = (profile?.title || profile?.role || 'Full-Stack .NET Developer').trim();
-  if (role) person.jobTitle = role;
-  const short = (profile?.tagline || profile?.intro || '').trim()
-    || (profile?.bio ? profile.bio.trim().slice(0, 160) : '');
+  person.jobTitle = displayRole(profile?.title || profile?.role, CANONICAL_ROLE);
+  const short = [profile?.hero_bio, profile?.intro]
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .find(Boolean);
   if (short) person.description = short;
   const image = profile?.avatar ? absoluteHttpsUrl(profile.avatar, '') : '';
   if (image && image !== SITE_ORIGIN) person.image = image;

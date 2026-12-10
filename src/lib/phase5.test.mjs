@@ -26,14 +26,14 @@ test('project id from path', () => {
 
 test('route meta in both languages, with settings', () => {
   const en = buildPreview({ pathname: '/about-story', settings: SETTINGS });
-  assert.equal(en.title, 'About — Test Person | Developer');
+  assert.equal(en.title, 'About | Test Person');
   assert.equal(en.url, 'https://moatazz.site/about-story');
   assert.equal(en.image, 'https://cdn.example.com/og.png');
   assert.deepEqual(en.alternates.map((a) => a.href), ['https://moatazz.site/about-story', 'https://moatazz.site/ar/about-story', 'https://moatazz.site/about-story']);
   const ar = buildPreview({ pathname: '/ar/about-story', settings: SETTINGS });
   assert.equal(ar.lang, 'ar');
   assert.equal(ar.dir, 'rtl');
-  assert.equal(ar.title, 'نبذة عني — شخص تجريبي | مطور');
+  assert.equal(ar.title, 'نبذة عني | شخص تجريبي');
   assert.equal(ar.locale, 'ar_EG');
   assert.ok(!/[A-Za-z]{4,}/.test(ar.description.replace(/Full-Stack|\.NET/g, '')), 'Arabic description on /ar');
   // Hidden /services and /contact-hub routes are treated as not-found (noindex).
@@ -45,11 +45,11 @@ test('route meta in both languages, with settings', () => {
 
 test('project pages: localized, share image first, hidden ones noindex', () => {
   const en = buildPreview({ pathname: '/projects/p-1', settings: SETTINGS, project: PROJECT });
-  assert.equal(en.title, 'Shop "One" — Test Person | Developer');
+  assert.equal(en.title, 'Shop "One" | Test Person');
   assert.equal(en.image, 'https://cdn.example.com/hero.jpg');
   assert.equal(en.type, 'article');
   const ar = buildPreview({ pathname: '/ar/projects/p-1', settings: SETTINGS, project: { ...PROJECT, share_image: 'https://cdn.example.com/en.png', share_image_ar: 'https://cdn.example.com/ar.png' } });
-  assert.equal(ar.title, 'متجر واحد — شخص تجريبي | مطور');
+  assert.equal(ar.title, 'متجر واحد | شخص تجريبي');
   assert.equal(ar.description, 'متجر إلكتروني');
   assert.equal(ar.image, 'https://cdn.example.com/ar.png');
   assert.equal(ar.imageIsShare, true);
@@ -74,7 +74,7 @@ test('admin and unknown /ar pages are noindex', () => {
 test('rendered tags are escaped, owned by Helmet, and replace the defaults', () => {
   const p = buildPreview({ pathname: '/projects/p-1', settings: SETTINGS, project: { ...PROJECT, share_image: 'https://cdn.example.com/x.png' } });
   const tags = renderHeadTags(p);
-  assert.ok(tags.includes('content="Shop &quot;One&quot; — Test Person | Developer"'));
+  assert.ok(tags.includes('content="Shop &quot;One&quot; | Test Person"'));
   assert.ok(tags.includes('A &lt;b&gt;shop&lt;/b&gt;'));
   assert.ok(tags.includes('<meta property="og:image:width" content="1200" data-rh="true" />'));
   assert.ok(tags.includes('<meta name="google-site-verification" content="abc123" data-rh="true" />'));
@@ -97,10 +97,11 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   assert.ok(out.replace(/\r\n/g, '\n').startsWith('<!doctype html>\n<html lang="ar" dir="rtl">'));
   assert.equal((out.match(/name="description"/g) || []).length, 1);
   assert.equal((out.match(/<title>/g) || []).length, 1);
-  assert.ok(out.includes('نبذة عني — شخص تجريبي'));
-  assert.ok(out.includes('id="crawler-summary"'));
+  assert.ok(out.includes('نبذة عني | شخص تجريبي'));
+  assert.ok(out.includes('<div id="root"><div id="crawler-summary"><h1>'));
   assert.ok(out.includes('<nav><a href="/ar">الرئيسية</a> <a href="/ar/projects">الأعمال</a> <a href="/ar/about-story">نبذة عني</a></nav>'));
-  assert.ok(out.includes('<noscript><h1>'));
+  assert.ok(out.includes('<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>'));
+  assert.equal((out.match(/<h1>/g) || []).length, 1);
   assert.ok(out.includes('<link rel="icon" href="/favicon.svg"'), 'rest of head untouched');
   assert.equal(injectHead('<html><head></head></html>', buildPreview({ pathname: '/' })), null);
 });

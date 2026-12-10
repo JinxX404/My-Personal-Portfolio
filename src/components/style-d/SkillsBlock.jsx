@@ -17,14 +17,13 @@ export const SkillTicker = () => {
     });
     return out;
   }, [skillCategories]);
-  if (names.length < 2) return null;
-  const row = names.flatMap((name, index) => [
+  const row = names.length < 2 ? null : names.flatMap((name, index) => [
     <span key={`${name}-${index}`}><bdi>{name}</bdi></span>,
     <span key={`sep-${index}`}><b>/</b></span>,
   ]);
   return (
     <div className="d-ticker" aria-hidden="true">
-      <div className="d-tk">{row}{row}</div>
+      {row && <div className="d-tk">{row}{row}</div>}
     </div>
   );
 };

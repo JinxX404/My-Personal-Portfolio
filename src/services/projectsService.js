@@ -112,7 +112,7 @@ export const fetchProjectById = async (projectId) => {
   }
 };
 
-const HOME_COLUMNS = ['home_placement', 'home_order'];
+const OPTIONAL_COLUMNS = ['home_placement', 'home_order', 'role', 'role_ar'];
 
 /** Migration 011 is optional. A missing home_* column is stripped and the save is retried. */
 async function writeProjectRow(row, write) {
@@ -121,7 +121,7 @@ async function writeProjectRow(row, write) {
   if (!result?.error || !/PGRST204|column/i.test(text)) return result;
   const next = { ...row };
   let changed = false;
-  for (const key of HOME_COLUMNS) {
+  for (const key of OPTIONAL_COLUMNS) {
     if (key in next && text.includes(key)) {
       delete next[key];
       changed = true;
