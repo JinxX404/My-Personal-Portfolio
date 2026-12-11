@@ -74,6 +74,18 @@ Personal portfolio website and content management system for **Moataz Mohammed**
    npm start
    ```
 
+## Mobile performance
+
+Measured Dec 10, 2026 on the production home page: mobile Lighthouse 76–80 (desktop ~99, CLS 0). The work already done toward 90+:
+
+- Routes are code-split with `React.lazy` (admin, login and case-study code never ships on the home page); `zod` stays in the lazy chunks that use it.
+- `AuthProvider` mounts only on `/login` and `/admin/*`, so public pages never run the auth session check or its listener.
+- Turnstile loads only when the contact dialog opens, and the gtag script is `async`.
+- The case-study hero image (the LCP element) has `fetchpriority="high"`; gallery and strip images are `loading="lazy"` with `decoding="async"` and stored width/height, so they reserve their aspect ratio.
+- Hashed assets get `Cache-Control: public, max-age=31536000, immutable` (see `netlify.toml`).
+
+Home-page first-load JavaScript is still about 170 KB gzip (`index` ~45 KB, `react-vendor` ~65 KB, `supabase` ~60 KB) plus ~20 KB gzip of CSS; Supabase data is what renders the content, so that chunk cannot be deferred without a skeleton. **Lighthouse was not re-measured locally** — there is no browser in this environment — so after deploying, re-run mobile Lighthouse (median of 3 runs) on `/`, `/ar`, `/projects` and a project page and record the numbers here.
+
 ---
 
 ## Scripts

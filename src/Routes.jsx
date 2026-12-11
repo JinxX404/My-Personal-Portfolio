@@ -7,6 +7,7 @@ import ScrollToTop from "components/ScrollToTop";
 import ErrorBoundary from "components/ErrorBoundary";
 import RequireAuth from "components/RequireAuth";
 import { adminLoaders, pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
+import { AuthProvider } from "context/AuthContext";
 import { I18nProvider, useI18n } from "i18n/I18nContext";
 
 // Lazy-loaded page imports for code splitting
@@ -89,20 +90,24 @@ const Routes = () => {
               <Route path="/homepage" element={<Navigate to="/" replace />} />
               <Route path="/portfolio-gallery" element={<Navigate to="/projects" replace />} />
               <Route path="/case-study-detail/:id" element={<LegacyProjectRedirect />} />
-              <Route path="/login" element={<Login />} />
+              <Route path="/login" element={<AuthProvider><Login /></AuthProvider>} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
-              
-              {/* Protected admin routes */}
+
+              {/* Protected admin routes. AuthProvider lives here — not around
+                  the whole app — so public pages never run the auth session
+                  check or its listener (see src/context/AuthContext.jsx). */}
               <Route
                 path="/admin"
                 element={
-                  <RequireAuth>
-                    <AdminLayout>
-                      <Suspense fallback={<div className="py-20 text-center"><p className="a-mono">Loading…</p></div>}>
-                        <Outlet />
-                      </Suspense>
-                    </AdminLayout>
-                  </RequireAuth>
+                  <AuthProvider>
+                    <RequireAuth>
+                      <AdminLayout>
+                        <Suspense fallback={<div className="py-20 text-center"><p className="a-mono">Loading…</p></div>}>
+                          <Outlet />
+                        </Suspense>
+                      </AdminLayout>
+                    </RequireAuth>
+                  </AuthProvider>
                 }
               >
                 <Route index element={<AdminDashboard />} />

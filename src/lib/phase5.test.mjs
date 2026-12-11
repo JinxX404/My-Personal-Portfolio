@@ -41,6 +41,24 @@ test('a failed send drops the spent Turnstile token and resets the widget', asyn
   assert.ok(field.includes("'expired-callback'") && field.includes('onCaptchaInvalidRef.current?.()'), 'expiry tells the form to show the captcha error');
 });
 
+test('AuthProvider only mounts on the login and admin routes', async () => {
+  const app = await readFile(new URL('../App.jsx', import.meta.url), 'utf8');
+  const routes = await readFile(new URL('../Routes.jsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes('AuthProvider'), 'public pages never run the auth session check');
+  assert.ok(routes.includes('<AuthProvider><Login /></AuthProvider>'), 'login still gets auth state');
+  assert.ok(routes.includes('<AuthProvider>') && routes.includes('<RequireAuth>'), 'admin still gets auth state');
+  assert.equal((routes.match(/<AuthProvider>/g) || []).length, 2, 'no other route mounts the provider');
+});
+
+test('project images carry fetch priority, dimensions and async decoding', async () => {
+  const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  const work = await readFile(new URL('../components/style-d/WorkBlock.jsx', import.meta.url), 'utf8');
+  assert.ok(view.includes('fetchpriority="high"'), 'the case-study hero is the LCP element');
+  assert.ok(view.includes('decoding="async"'), 'case-study images decode off the main thread');
+  assert.ok(view.includes('width={image.width || undefined}'), 'gallery images reserve their aspect ratio when dimensions are stored');
+  assert.ok(work.includes('decoding="async"'), 'home strip images decode off the main thread');
+});
+
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');
   assert.equal(projectIdFromPath('/ar/projects/abc-123/'), 'abc-123');
