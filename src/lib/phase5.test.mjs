@@ -242,6 +242,20 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   assert.equal(injectHead('<html><head></head></html>', buildPreview({ pathname: '/' })), null);
 });
 
+test('first paint hides the crawler summary and uses the Style D background', async () => {
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  // Inline <style> before the head-meta block, so the edge function never strips it.
+  const preMeta = html.slice(0, html.indexOf(HEAD_START));
+  assert.ok(preMeta.includes('#crawler-summary'), 'summary is visually hidden pre-mount');
+  assert.ok(preMeta.includes('position: absolute'), 'hidden rule takes the summary out of flow');
+  assert.ok(preMeta.includes('clip: rect(0 0 0 0)'), 'hidden rule clips the summary');
+  assert.ok(preMeta.includes('html { background: #EDEBE5'), 'light pre-mount background is Style D cream');
+  assert.ok(preMeta.includes('html.dark { background: #0F0F0E'), 'dark pre-mount background is Style D near-black');
+  // The summary must still be injected for crawlers and no-JS views.
+  const out = injectHead(html, buildPreview({ pathname: '/', settings: SETTINGS }));
+  assert.ok(out.includes('<div id="crawler-summary"><h1>'), 'summary stays in the DOM for crawlers');
+});
+
 const ROW = {
   name: 'Sara <S>', email: 'sara@example.com', phone: '', subject: 'Hello\r\nBcc: x@example.com',
   message: 'Line 1\n<script>alert(1)</script>',

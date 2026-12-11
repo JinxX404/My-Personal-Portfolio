@@ -5,6 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#EDEBE5" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0F0F0E" media="(prefers-color-scheme: dark)" />
+    <!-- First paint, before React mounts: hide the server-rendered crawler
+         summary (it stays in the DOM for crawlers and no-JS views) and paint
+         the page in the Style D background instead of the legacy navy. Kept
+         before the head-meta block so the link-preview edge function never
+         strips it. -->
+    <style>
+      html { background: #EDEBE5; }
+      html.dark { background: #0F0F0E; }
+      #crawler-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+    </style>
     <!-- Default link preview. The link-preview edge function replaces everything
          between these markers per page; the app's Helmet takes the tags over. -->
     <!--head-meta-->
