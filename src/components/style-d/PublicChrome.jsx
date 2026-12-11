@@ -63,7 +63,7 @@ const PublicChrome = () => {
           </button>
         </div>
       </header>
-      <img className="d-follow" alt="" aria-hidden="true" />
+      <img className="d-follow" alt="" aria-hidden="true" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
       <div className="d-cur" aria-hidden="true" />
     </>
   );

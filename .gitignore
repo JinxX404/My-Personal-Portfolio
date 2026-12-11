@@ -15,17 +15,3 @@ node_modules
 
 # Supabase
 .supabase
-
-# Playwright
-.playwright
-playwright-report/
-playwright.config.ts
-playwright.config.js
-
-
-# Tests
-tests/
-test-results/
-
-
-
