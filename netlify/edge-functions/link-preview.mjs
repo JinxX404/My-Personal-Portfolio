@@ -64,14 +64,6 @@ const loadSettings = () =>
 // Share image columns come with migration 010; before it, ask without them.
 let shareColumns = true;
 const loadProject = (id) =>
-
-// Public project list for the crawler summary on the home page, so crawlers
-// that skip JavaScript can still reach every project page.
-const loadProjects = () =>
-  cached('projects', async () => {
-    const result = await rest('projects?select=id,title,title_ar,publishing_status,visibility&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc');
-    return result.ok ? result.rows : undefined;
-  });
   cached(`project:${id}`, async () => {
     if (!isUuid(id)) return null;
     const select = (shareColumns ? [...PROJECT_COLUMNS, ...SHARE_COLUMNS] : PROJECT_COLUMNS).join(',');
@@ -82,6 +74,14 @@ const loadProjects = () =>
     }
     if (!result.ok) return undefined; // unknown: keep generic meta, stay indexable
     return result.rows[0] || null; // null: not found / not visible
+  });
+
+// Public project list for the crawler summary on the home page, so crawlers
+// that skip JavaScript can still reach every project page.
+const loadProjects = () =>
+  cached('projects', async () => {
+    const result = await rest('projects?select=id,title,title_ar,publishing_status,visibility&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc');
+    return result.ok ? result.rows : undefined;
   });
 
 export default async (request, context) => {
