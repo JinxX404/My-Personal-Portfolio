@@ -119,6 +119,18 @@ test('person json-ld uses the profile role and the short intro, not the tagline'
   assert.equal(person.description, 'Short intro.');
 });
 
+test('person json-ld names the person in Arabic and lists skills, education and location', () => {
+  const data = personJsonLd({ full_name: 'Moataz Mohammed' }, {});
+  const person = data['@graph'][0];
+  assert.equal(person.alternateName, 'معتز محمد');
+  assert.deepEqual(person.knowsAbout, ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React']);
+  assert.deepEqual(person.alumniOf, [
+    { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },
+    { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
+  ]);
+  assert.deepEqual(person.homeLocation, { '@type': 'Place', name: 'Assiut, Egypt' });
+});
+
 test('project json-ld inlines the author and adds image, dates, keywords, breadcrumbs', () => {
   const data = projectJsonLd({
     name: 'Shop One',
