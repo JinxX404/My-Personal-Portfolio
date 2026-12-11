@@ -6,6 +6,7 @@ import LoadError from 'components/ui/LoadError';
 import { useI18n } from 'i18n/I18nContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { safeHref } from 'lib/safeUrl';
+import { trackEvent } from 'lib/analytics.js';
 import { SITE_ORIGIN, absoluteHttpsUrl, projectJsonLd } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
 import { activeTocSection, caseStudySectionKind, caseStudySectionTitle, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
@@ -252,13 +253,13 @@ const CaseStudyView = ({
                   {value || (
                     <span className="d-summary-links">
                       {repo && (
-                        <a href={repo} target="_blank" rel="noopener noreferrer">
+                        <a href={repo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo' })}>
                           <Github size={15} strokeWidth={2} aria-hidden="true" />
                           <span>{t('caseStudy.viewCode')}</span>
                         </a>
                       )}
                       {demo && (
-                        <a href={demo} target="_blank" rel="noopener noreferrer">
+                        <a href={demo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo' })}>
                           <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
                           <span>{t('project.liveDemo')}</span>
                         </a>
