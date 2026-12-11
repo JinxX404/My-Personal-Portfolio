@@ -6,17 +6,17 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 ## Design & Architecture
 
-- **Editorial Design System**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `IBM Plex Sans Arabic`).
+- **Style D design system**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `IBM Plex Sans Arabic`).
 - **Bilingual EN / AR (RTL)**: Every public page is served at both its default English path and `/ar/...` with full RTL layout and `.ltr-isolate` handling for code, URLs, emails, and phone numbers.
-- **Public Routes**:
-  - `/` & `/ar` — Editorial overview (hero, availability, featured work in list/strip modes, testimonials, and contact summary)
-  - `/projects` & `/projects/:id` — Filterable project gallery and project detail with multi-screenshot showcase
+- **Public Routes** (each also under `/ar`):
+  - `/` — Hero, availability, about excerpt, featured work in list/strip modes, skills, and contact section (the contact form opens as a dialog, with optional Cloudflare Turnstile)
+  - `/projects` — Filterable project gallery, in the same order as the home page Work list
+  - `/projects/:id` — Project detail with multi-screenshot showcase, per-screenshot captions and alt text
   - `/about-story` — Bio, career timeline, skills, and interactive stack map
-  - `/services` — Service offerings, pricing/scope, and FAQ
-  - `/contact-hub` — Multi-currency project inquiry form (EGP / USD / EUR), optional Cloudflare Turnstile, direct links, and WhatsApp
-- **Admin CMS (`/admin`)**:
-  - Protected via Supabase Auth (`/login`, `/forgot-password`)
-  - Manage **Projects** (with gallery screenshots & bilingual fields), **Messages**, **Skills & Stack Map**, **Services & FAQ**, and **Settings** (profile, social links, availability, SEO, CV PDF upload)
+- **Auth & Admin CMS**:
+  - `/login`, `/forgot-password` — Supabase Auth
+  - `/admin` — Projects (with gallery screenshots, bilingual fields, and per-screenshot captions/alt text), Messages, Skills & Stack Map, Services, and Settings (profile, social links, availability, SEO, CV PDF upload)
+  - Legacy manager paths (`/admin-dashboard`, `/messages-manager`, …) redirect to their `/admin/*` equivalents; `/services` and `/contact-hub` no longer exist and return 404.
 
 ---
 
@@ -47,7 +47,7 @@ Personal portfolio website and content management system for **Moataz Mohammed**
    VITE_SUPABASE_URL=your_supabase_project_url
    VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 
-   # Optional: Cloudflare Turnstile for /contact-hub
+   # Optional: Cloudflare Turnstile for the contact form dialog
    VITE_TURNSTILE_SITE_KEY=
 
    # Optional: Netlify Functions scope (server-only)
@@ -59,7 +59,7 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 3. **Run database migrations**
 
-   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `012_cleanup_legacy_fields.sql`) in the Supabase SQL Editor.
+   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `013_lightweight_cleanup.sql`) in the Supabase SQL Editor.
 
 4. **Start the dev server**
 
@@ -98,5 +98,5 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 │   ├── pages/               # Public routes, auth pages, and /admin CMS pages
 │   ├── services/            # Supabase data access layer
 │   └── styles/              # Editorial theme, admin UI, and Tailwind stylesheets
-└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–012)
+└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–013)
 ```
