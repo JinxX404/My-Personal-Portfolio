@@ -5,6 +5,7 @@
 // Safe by design: any error, timeout, missing setting or non-HTML response
 // serves the page unchanged (and `onError: 'bypass'` covers crashes).
 import { buildPreview, injectHead, projectIdFromPath } from '../../src/lib/linkPreview.mjs';
+import { stripLanguage } from '../../src/i18n/paths.mjs';
 import { isUuid } from '../../src/lib/styleD.mjs';
 
 const TTL_MS = 5 * 60 * 1000; // data cache per edge instance
@@ -62,6 +63,14 @@ const loadSettings = () =>
 // Share image columns come with migration 010; before it, ask without them.
 let shareColumns = true;
 const loadProject = (id) =>
+
+// Public project list for the crawler summary on the home page, so crawlers
+// that skip JavaScript can still reach every project page.
+const loadProjects = () =>
+  cached('projects', async () => {
+    const result = await rest('projects?select=id,title,title_ar,publishing_status,visibility&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc');
+    return result.ok ? result.rows : undefined;
+  });
   cached(`project:${id}`, async () => {
     if (!isUuid(id)) return null;
     const select = (shareColumns ? [...PROJECT_COLUMNS, ...SHARE_COLUMNS] : PROJECT_COLUMNS).join(',');
@@ -83,13 +92,15 @@ export default async (request, context) => {
 
     const url = new URL(request.url);
     const projectId = projectIdFromPath(url.pathname);
-    const [settings, project] = await Promise.all([
+    const isHome = stripLanguage(url.pathname) === '/';
+    const [settings, project, projects] = await Promise.all([
       loadSettings(),
       projectId ? loadProject(projectId) : Promise.resolve(undefined),
+      isHome ? loadProjects() : Promise.resolve([]),
     ]);
 
     html = await response.text();
-    const out = injectHead(html, buildPreview({ pathname: url.pathname, settings, project }));
+    const out = injectHead(html, buildPreview({ pathname: url.pathname, settings, project, projects }));
     const headers = new Headers(response.headers);
     headers.delete('content-length');
     headers.delete('etag');

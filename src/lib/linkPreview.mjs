@@ -65,8 +65,9 @@ export const isPublicProject = (project) =>
  * Everything the <head> needs for one URL.
  * `project`: the row for /projects/<id>; null = looked up and not public;
  * undefined = not looked up / lookup failed (generic project meta, still indexable).
+ * `projects`: public project rows for the crawler summary on the home page.
  */
-export function buildPreview({ pathname = '/', settings = null, project } = {}) {
+export function buildPreview({ pathname = '/', settings = null, project, projects = [] } = {}) {
   const lang = languageFromPath(pathname);
   const route = resolveRouteMeta(pathname);
   const profile = localize(settings?.profile || {}, PROFILE_SPEC, lang);
@@ -124,6 +125,15 @@ export function buildPreview({ pathname = '/', settings = null, project } = {}) 
     ? seo.meta_title
     : formatPageTitle(page, titledProfile, defaults);
 
+  // Public projects for the crawler summary, titled in the page language.
+  const publicProjects = (Array.isArray(projects) ? projects : [])
+    .filter(isPublicProject)
+    .filter((p) => typeof p?.id === 'string' && p.id)
+    .map((p) => {
+      const local = localizeProject(p, lang);
+      return { id: p.id, title: local.title || p.id };
+    });
+
   return {
     lang,
     dir: directionFor(lang),
@@ -142,6 +152,7 @@ export function buildPreview({ pathname = '/', settings = null, project } = {}) 
     twitterHandle: typeof seo.twitter_handle === 'string' ? seo.twitter_handle.trim() : '',
     googleVerification: typeof seo.google_site_verification === 'string' ? seo.google_site_verification.trim() : '',
     jsonLd,
+    projects: publicProjects,
   };
 }
 
@@ -213,20 +224,29 @@ export function injectHead(html, preview) {
 }
 
 /** Public links a crawler can follow without running JavaScript. */
-export function crawlerLinks(lang) {
+export function crawlerLinks(lang, projects = []) {
   const items = [
     ['d.home', '/'],
     ['d.work', '/projects'],
     ['meta.about.page', '/about-story'],
   ];
-  return items.map(([key, path]) => ({
+  const links = items.map(([key, path]) => ({
     href: lang === 'ar' ? (path === '/' ? '/ar' : `/ar${path}`) : path,
     label: text(lang, key),
   }));
+  for (const project of Array.isArray(projects) ? projects : []) {
+    if (!project?.id) continue;
+    const path = `/projects/${project.id}`;
+    links.push({
+      href: lang === 'ar' ? `/ar${path}` : path,
+      label: project.title || project.id,
+    });
+  }
+  return links;
 }
 
 function crawlerMarkup(preview) {
-  const links = crawlerLinks(preview.lang)
+  const links = crawlerLinks(preview.lang, preview.projects)
     .map((item) => `<a href="${escapeAttr(item.href)}">${escapeAttr(item.label)}</a>`)
     .join(' ');
   const title = escapeAttr(preview.h1 || preview.title);
