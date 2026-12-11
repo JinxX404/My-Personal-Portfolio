@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { buildPreview, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
+import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
 
 const SETTINGS = {
@@ -85,6 +85,34 @@ test('rendered tags are escaped, owned by Helmet, and replace the defaults', () 
   assert.equal(escapeAttr('"<&>'), '&quot;&lt;&amp;&gt;');
   const home = renderHeadTags(buildPreview({ pathname: '/', settings: { ...SETTINGS, profile: { full_name: '</script><x>' } } }));
   assert.ok(!home.includes('</script><x>'), 'JSON-LD cannot close the script tag');
+});
+
+test('crawler summary links every public project on the home page', async () => {
+  const projects = [
+    { ...PROJECT, id: 'p-1' },
+    { ...PROJECT, id: 'p-2', title: 'Second', title_ar: 'الثاني' },
+    { ...PROJECT, id: 'p-3', visibility: 'private' },
+    { ...PROJECT, id: 'p-4', publishing_status: 'draft' },
+  ];
+  const en = buildPreview({ pathname: '/', settings: SETTINGS, projects });
+  assert.deepEqual(crawlerLinks('en', en.projects).map((l) => l.href), [
+    '/', '/projects', '/about-story', '/projects/p-1', '/projects/p-2',
+  ]);
+  assert.equal(crawlerLinks('en', en.projects).find((l) => l.href === '/projects/p-1').label, 'Shop "One"');
+  const ar = buildPreview({ pathname: '/ar', settings: SETTINGS, projects });
+  assert.equal(crawlerLinks('ar', ar.projects).find((l) => l.href === '/ar/projects/p-2').label, 'الثاني');
+  // Pages without a project list keep only the static links.
+  assert.equal(crawlerLinks('en').length, 3);
+
+  const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
+  const out = injectHead(html, en);
+  assert.ok(out.includes('<a href="/projects/p-1">Shop &quot;One&quot;</a>'));
+  assert.ok(out.includes('<a href="/projects/p-2">Second</a>'));
+  assert.ok(!out.includes('/projects/p-3'), 'private project stays out of the summary');
+  assert.ok(!out.includes('/projects/p-4'), 'draft project stays out of the summary');
+  const arOut = injectHead(html, buildPreview({ pathname: '/ar', settings: SETTINGS, projects }));
+  assert.ok(arOut.includes('<a href="/ar/projects/p-2">الثاني</a>'));
+  assert.ok(arOut.includes('<a href="/ar/projects/p-1">متجر واحد</a>'));
 });
 
 test('injectHead replaces only the marked block and sets lang/dir', async () => {

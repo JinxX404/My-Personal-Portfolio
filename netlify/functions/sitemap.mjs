@@ -30,6 +30,22 @@ const isoDate = (value) => {
 
 const arabicPath = (path) => (path === '/' ? '/ar' : `/ar${path}`);
 
+/**
+ * Stable lastmod for the static pages: the settings row's updated_at when
+ * known, else the newest project date, else '' (no lastmod). Never today's
+ * date: a lastmod that changes every day teaches crawlers to ignore it.
+ */
+export function staticLastmodFor({ settingsUpdatedAt, projects = [] } = {}) {
+  const fromSettings = isoDate(settingsUpdatedAt);
+  if (fromSettings) return fromSettings;
+  let newest = '';
+  for (const p of projects) {
+    const date = isoDate(p?.updated_at || p?.created_at);
+    if (date && date > newest) newest = date;
+  }
+  return newest;
+}
+
 // Every page is listed in English and Arabic (/ar), each with hreflang links to
 // both versions plus x-default (English), as Google asks for bilingual sites.
 export function buildSitemap(projects = [], { staticLastmod = '' } = {}) {
@@ -81,9 +97,15 @@ async function loadRows(path) {
 }
 
 export default async () => {
-  const projects = await loadRows(PROJECTS_PATH);
+  const [projects, settingsRows] = await Promise.all([
+    loadRows(PROJECTS_PATH),
+    loadRows('portfolio_settings?select=updated_at&limit=1'),
+  ]);
   return new Response(buildSitemap(projects, {
-    staticLastmod: new Date().toISOString().slice(0, 10),
+    staticLastmod: staticLastmodFor({
+      settingsUpdatedAt: settingsRows[0]?.updated_at,
+      projects,
+    }),
   }), {
     status: 200,
     headers: {
