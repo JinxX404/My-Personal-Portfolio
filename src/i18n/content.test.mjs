@@ -86,6 +86,12 @@ test('missingArabic lists English-only fields, including list items', () => {
   assert.deepEqual(missingArabic(null, PROFILE_SPEC), []);
 });
 
+test('missingArabic flags a role with no Arabic wording, and clears when filled', () => {
+  const missing = missingArabic({ role: 'Backend engineer' }, PROJECT_SPEC);
+  assert.deepEqual(missing, ['role']);
+  assert.deepEqual(missingArabic({ role: 'Backend engineer', role_ar: 'مهندس الواجهة الخلفية' }, PROJECT_SPEC), []);
+  assert.deepEqual(missingArabic({ role: '' }, PROJECT_SPEC), []);
+});
 test('stripArabicColumns drops top-level _ar keys only', () => {
   const row = { title: 'Shop', title_ar: 'متجر', content_sections: [{ title_ar: 'x' }] };
   assert.deepEqual(stripArabicColumns(row), { title: 'Shop', content_sections: [{ title_ar: 'x' }] });
