@@ -9,9 +9,20 @@ import {
 
 const contentSectionSchema = z.object({
   id: z.string().optional(),
-  title: z.string().min(1, "Section title is required").max(100),
-  content: z.string().min(1, "Section content is required"),
+  // Named case-study section (Problem, My part, Result, Learned). A section
+  // with a kind gets its heading from the translations, not from `title`.
+  kind: z.enum(['problem', 'my_part', 'result', 'learned']).optional(),
+  title: z.string().max(100).optional().default(''),
+  content: z.string().optional().default(''),
   order: z.number().optional()
+}).superRefine((section, ctx) => {
+  // A named section needs no title; a custom section still does.
+  if (!section.kind && !section.title?.trim()) {
+    ctx.addIssue({ code: 'custom', message: 'Section title is required', path: ['title'] });
+  }
+  if (!section.content?.trim()) {
+    ctx.addIssue({ code: 'custom', message: 'Section content is required', path: ['content'] });
+  }
 });
 
 export const projectSchema = z.object({

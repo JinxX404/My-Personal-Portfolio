@@ -59,6 +59,18 @@ test('project images carry fetch priority, dimensions and async decoding', async
   assert.ok(work.includes('decoding="async"'), 'home strip images decode off the main thread');
 });
 
+test('named case-study sections are one click away in the editor and render only when filled', async () => {
+  const editor = await readFile(new URL('../pages/project-manager/components/ContentSections.jsx', import.meta.url), 'utf8');
+  const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  for (const kind of ['problem', 'my_part', 'result', 'learned']) {
+    assert.ok(editor.includes(`CASE_STUDY_SECTION_KINDS`), 'the editor offers the four named sections');
+    assert.ok(editor.includes('handleAddKindSection'), 'a named section is added with one click');
+  }
+  assert.ok(editor.includes('usedKinds.has(kind)'), 'each named section can only be added once');
+  assert.ok(view.includes('caseStudySectionKind(section)'), 'the page recognises named sections');
+  assert.ok(view.includes("if (!body.trim()) return;"), 'an empty named section does not render');
+});
+
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');
   assert.equal(projectIdFromPath('/ar/projects/abc-123/'), 'abc-123');

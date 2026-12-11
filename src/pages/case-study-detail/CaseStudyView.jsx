@@ -8,7 +8,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { safeHref } from 'lib/safeUrl';
 import { SITE_ORIGIN, absoluteHttpsUrl, projectJsonLd } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
-import { activeTocSection, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
+import { activeTocSection, caseStudySectionKind, caseStudySectionTitle, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
 import { normalizeGalleryImages } from 'lib/projectMedia';
 import { screenshotAlt, screenshotCaption } from 'lib/screenshotLayout.mjs';
@@ -81,11 +81,23 @@ const CaseStudyView = ({
     if (!caseStudy) return [];
     const items = [];
     (caseStudy.content_sections || []).forEach((section, index) => {
+      const body = section?.content || '';
+      // A named section (Problem, My part, Result, Learned) gets its fixed
+      // translated heading and renders only when its body is filled in.
+      if (caseStudySectionKind(section)) {
+        if (!body.trim()) return;
+        items.push({
+          id: `section-${section.id || index}`,
+          title: caseStudySectionTitle(section, t),
+          body,
+        });
+        return;
+      }
       if (!section?.content && !section?.title) return;
       items.push({
         id: `section-${section.id || index}`,
         title: section.title || t('caseStudy.section', { n: index + 1 }),
-        body: section.content || '',
+        body,
       });
     });
     if (!items.length && caseStudy.description) {

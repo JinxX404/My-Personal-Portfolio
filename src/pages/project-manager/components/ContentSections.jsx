@@ -1,13 +1,42 @@
 import React from 'react';
 import Icon from 'components/AppIcon';
 import BilingualField from 'components/admin/BilingualField';
+import { CASE_STUDY_SECTION_KINDS } from 'lib/styleD.mjs';
+
+// English labels for the named case-study sections. The heading on the
+// public page comes from the translations, so these are editor-only.
+const KIND_LABELS = {
+  problem: 'Problem',
+  my_part: 'My part',
+  result: 'Result',
+  learned: 'Learned',
+};
 
 const ContentSections = ({ formData, setFormData, langMode = 'both' }) => {
   const sections = formData?.content_sections || [];
+  const usedKinds = new Set(sections.map((section) => section?.kind).filter(Boolean));
 
   const handleAddSection = () => {
     const newSection = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      title: '',
+      title_ar: '',
+      content: '',
+      content_ar: '',
+    };
+    setFormData((prev) => ({
+      ...prev,
+      content_sections: [...(prev.content_sections || []), newSection],
+    }));
+  };
+
+  // One named section per kind: the heading is fixed and translated on the
+  // public page, so only the body is edited, in English and Arabic.
+  const handleAddKindSection = (kind) => {
+    if (usedKinds.has(kind)) return;
+    const newSection = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      kind,
       title: '',
       title_ar: '',
       content: '',
@@ -62,6 +91,24 @@ const ContentSections = ({ formData, setFormData, langMode = 'both' }) => {
         </button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 mb-6">
+        <span className="a-mono">Case study structure:</span>
+        {CASE_STUDY_SECTION_KINDS.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            onClick={() => handleAddKindSection(kind)}
+            disabled={usedKinds.has(kind)}
+            className="a-btn a-btn-ghost"
+            title={usedKinds.has(kind) ? `${KIND_LABELS[kind]} is already added` : `Add a ${KIND_LABELS[kind]} section`}
+          >
+            <Icon name="Plus" size={14} />
+            <span>{KIND_LABELS[kind]}</span>
+          </button>
+        ))}
+        <span className="text-xs">Each renders only when filled, with a fixed heading in English and Arabic.</span>
+      </div>
+
       {sections.length === 0 ? (
         <div className="text-center py-10 border border-dashed" style={{ borderColor: 'var(--line)', borderRadius: '10px' }}>
           <p className="a-mono mb-3">No custom sections yet</p>
@@ -79,7 +126,7 @@ const ContentSections = ({ formData, setFormData, langMode = 'both' }) => {
             >
               <div className="flex items-center justify-between pb-3 mb-4 border-b" style={{ borderColor: 'var(--line)' }}>
                 <span className="a-mono">
-                  Section {String(index + 1).padStart(2, '0')}
+                  {section.kind ? KIND_LABELS[section.kind] : `Section ${String(index + 1).padStart(2, '0')}`}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
@@ -116,17 +163,21 @@ const ContentSections = ({ formData, setFormData, langMode = 'both' }) => {
               </div>
 
               <div className="space-y-4">
-                <BilingualField
-                  mode={langMode}
-                  label="Section Title"
-                  value={section.title}
-                  valueAr={section.title_ar}
-                  onChange={(value) => handleUpdateSection(section.id, 'title', value)}
-                  onChangeAr={(value) => handleUpdateSection(section.id, 'title_ar', value)}
-                  placeholder="e.g., Architecture Overview"
-                  placeholderAr="مثال: البنية المعمارية"
-                  maxLength={100}
-                />
+                {section.kind ? (
+                  <p className="text-xs">Fixed heading on the project page ({KIND_LABELS[section.kind]}), translated into Arabic automatically. Fill in the text below; leave it empty and the section does not show.</p>
+                ) : (
+                  <BilingualField
+                    mode={langMode}
+                    label="Section Title"
+                    value={section.title}
+                    valueAr={section.title_ar}
+                    onChange={(value) => handleUpdateSection(section.id, 'title', value)}
+                    onChangeAr={(value) => handleUpdateSection(section.id, 'title_ar', value)}
+                    placeholder="e.g., Architecture Overview"
+                    placeholderAr="مثال: البنية المعمارية"
+                    maxLength={100}
+                  />
+                )}
                 <BilingualField
                   mode={langMode}
                   label="Content"

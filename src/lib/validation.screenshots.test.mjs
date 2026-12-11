@@ -32,6 +32,17 @@ test('creating or updating a project rejects a 16th screenshot', () => {
   assert.equal(updated.errors.screenshots, 'A project can include at most 15 screenshots.');
 });
 
+test('a named case-study section validates without a title, a custom one does not', () => {
+  const kind = { kind: 'my_part', content: 'I built the checkout flow.' };
+  assert.equal(validate(projectCreateSchema, { ...project, content_sections: [kind] }).success, true);
+  const custom = { title: '', content: 'Some text.' };
+  assert.equal(validate(projectCreateSchema, { ...project, content_sections: [custom] }).success, false);
+  const emptyKind = { kind: 'result', content: '  ' };
+  assert.equal(validate(projectCreateSchema, { ...project, content_sections: [emptyKind] }).success, false);
+  const badKind = { kind: 'teamwork', title: 'Team', content: 'We did it.' };
+  assert.equal(validate(projectCreateSchema, { ...project, content_sections: [badKind] }).success, false);
+});
+
 test('screenshot validation stays compatible with older payloads', () => {
   assert.equal(validate(projectCreateSchema, project).success, true);
   assert.equal(validate(projectCreateSchema, { ...project, screenshots: null }).success, true);
