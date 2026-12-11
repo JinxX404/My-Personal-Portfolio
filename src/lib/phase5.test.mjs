@@ -62,6 +62,12 @@ test('project images carry fetch priority, dimensions and async decoding', async
   assert.ok(work.includes('decoding="async"'), 'home strip images decode off the main thread');
 });
 
+test('the lightbox shows the screenshot caption when one is filled in', async () => {
+  const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  assert.ok(view.includes('screenshotCaption(open, lang)'), 'the open screenshot resolves its caption');
+  assert.ok(view.includes('{openCaption ? ('), 'the caption only shows when it is filled in');
+});
+
 test('named case-study sections are one click away in the editor and render only when filled', async () => {
   const editor = await readFile(new URL('../pages/project-manager/components/ContentSections.jsx', import.meta.url), 'utf8');
   const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');

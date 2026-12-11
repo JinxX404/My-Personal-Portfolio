@@ -41,6 +41,9 @@ const CaseStudyView = ({
     [caseStudy, t],
   );
   const open = openIndex === null ? null : gallery[openIndex] || null;
+  // The caption for the screenshot open in the lightbox, if one is filled
+  // in (#40). Empty when the screenshot has no caption, like the gallery.
+  const openCaption = open ? screenshotCaption(open, lang) : '';
 
   // Close the lightbox and return focus to the thumbnail that opened it.
   const closeLightbox = useCallback(() => {
@@ -385,6 +388,14 @@ const CaseStudyView = ({
             style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }}
             onClick={(event) => event.stopPropagation()}
           />
+          {openCaption ? (
+            <p
+              style={{ margin: 0, maxWidth: '80vw', color: '#fff', fontSize: 14, lineHeight: 1.5, textAlign: 'center' }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {lang === 'ar' ? <BidiText text={openCaption} /> : openCaption}
+            </p>
+          ) : null}
           <button
             type="button"
             aria-label={t('d.closeImage')}
