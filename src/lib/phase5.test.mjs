@@ -435,6 +435,16 @@ test('the link-preview edge function leaves /cv alone so the redirect can fire',
   assert.ok(excluded[1].includes("'/cv'"), '/cv is excluded, so the redirect reaches the function instead of the SPA fallback');
 });
 
+test('the _redirects file sends /cv to the function before the SPA fallback', async () => {
+  const redirects = await readFile(new URL('../../public/_redirects', import.meta.url), 'utf8');
+  const lines = redirects.split('\n').map((line) => line.trim()).filter(Boolean);
+  const cv = lines.findIndex((line) => line.startsWith('/cv '));
+  const fallback = lines.findIndex((line) => line.startsWith('/* '));
+  assert.ok(cv >= 0, '_redirects sends /cv to the function');
+  assert.ok(lines[cv].includes('/.netlify/functions/cv'), '/cv rewrites to the cv function');
+  assert.ok(fallback > cv, 'the /cv rule sits above the SPA fallback — _redirects is read before netlify.toml, so a /* rule here used to swallow /cv');
+});
+
 test('storage audit keeps files any stored row mentions, by path or file name', async () => {
   const { findUnreferenced } = await import('../../scripts/storage-audit.mjs');
   const files = [
