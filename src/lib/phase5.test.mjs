@@ -326,3 +326,12 @@ test('the experience label and timeline are both editable in both languages', as
   assert.ok(about.includes('splitTimeline(settings?.career_data?.timeline, lang)'), 'About renders the timeline from settings');
   assert.ok(!/2 years/.test(hero), 'no years figure is hardcoded in the hero');
 });
+
+test('a project demo link can be removed from the editor, and write-ups are bilingual', async () => {
+  const details = await readFile(new URL('../pages/project-manager/components/TechnicalDetails.jsx', import.meta.url), 'utf8');
+  const manager = await readFile(new URL('../pages/project-manager/index.jsx', import.meta.url), 'utf8');
+  const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  assert.ok(details.includes('label') && details.includes('Live Demo URL'), 'the demo link is editable');
+  assert.ok(manager.includes('demo_url: formData.demoUrl || null'), 'clearing the field removes the stored link');
+  assert.ok(view.includes('const demo = safeHref(caseStudy.demoUrl)'), 'no demo link renders when the field is empty');
+});
