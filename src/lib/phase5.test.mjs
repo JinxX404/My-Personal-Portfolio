@@ -25,6 +25,12 @@ test('share images are JPEG at quality 82, and the default is Style D per langua
   assert.equal(buildPreview({ pathname: '/projects', settings: SETTINGS }).image, 'https://cdn.example.com/og.png');
 });
 
+test('Turnstile only mounts when the contact dialog is open', async () => {
+  const panel = await readFile(new URL('../components/style-d/ContactPanel.jsx', import.meta.url), 'utf8');
+  assert.ok(!panel.includes('challenges.cloudflare.com'), 'the panel itself never loads the Turnstile script');
+  assert.match(panel, /\{captchaRequired && open && \(/, 'TurnstileField renders only while the dialog is open');
+});
+
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');
   assert.equal(projectIdFromPath('/ar/projects/abc-123/'), 'abc-123');

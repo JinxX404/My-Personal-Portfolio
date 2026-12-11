@@ -103,7 +103,7 @@ const ContactPanel = ({ open, onClose }) => {
               <textarea name="message" rows={6} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} />
               {errors.message && <span className="err">{t(errors.message)}</span>}
             </label>
-            {captchaRequired && (
+            {captchaRequired && open && (
               <div>
                 <TurnstileField onToken={(token) => setFields((current) => ({ ...current, turnstileToken: token }))} />
                 {errors.captcha && <span className="err">{t(errors.captcha)}</span>}
