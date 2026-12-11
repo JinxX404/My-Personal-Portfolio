@@ -37,7 +37,7 @@ export function buildAlertEmail(row, { from, to }) {
     ['Phone', row.phone],
   ].filter(([, value]) => typeof value === 'string' && value.trim());
 
-  const inbox = `${SITE}/messages-manager`;
+  const inbox = `${SITE}/admin/messages`;
   const text = [
     `New message from the portfolio contact form.`,
     '',
