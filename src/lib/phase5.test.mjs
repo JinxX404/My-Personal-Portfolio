@@ -427,3 +427,32 @@ test('/cv redirects to the current CV file and keeps working after a replacement
   const config = await readFile(new URL('../../netlify.toml', import.meta.url), 'utf8');
   assert.ok(config.indexOf('from = "/cv"') < config.indexOf('from = "/*"'), 'the /cv redirect sits above the SPA fallback');
 });
+
+test('storage audit keeps files any stored row mentions, by path or file name', async () => {
+  const { findUnreferenced } = await import('../../scripts/storage-audit.mjs');
+  const files = [
+    { bucket: 'project-images', path: 'hero/p1/111-a.jpg', name: '111-a.jpg', size: 100 },
+    { bucket: 'project-images', path: 'shots/p1/222-b.jpg', name: '222-b.jpg', size: 100 },
+    { bucket: 'project-images', path: 'draft/333-c.jpg', name: '333-c.jpg', size: 100 },
+    { bucket: 'portfolio-assets', path: 'cv/444_CV.pdf', name: '444_CV.pdf', size: 100 },
+    { bucket: 'portfolio-assets', path: 'cv/555_old.pdf', name: '555_old.pdf', size: 100 },
+  ];
+  const texts = [
+    JSON.stringify({ hero_images: ['https://cdn.example.com/project-images/hero/p1/111-a.jpg'], content_sections: [{ content: 'see 222-b.jpg below' }] }),
+    JSON.stringify({ profile: { cv_url: 'https://cdn.example.com/portfolio-assets/cv/444_CV.pdf' } }),
+  ];
+  assert.deepEqual(findUnreferenced(files, texts).map((f) => f.path), ['draft/333-c.jpg', 'cv/555_old.pdf']);
+  assert.deepEqual(findUnreferenced(files, []).map((f) => f.path), ['hero/p1/111-a.jpg', 'shots/p1/222-b.jpg', 'draft/333-c.jpg', 'cv/444_CV.pdf', 'cv/555_old.pdf']);
+  assert.deepEqual(findUnreferenced([], texts), []);
+});
+
+test('migration 014 fixes the advisor items it can fix, and nothing else', async () => {
+  const sql = await readFile(new URL('../../supabase/migrations/014_supabase_hygiene.sql', import.meta.url), 'utf8');
+  const code = sql.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n').toLowerCase();
+  assert.ok(code.includes('create index if not exists idx_skills_category_id on public.skills (category_id)'), 'the unindexed foreign key gets an index');
+  assert.ok(code.includes('user_id = (select auth.uid())'), 'the admin membership check evaluates auth.uid() once');
+  assert.ok(code.includes('drop policy if exists "public can view project images" on storage.objects'), 'anonymous bucket listing is removed');
+  assert.ok(code.includes('drop policy if exists "public can view portfolio assets" on storage.objects'), 'the assets bucket too');
+  assert.ok(!/\bdrop table\b/.test(code) && !/\bdrop column\b/.test(code), 'no tables or columns are dropped');
+  assert.ok(!/\bdelete from\b/.test(code), 'no stored rows are deleted by the migration');
+});
