@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import 'styles/admin-d.css';
 import Icon from 'components/AppIcon';
 import { useAuth } from 'context/AuthContext';
+import { useI18n } from 'i18n/I18nContext';
 import { useTheme } from 'context/ThemeContext';
 import { useToast } from 'context/ToastContext';
 import { loginSchema, validate } from 'lib/validation';
@@ -14,8 +15,12 @@ const Login = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [verifying, setVerifying] = useState(false);
 
-  const { signIn, isAuthenticated, isAdmin, loading: authLoading, isConfigured } = useAuth();
+  const { signIn, verifyMfaCode, mfaPending, signOut, isAuthenticated, isAdmin, loading: authLoading, isConfigured } = useAuth();
+  const { t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
   const toast = useToast();
   const navigate = useNavigate();
@@ -44,12 +49,47 @@ const Login = () => {
     setIsLoading(true);
     const result = await signIn(email, password);
     if (result.success) {
-      toast.success('Signed in.');
-      navigate(from, { replace: true });
+      if (result.mfaRequired) {
+        // Password is right; the code step shows (mfaPending is set).
+        setCode('');
+        setCodeError('');
+      } else {
+        toast.success('Signed in.');
+        navigate(from, { replace: true });
+      }
     } else {
       toast.error(result.error || 'Invalid credentials');
     }
     setIsLoading(false);
+  };
+
+  const handleCodeSubmit = async (e) => {
+    e.preventDefault();
+    const clean = code.trim();
+    if (!/^\d{6}$/.test(clean)) {
+      setCodeError(t('mfa.invalid'));
+      return;
+    }
+    setCodeError('');
+    setVerifying(true);
+    const result = await verifyMfaCode(mfaPending.factorId, clean);
+    if (result.success) {
+      toast.success(t('mfa.verified'));
+      navigate(from, { replace: true });
+    } else if (result.error === 'invalid_code') {
+      setCodeError(t('mfa.invalid'));
+    } else {
+      setCodeError(t('mfa.wrong'));
+    }
+    setVerifying(false);
+  };
+
+  const handleDifferentAccount = async () => {
+    await signOut();
+    setCode('');
+    setCodeError('');
+    setEmail('');
+    setPassword('');
   };
 
   return (
@@ -93,6 +133,47 @@ const Login = () => {
         )}
 
         <div className="a-panel">
+          {mfaPending ? (
+          <form onSubmit={handleCodeSubmit} className="space-y-5">
+            <div>
+              <p className="a-mono mb-2">{t('mfa.title')}</p>
+              <p className="text-sm" style={{ color: 'var(--mute)' }}>{t('mfa.hint')}</p>
+            </div>
+
+            <div>
+              <label htmlFor="mfa-code" className="a-label">{t('mfa.codeLabel')}</label>
+              <input
+                id="mfa-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                disabled={verifying || !isConfigured}
+              />
+              {codeError && (
+                <p className="text-xs mt-1" style={{ color: 'var(--a-bad)' }}>{codeError}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifying || !isConfigured}
+              className="a-btn a-btn-primary w-full"
+            >
+              {verifying ? 'Verifying…' : t('mfa.verify')}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDifferentAccount}
+              className="a-btn a-btn-ghost w-full"
+            >
+              {t('mfa.differentAccount')}
+            </button>
+          </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label htmlFor="email" className="a-label">Email Address</label>
@@ -146,6 +227,7 @@ const Login = () => {
               {isLoading ? 'Signing in…' : 'Sign In'}
             </button>
           </form>
+          )}
 
           <div className="mt-5 pt-4 border-t flex items-center justify-between" style={{ borderColor: 'var(--line)' }}>
             <Link to="/forgot-password" className="a-mono hover:underline" style={{ color: 'var(--acc)' }}>

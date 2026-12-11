@@ -1,6 +1,7 @@
 // src/context/AuthContext.jsx
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { mfaStatus, needsMfaChallenge, verifyTotpCode } from '../lib/mfa';
 
 const AuthContext = createContext();
 
@@ -30,6 +31,9 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [session, setSession] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  // { factorId } while a signed-in admin still owes the 6-digit TOTP code,
+  // null otherwise. Accounts with no enrolled factor never see this.
+  const [mfaPending, setMfaPending] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isConfigured] = useState(isSupabaseConfigured());
   const adminRequest = useRef(0);
@@ -41,6 +45,7 @@ export const AuthProvider = ({ children }) => {
     if (!currentUser) {
       verifiedUserRef.current = { id: null, isAdmin: false };
       setIsAdmin(false);
+      setMfaPending(null);
       setLoading(false);
       return;
     }
@@ -50,10 +55,17 @@ export const AuthProvider = ({ children }) => {
       setLoading(true);
     }
 
-    userIsAdmin(currentUser).then((admin) => {
+    userIsAdmin(currentUser).then(async (admin) => {
       if (requestId !== adminRequest.current) return;
-      verifiedUserRef.current = { id: currentUser.id, isAdmin: admin };
-      setIsAdmin(admin);
+      // Admin access needs AAL2 when a TOTP factor is enrolled. A session
+      // that is still AAL1 with a verified factor has not finished signing
+      // in yet, so it stays out of /admin until the code is verified.
+      const { factor, currentLevel } = await mfaStatus(supabase);
+      if (requestId !== adminRequest.current) return;
+      const pending = admin && needsMfaChallenge(factor, { currentLevel });
+      verifiedUserRef.current = { id: currentUser.id, isAdmin: admin && !pending };
+      setIsAdmin(admin && !pending);
+      setMfaPending(pending ? { factorId: factor.id } : null);
       setLoading(false);
     });
   }, []);
@@ -107,10 +119,31 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: error.message };
       }
 
+      // Password is right. If a TOTP factor is enrolled the session is only
+      // AAL1 — admin access waits for the 6-digit code. No factor means the
+      // password-only flow, unchanged.
+      const { factor, currentLevel } = await mfaStatus(supabase);
+      if (needsMfaChallenge(factor, { currentLevel })) {
+        setMfaPending({ factorId: factor.id });
+        return { success: true, user: data.user, mfaRequired: true, factorId: factor.id };
+      }
+      setMfaPending(null);
       return { success: true, user: data.user };
     } catch (error) {
       return { success: false, error: error.message };
     }
+  }, [isConfigured]);
+
+  // Verify the 6-digit code after the password step. On success Supabase
+  // promotes the session to AAL2 and the auth listener re-runs syncAdmin,
+  // which then grants admin access.
+  const verifyMfaCode = useCallback(async (factorId, code) => {
+    if (!isConfigured) {
+      return { success: false, error: 'Supabase not configured' };
+    }
+    const result = await verifyTotpCode(supabase, factorId, code);
+    if (result.success) setMfaPending(null);
+    return result;
   }, [isConfigured]);
 
   const signOut = useCallback(async () => {
@@ -128,6 +161,7 @@ export const AuthProvider = ({ children }) => {
       setUser(null);
       setSession(null);
       setIsAdmin(false);
+      setMfaPending(null);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -141,9 +175,11 @@ export const AuthProvider = ({ children }) => {
     isConfigured,
     isAuthenticated: !!user,
     isAdmin,
+    mfaPending,
     signIn,
+    verifyMfaCode,
     signOut,
-  }), [user, session, loading, isConfigured, isAdmin, signIn, signOut]);
+  }), [user, session, loading, isConfigured, isAdmin, mfaPending, signIn, verifyMfaCode, signOut]);
 
   return (
     <AuthContext.Provider value={value}>
