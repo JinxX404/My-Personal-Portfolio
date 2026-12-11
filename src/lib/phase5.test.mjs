@@ -300,3 +300,15 @@ test('the About page shows its own hero line instead of repeating the tagline', 
   assert.ok(about.includes("pick(profile, 'hero_bio', lang)"), 'the About Hero Line field renders on About');
   assert.ok(about.includes("aboutLine || sideSlogan(profile, lang) || jobTitle(profile, lang)"), 'it falls back to the tagline, then the job title');
 });
+
+test('the experience label and timeline are both editable in both languages', async () => {
+  const profileTab = await readFile(new URL('../pages/admin-dashboard/components/settings-tabs/ProfileSettingsTab.jsx', import.meta.url), 'utf8');
+  const careerTab = await readFile(new URL('../pages/admin-dashboard/components/settings-tabs/CareerDataTab.jsx', import.meta.url), 'utf8');
+  const hero = await readFile(new URL('../components/style-d/HeroBlock.jsx', import.meta.url), 'utf8');
+  const about = await readFile(new URL('../pages/about-story/index.jsx', import.meta.url), 'utf8');
+  assert.ok(profileTab.includes('label="Experience Label"') && profileTab.includes('experience_label_ar'), 'the label is editable in English and Arabic');
+  assert.ok(careerTab.includes('addTimelineItem') && careerTab.includes('label="Date Range"'), 'earlier entries can be added to the timeline');
+  assert.ok(hero.includes('heroFacts(profile, lang'), 'the home hero renders the label from settings');
+  assert.ok(about.includes('splitTimeline(settings?.career_data?.timeline, lang)'), 'About renders the timeline from settings');
+  assert.ok(!/2 years/.test(hero), 'no years figure is hardcoded in the hero');
+});
