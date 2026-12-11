@@ -18,6 +18,8 @@ const ContactPanel = ({ open, onClose }) => {
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState('idle');
   const [errorText, setErrorText] = useState('');
+  // Bumped after a failed send so TurnstileField resets the widget for a fresh token.
+  const [captchaReset, setCaptchaReset] = useState(0);
   const captchaRequired = Boolean(turnstileSiteKey());
 
   useEffect(() => {
@@ -40,6 +42,8 @@ const ContactPanel = ({ open, onClose }) => {
     setStatus('idle');
     setErrors({});
     setErrorText('');
+    // A Turnstile token is single use: never carry one across a close/reopen.
+    setFields((current) => ({ ...current, turnstileToken: '' }));
     onClose();
   };
 
@@ -63,6 +67,10 @@ const ContactPanel = ({ open, onClose }) => {
       return;
     }
     setStatus('idle');
+    // The token just sent is single use and already spent: drop it and reset
+    // the widget so the retry gets a fresh token without reloading the page.
+    setFields((current) => ({ ...current, turnstileToken: '' }));
+    setCaptchaReset((count) => count + 1);
     setErrorText(t('contact.form.sendFailed'));
   };
 
@@ -105,7 +113,14 @@ const ContactPanel = ({ open, onClose }) => {
             </label>
             {captchaRequired && open && (
               <div>
-                <TurnstileField onToken={(token) => setFields((current) => ({ ...current, turnstileToken: token }))} />
+                <TurnstileField
+                  resetSignal={captchaReset}
+                  onToken={(token) => {
+                    setFields((current) => ({ ...current, turnstileToken: token }));
+                    if (token) setErrors((current) => ({ ...current, captcha: '' }));
+                  }}
+                  onCaptchaInvalid={() => setErrors((current) => ({ ...current, captcha: 'contact.form.errCaptcha' }))}
+                />
                 {errors.captcha && <span className="err">{t(errors.captcha)}</span>}
               </div>
             )}

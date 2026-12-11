@@ -31,6 +31,16 @@ test('Turnstile only mounts when the contact dialog is open', async () => {
   assert.match(panel, /\{captchaRequired && open && \(/, 'TurnstileField renders only while the dialog is open');
 });
 
+test('a failed send drops the spent Turnstile token and resets the widget', async () => {
+  const panel = await readFile(new URL('../components/style-d/ContactPanel.jsx', import.meta.url), 'utf8');
+  const field = await readFile(new URL('../components/TurnstileField.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /setFields\(\(current\) => \(\{\s*\.\.\.current, turnstileToken: '' \}\)\)/, 'failed send clears the token');
+  assert.ok(panel.includes('setCaptchaReset((count) => count + 1)'), 'failed send bumps the reset signal');
+  assert.ok(panel.includes('resetSignal={captchaReset}'), 'the reset signal reaches the widget');
+  assert.ok(field.includes('window.turnstile.reset(widgetIdRef.current)'), 'the widget is reset for a fresh token');
+  assert.ok(field.includes("'expired-callback'") && field.includes('onCaptchaInvalidRef.current?.()'), 'expiry tells the form to show the captcha error');
+});
+
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');
   assert.equal(projectIdFromPath('/ar/projects/abc-123/'), 'abc-123');

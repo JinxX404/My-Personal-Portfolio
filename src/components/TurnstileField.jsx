@@ -12,13 +12,21 @@ export function turnstileSiteKey() {
 /**
  * Renders nothing when VITE_TURNSTILE_SITE_KEY is unset, so the contact form
  * keeps working in local and production environments that have not enabled Turnstile.
+ *
+ * `resetSignal`: bump it to reset the widget (fresh challenge, fresh token).
+ * Turnstile tokens are single use, so the form bumps it after a failed send.
+ * `onCaptchaInvalid`: fired when the widget errors or the token expires, so
+ * the form can tell the visitor to complete the captcha again.
  */
-const TurnstileField = ({ onToken }) => {
+const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
   const siteKey = turnstileSiteKey();
   const { lang } = useI18n();
   const containerRef = useRef(null);
+  const widgetIdRef = useRef(undefined);
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
+  const onCaptchaInvalidRef = useRef(onCaptchaInvalid);
+  onCaptchaInvalidRef.current = onCaptchaInvalid;
 
   useEffect(() => {
     if (!siteKey || !containerRef.current) return undefined;
@@ -33,9 +41,16 @@ const TurnstileField = ({ onToken }) => {
         theme: 'auto',
         language: lang,
         callback: (token) => onTokenRef.current(token || ''),
-        'expired-callback': () => onTokenRef.current(''),
-        'error-callback': () => onTokenRef.current(''),
+        'expired-callback': () => {
+          onTokenRef.current('');
+          onCaptchaInvalidRef.current?.();
+        },
+        'error-callback': () => {
+          onTokenRef.current('');
+          onCaptchaInvalidRef.current?.();
+        },
       });
+      widgetIdRef.current = widgetId;
     };
 
     const existing = document.getElementById('cf-turnstile-script');
@@ -61,8 +76,20 @@ const TurnstileField = ({ onToken }) => {
       if (widgetId !== undefined && window.turnstile) {
         window.turnstile.remove(widgetId);
       }
+      widgetIdRef.current = undefined;
     };
   }, [siteKey, lang]);
+
+  // Fresh challenge after a failed send: the old token is single use and
+  // already spent, so reset the widget and drop the token. The widget
+  // issues a new token through its callback.
+  useEffect(() => {
+    if (!resetSignal) return;
+    if (widgetIdRef.current !== undefined && window.turnstile) {
+      window.turnstile.reset(widgetIdRef.current);
+      onTokenRef.current('');
+    }
+  }, [resetSignal]);
 
   if (!siteKey) return null;
 
