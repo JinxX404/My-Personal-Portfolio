@@ -294,3 +294,9 @@ test('migration 010 only adds nullable columns', async () => {
   assert.equal((sql.match(/add column if not exists/g) || []).length, 2);
   assert.ok(!/policy|grant|revoke/.test(sql));
 });
+
+test('the About page shows its own hero line instead of repeating the tagline', async () => {
+  const about = await readFile(new URL('../pages/about-story/index.jsx', import.meta.url), 'utf8');
+  assert.ok(about.includes("pick(profile, 'hero_bio', lang)"), 'the About Hero Line field renders on About');
+  assert.ok(about.includes("aboutLine || sideSlogan(profile, lang) || jobTitle(profile, lang)"), 'it falls back to the tagline, then the job title');
+});

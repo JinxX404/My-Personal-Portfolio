@@ -11,7 +11,11 @@ const AboutStory = () => {
   const { settings } = usePortfolioSettings();
   const { t, lang } = useI18n();
   const profile = settings?.profile || {};
-  const tagline = sideSlogan(profile, lang) || jobTitle(profile, lang);
+  // The "About Hero Line" field (hero_bio) is the short sentence under the
+  // name on this page; without it the page falls back to the tagline, then
+  // the job title, as before.
+  const aboutLine = String(pick(profile, 'hero_bio', lang) || '').trim();
+  const tagline = aboutLine || sideSlogan(profile, lang) || jobTitle(profile, lang);
   const bio = String(pick(profile, 'bio', lang) || '').trim();
   const philosophy = settings?.career_data?.philosophy;
   const shownPhilosophy = lang === 'ar'
