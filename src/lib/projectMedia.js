@@ -47,11 +47,19 @@ export function normalizeGalleryImages(screenshots, labelFor = (n) => `Screensho
         typeof item === 'string'
           ? labelFor(index + 1)
           : item?.caption || item?.title || labelFor(index + 1);
+      const textField = (field) =>
+        item && typeof item === 'object' && typeof item[field] === 'string'
+          ? item[field].trim()
+          : '';
       const width = Number(item?.width);
       const height = Number(item?.height);
       return {
         src,
         title,
+        caption: textField('caption'),
+        caption_ar: textField('caption_ar'),
+        alt: textField('alt'),
+        alt_ar: textField('alt_ar'),
         id: `${index}-${src}`,
         layout: explicitLayout(item),
         width: Number.isFinite(width) && width > 0 ? width : null,

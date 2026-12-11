@@ -1085,6 +1085,7 @@ html[lang="ar"] .d-chapter .lead { font-size: 19.5px; line-height: 1.85; }
 .d-gallery figure { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--card); margin: 0; min-width: 0; }
 .d-gallery figure.wide { grid-column: 1 / -1; }
 .d-gallery img { width: 100%; height: auto; object-fit: cover; }
+.d-gallery-caption { padding: 10px 14px; font-size: 13px; line-height: 1.5; color: var(--mute); }
 .d-pn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 0 0 var(--d-rhythm); }
 .d-pn a { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: grid; gap: 6px; text-decoration: none; }
 .d-pn a:hover { border-color: var(--acc); }

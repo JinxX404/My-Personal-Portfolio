@@ -70,8 +70,9 @@ export const projectSchema = z.object({
     .max(160, "Meta description should be under 160 characters")
     .optional()
     .nullable(),
-  // Strings and {url, layout, caption} objects both stay valid. Only the
-  // length is capped, and a missing or non-array value is left alone.
+  // Strings and {url, layout, caption, caption_ar, alt, alt_ar} objects
+  // both stay valid. Only the length is capped, and a missing or
+  // non-array value is left alone.
   screenshots: z
     .any()
     .optional()

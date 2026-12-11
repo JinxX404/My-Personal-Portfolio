@@ -206,9 +206,11 @@ export function arrangeBento(items) {
 
 /**
  * Persist a screenshot the way the CMS already stores them.
- * A bare URL stays a string. Layout (and an existing caption) are kept on
- * an object so older readers that only understand strings still work when
- * the editor leaves the display on Auto.
+ * A bare URL stays a string. Layout (and an existing caption/alt) are kept
+ * on an object so older readers that only understand strings still work
+ * when the editor leaves the display on Auto. Caption and alt text are
+ * optional in English and Arabic (`caption`, `caption_ar`, `alt`,
+ * `alt_ar`); blank values are dropped.
  */
 export function toStoredScreenshot(url, meta) {
   if (typeof url !== 'string') return null;
@@ -216,15 +218,47 @@ export function toStoredScreenshot(url, meta) {
   if (!trimmed || trimmed.startsWith('blob:')) return null;
 
   const layout = explicitLayout(meta);
-  const caption =
-    meta && typeof meta.caption === 'string' && meta.caption.trim()
-      ? meta.caption.trim()
+  const textField = (field) =>
+    meta && typeof meta[field] === 'string' && meta[field].trim()
+      ? meta[field].trim()
       : '';
+  const caption = textField('caption');
+  const captionAr = textField('caption_ar');
+  const alt = textField('alt');
+  const altAr = textField('alt_ar');
 
-  if (!layout && !caption) return trimmed;
+  if (!layout && !caption && !captionAr && !alt && !altAr) return trimmed;
 
   const stored = { url: trimmed };
   if (layout) stored.layout = layout;
   if (caption) stored.caption = caption;
+  if (captionAr) stored.caption_ar = captionAr;
+  if (alt) stored.alt = alt;
+  if (altAr) stored.alt_ar = altAr;
   return stored;
+}
+
+/** Caption for a stored screenshot in the page language, '' when unset. */
+export function screenshotCaption(item, lang) {
+  if (!item || typeof item !== 'object') return '';
+  if (lang === 'ar') {
+    const ar = typeof item.caption_ar === 'string' ? item.caption_ar.trim() : '';
+    if (ar) return ar;
+  }
+  return typeof item.caption === 'string' ? item.caption.trim() : '';
+}
+
+/**
+ * Alt text for a stored screenshot in the page language: the explicit alt
+ * first, then the caption, preferring the page language at each step, ''
+ * when neither is set (callers fall back to the generic "Screenshot N"
+ * label).
+ */
+export function screenshotAlt(item, lang) {
+  if (!item || typeof item !== 'object') return '';
+  const text = (field) => (typeof item[field] === 'string' ? item[field].trim() : '');
+  if (lang === 'ar') {
+    return text('alt_ar') || text('caption_ar') || text('alt') || text('caption');
+  }
+  return text('alt') || text('caption');
 }
