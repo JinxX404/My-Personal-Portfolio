@@ -459,6 +459,15 @@ test('the CSP allows the Cloudflare Web Analytics beacon', () => {
   assert.match(connect, /https:\/\/cloudflareinsights\.com/);
 });
 
+test('HSTS forces HTTPS on subdomains too, without preload', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const config = readFileSync(join(root, 'netlify.toml'), 'utf8');
+  const hsts = config.match(/Strict-Transport-Security = "([^"]+)"/)?.[1] || '';
+  assert.match(hsts, /max-age=31536000/);
+  assert.match(hsts, /includeSubDomains/);
+  assert.ok(!/preload/i.test(hsts), 'preload is a separate decision and stays out');
+});
+
 test('projectDuration formats explicit durations and date spans in English and Arabic', () => {
   assert.equal(projectDuration({ duration: ' 3 months ', start_date: '2026-01-01', end_date: '2026-02-01' }, 'en'), '3 months');
   assert.equal(projectDuration({ start_date: '2026-07-11', end_date: '2026-07-27' }, 'en'), '2 weeks');
