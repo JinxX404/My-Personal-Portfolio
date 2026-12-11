@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useProjects } from 'context/ProjectsContext';
+import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import {
   filterProjectsByType,
-  isListedProject,
+  orderProjects,
   projectFilterOptions,
   projectKindLabel,
   projectMetaLine,
@@ -15,11 +16,14 @@ import { PageMeta } from 'components/PageMeta';
 
 const PortfolioGallery = () => {
   const { projects, loading, error } = useProjects();
+  const { siteSettings } = usePortfolioSettings();
   const { t, lang, lp } = useI18n();
   const [filter, setFilter] = useState('all');
+  // Same order as the home page Work list, so the strongest projects come
+  // first on /projects and /ar/projects too.
   const list = useMemo(
-    () => (projects || []).filter(isListedProject),
-    [projects],
+    () => orderProjects(projects, siteSettings?.work_layout),
+    [projects, siteSettings],
   );
   const options = useMemo(() => projectFilterOptions(list), [list]);
   // A type that disappeared from the data falls back to the unfiltered list.

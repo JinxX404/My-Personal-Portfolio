@@ -237,6 +237,16 @@ export function partitionWork(projects, workLayout) {
   return { list, strip: published.filter((project) => !ids.has(project.id)) };
 }
 
+/**
+ * The order the home page shows projects in: the Work list first, then the
+ * strip, each in its own order. /projects uses the same order so the
+ * strongest projects come first everywhere.
+ */
+export function orderProjects(projects, workLayout) {
+  const { list, strip } = partitionWork(projects, workLayout);
+  return [...list, ...strip];
+}
+
 export function projectYear(project) {
   const raw = project?.end_date || project?.start_date || project?.published_at || '';
   const match = String(raw).match(/\d{4}/);
