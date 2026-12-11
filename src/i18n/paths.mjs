@@ -12,6 +12,7 @@ const LOCALIZED_PATTERNS = [
   /^\/$/,
   /^\/projects(\/[^/]+)?\/?$/,
   /^\/about-story\/?$/,
+  /^\/privacy\/?$/,
 ];
 
 export function languageFromPath(pathname = '/') {

@@ -5,6 +5,7 @@ export const pageLoaders = {
   projects: () => import('pages/portfolio-gallery'),
   project: () => import('pages/case-study-detail'),
   about: () => import('pages/about-story'),
+  privacy: () => import('pages/privacy'),
 };
 
 export const adminLoaders = {
@@ -25,6 +26,7 @@ const loaderForPath = (path = '') => {
   if (clean === '/projects' || clean === '/portfolio-gallery') return 'projects';
   if (/^\/projects\/[^/]+/.test(clean)) return 'project';
   if (clean.startsWith('/about-story')) return 'about';
+  if (clean === '/privacy') return 'privacy';
   return null;
 };
 

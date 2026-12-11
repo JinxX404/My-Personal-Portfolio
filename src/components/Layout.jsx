@@ -1,7 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
+import ConsentBanner from "components/style-d/ConsentBanner";
+import { readConsent, shouldLoadAnalytics, storeConsent } from 'lib/privacy.mjs';
 import { ContactProvider } from 'components/style-d/ContactPanel';
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
@@ -34,10 +36,19 @@ const Layout = ({ children }) => {
   // Google Analytics: load gtag once per ID, then one page_view per public route.
   // Login and admin never load the script and never send a hit, including when
   // the visitor arrives there from a public page. Config does not send page views.
+  // When the owner requires consent (SEO settings), gtag loads only after the
+  // visitor accepts the banner; until then no analytics request is made.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';
   const analyticsOff = isAnalyticsExcludedPath(location.pathname);
+  const consentRequired = seoSettings?.analytics_consent_required === true;
+  const [consent, setConsent] = useState(() => readConsent());
+  const onConsentChoice = (choice) => {
+    storeConsent(choice);
+    setConsent(choice);
+  };
   useEffect(() => {
     if (!gaId || analyticsOff || window.__portfolioGaId === gaId) return;
+    if (!shouldLoadAnalytics({ consentRequired, consent })) return;
     window.__portfolioGaId = gaId;
     const script = document.createElement('script');
     script.async = true;
@@ -49,7 +60,7 @@ const Layout = ({ children }) => {
     // Page views are sent by the effect below, not by the initial config,
     // and not by gtag's history listener.
     window.gtag('config', gaId, { send_page_view: false });
-  }, [gaId, analyticsOff]);
+  }, [gaId, analyticsOff, consentRequired, consent]);
 
   useEffect(() => {
     if (!gaId || analyticsOff || typeof window.gtag !== 'function') return;
@@ -145,6 +156,9 @@ const Layout = ({ children }) => {
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
+          {consentRequired && !analyticsOff && consent === null && (
+            <ConsentBanner onChoice={onConsentChoice} />
+          )}
           </ContactProvider>
         </div>
       )}

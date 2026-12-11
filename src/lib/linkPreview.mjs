@@ -240,6 +240,7 @@ export function crawlerLinks(lang, projects = []) {
     ['d.home', '/'],
     ['d.work', '/projects'],
     ['meta.about.page', '/about-story'],
+    ['nav.privacy', '/privacy'],
   ];
   const links = items.map(([key, path]) => ({
     href: lang === 'ar' ? (path === '/' ? '/ar' : `/ar${path}`) : path,

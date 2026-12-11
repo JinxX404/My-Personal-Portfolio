@@ -101,6 +101,19 @@ const SEOSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
             placeholder="Search Console verification token"
           />
         </div>
+
+        <div className="md:col-span-2">
+          <label className="a-label" htmlFor="seo-consent">
+            <input
+              id="seo-consent"
+              type="checkbox"
+              checked={settings.analytics_consent_required === true}
+              onChange={(e) => onChange({ ...settings, analytics_consent_required: e.target.checked })}
+            />
+            {' '}Require consent before loading Google Analytics
+          </label>
+          <p className="text-xs mt-1">When on, visitors see a banner and Google Analytics loads only after they accept. The choice is stored in their browser. Off keeps the current behaviour: analytics loads for all visitors. See the Privacy page (/privacy).</p>
+        </div>
       </div>
     </div>
   );
