@@ -335,3 +335,12 @@ test('a project demo link can be removed from the editor, and write-ups are bili
   assert.ok(manager.includes('demo_url: formData.demoUrl || null'), 'clearing the field removes the stored link');
   assert.ok(view.includes('const demo = safeHref(caseStudy.demoUrl)'), 'no demo link renders when the field is empty');
 });
+
+test('project covers and share images come from the stored images and current title', async () => {
+  const media = await readFile(new URL('../lib/projectMedia.js', import.meta.url), 'utf8');
+  const panel = await readFile(new URL('../pages/project-manager/components/ShareImagePanel.jsx', import.meta.url), 'utf8');
+  const assets = await readFile(new URL('../pages/project-manager/components/VisualAssets.jsx', import.meta.url), 'utf8');
+  assert.ok(media.includes("firstImageUrl(project?.hero_images) || firstImageUrl(project?.screenshots)"), 'the card and hero use the first stored hero image');
+  assert.ok(panel.includes('title: pick(formData.title, formData.title_ar, lang)'), 'a regenerated share image uses the current project title');
+  assert.ok(assets.includes('first image is used as cover'), 'replacing the first hero image replaces the cover');
+});
