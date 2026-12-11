@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, Github } from 'lucide-react';
 import { PageMeta } from 'components/PageMeta';
@@ -29,14 +29,53 @@ const CaseStudyView = ({
   onRetry,
   projects,
 }) => {
-  const { t, lp, lang } = useI18n();
+  const { t, lp, lang, dir } = useI18n();
   const { profile } = usePortfolioSettings();
-  const [open, setOpen] = useState(null);
+  const [openIndex, setOpenIndex] = useState(null);
+  const thumbRefs = useRef([]);
+  const dialogRef = useRef(null);
 
   const gallery = useMemo(
     () => (caseStudy ? normalizeGalleryImages(caseStudy.screenshots, (n) => t('gallery.screenshot', { n })) : []),
     [caseStudy, t],
   );
+  const open = openIndex === null ? null : gallery[openIndex] || null;
+
+  // Close the lightbox and return focus to the thumbnail that opened it.
+  const closeLightbox = useCallback(() => {
+    const index = openIndex;
+    setOpenIndex(null);
+    if (index !== null) {
+      setTimeout(() => thumbRefs.current[index]?.focus(), 0);
+    }
+  }, [openIndex]);
+
+  const stepLightbox = useCallback((delta) => {
+    setOpenIndex((index) => (
+      index === null ? index : (index + delta + gallery.length) % gallery.length
+    ));
+  }, [gallery.length]);
+
+  // Keyboard support while the lightbox is open: Escape closes, arrows move
+  // between screenshots (arrow direction follows the page direction).
+  useEffect(() => {
+    if (openIndex === null) return undefined;
+    dialogRef.current?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeLightbox();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepLightbox(dir === 'rtl' ? -1 : 1);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        stepLightbox(dir === 'rtl' ? 1 : -1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openIndex, dir, closeLightbox, stepLightbox]);
 
   const chapters = useMemo(() => {
     if (!caseStudy) return [];
@@ -272,7 +311,12 @@ const CaseStudyView = ({
                   const caption = screenshotCaption(image, lang);
                   return (
                     <figure key={image.id || index} className={index === 0 ? 'wide' : undefined}>
-                      <button type="button" onClick={() => setOpen(image)} style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
+                      <button
+                        type="button"
+                        ref={(el) => { thumbRefs.current[index] = el; }}
+                        onClick={() => setOpenIndex(index)}
+                        style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}
+                      >
                         <img src={image.src} alt={alt} loading="lazy" />
                       </button>
                       {caption ? (
@@ -305,14 +349,50 @@ const CaseStudyView = ({
         </div>
       )}
       {open && (
-        <button
-          type="button"
-          onClick={() => setOpen(null)}
-          aria-label={t('d.back')}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('d.closeImage')}
+          ref={dialogRef}
+          tabIndex={-1}
+          onClick={() => closeLightbox()}
           style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,.88)', border: 0, cursor: 'zoom-out', display: 'grid', placeItems: 'center', padding: 24 }}
         >
-          <img src={open.src} alt={screenshotAlt(open, lang) || open.title || title} style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }} />
-        </button>
+          <img
+            src={open.src}
+            alt={screenshotAlt(open, lang) || open.title || title}
+            style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }}
+            onClick={(event) => event.stopPropagation()}
+          />
+          <button
+            type="button"
+            aria-label={t('d.closeImage')}
+            onClick={(event) => { event.stopPropagation(); closeLightbox(); }}
+            style={{ position: 'absolute', top: 16, insetInlineEnd: 16, width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,.4)', background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: 26, lineHeight: 1, cursor: 'pointer' }}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+          {gallery.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label={t('d.prevImage')}
+                onClick={(event) => { event.stopPropagation(); stepLightbox(-1); }}
+                style={{ position: 'absolute', top: '50%', insetInlineStart: 16, transform: 'translateY(-50%)', width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,.4)', background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: 26, lineHeight: 1, cursor: 'pointer' }}
+              >
+                <span aria-hidden="true">{dir === 'rtl' ? '→' : '←'}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={t('d.nextImage')}
+                onClick={(event) => { event.stopPropagation(); stepLightbox(1); }}
+                style={{ position: 'absolute', top: '50%', insetInlineEnd: 16, transform: 'translateY(-50%)', width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,.4)', background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: 26, lineHeight: 1, cursor: 'pointer' }}
+              >
+                <span aria-hidden="true">{dir === 'rtl' ? '←' : '→'}</span>
+              </button>
+            </>
+          )}
+        </div>
       )}
     </div>
   );
