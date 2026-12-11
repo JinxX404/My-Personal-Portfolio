@@ -4,8 +4,9 @@ import { ExternalLink, Github } from 'lucide-react';
 import { PageMeta } from 'components/PageMeta';
 import LoadError from 'components/ui/LoadError';
 import { useI18n } from 'i18n/I18nContext';
+import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { safeHref } from 'lib/safeUrl';
-import { SITE_ORIGIN, absoluteHttpsUrl } from 'lib/pageMeta';
+import { SITE_ORIGIN, absoluteHttpsUrl, projectJsonLd } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
 import { activeTocSection, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
@@ -29,6 +30,7 @@ const CaseStudyView = ({
   projects,
 }) => {
   const { t, lp, lang } = useI18n();
+  const { profile } = usePortfolioSettings();
   const [open, setOpen] = useState(null);
 
   const gallery = useMemo(
@@ -169,17 +171,22 @@ const CaseStudyView = ({
         page={caseStudy.metaTitle || title}
         description={caseStudy.metaDescription || caseStudy.description}
         image={caseStudy.shareImage || caseStudy.heroImage}
-        jsonLd={{
-          '@context': 'https://schema.org',
-          '@type': 'CreativeWork',
+        jsonLd={projectJsonLd({
           name: title,
-          inLanguage: lang,
-          ...(caseStudy.description ? { description: caseStudy.description } : {}),
+          description: caseStudy.description || '',
           url: `${SITE_ORIGIN}${localizePath(`/projects/${caseStudy.id}`, lang)}`,
-          image: absoluteHttpsUrl(caseStudy.heroImage),
-          ...(caseStudy.tags?.length ? { keywords: caseStudy.tags.join(', ') } : {}),
-          author: { '@id': `${SITE_ORIGIN}/#person` },
-        }}
+          image: absoluteHttpsUrl(caseStudy.shareImage || caseStudy.heroImage),
+          dateCreated: caseStudy.createdAt || '',
+          dateModified: caseStudy.updatedAt || '',
+          keywords: (caseStudy.tags || []).join(', '),
+          authorName: profile?.full_name?.trim() || t('site.defaultName'),
+          repositoryUrl: caseStudy.repositoryUrl || '',
+          inLanguage: lang,
+          homeLabel: t('d.home'),
+          workLabel: t('d.work'),
+          homeUrl: `${SITE_ORIGIN}${lang === 'ar' ? '/ar' : '/'}`,
+          workUrl: `${SITE_ORIGIN}${lang === 'ar' ? '/ar/projects' : '/projects'}`,
+        })}
       />
       <div className="d-case-head">
         <Link className="d-back" to={lp('/projects')}>{lang === 'ar' ? '→' : '←'} {t('d.back')}</Link>

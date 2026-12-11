@@ -12,6 +12,7 @@ import {
   canonicalUrl,
   formatPageTitle,
   personJsonLd,
+  projectJsonLd,
   publicKeywords,
   resolveRouteMeta,
 } from './pageMeta.js';
@@ -109,16 +110,25 @@ export function buildPreview({ pathname = '/', settings = null, project, project
   }
   if (projectId && project && isPublicProject(project)) {
     const local = localizeProject(project, lang);
-    jsonLd = {
-      '@context': 'https://schema.org',
-      '@type': project.repository_url ? 'SoftwareSourceCode' : 'CreativeWork',
+    const keywords = [...(project.technologies || []), ...(project.tags || [])]
+      .filter((value) => typeof value === 'string' && value.trim())
+      .join(', ');
+    jsonLd = projectJsonLd({
       name: local.meta_title || local.title || page,
-      ...(description ? { description } : {}),
+      description: description || '',
       url: canonicalUrl(pathname),
+      image: absoluteHttpsUrl(image),
+      dateCreated: project.created_at || '',
+      dateModified: project.updated_at || '',
+      keywords,
+      authorName: profile.full_name || '',
+      repositoryUrl: project.repository_url || '',
       inLanguage: lang,
-      author: { '@id': 'https://moatazz.site/#person' },
-      ...(project.repository_url ? { codeRepository: project.repository_url } : {}),
-    };
+      homeLabel: text(lang, 'd.home'),
+      workLabel: text(lang, 'd.work'),
+      homeUrl: lang === 'ar' ? 'https://moatazz.site/ar' : 'https://moatazz.site/',
+      workUrl: lang === 'ar' ? 'https://moatazz.site/ar/projects' : 'https://moatazz.site/projects',
+    });
   }
 
   const title = (!projectId && route.isHome && seo.meta_title)

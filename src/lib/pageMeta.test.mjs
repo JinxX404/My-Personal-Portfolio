@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternateUrls, canonicalUrl, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, resolveRouteMeta } from './pageMeta.js';
+import { alternateUrls, canonicalUrl, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, projectJsonLd, resolveRouteMeta } from './pageMeta.js';
 
 test('canonical URL stays in the page language', () => {
   assert.equal(canonicalUrl('/'), 'https://moatazz.site/');
@@ -84,4 +84,43 @@ test('person json-ld uses the profile role and the short intro, not the tagline'
   const person = data['@graph'][0];
   assert.equal(person.jobTitle, 'Full-Stack .NET Developer');
   assert.equal(person.description, 'Short intro.');
+});
+
+test('project json-ld inlines the author and adds image, dates, keywords, breadcrumbs', () => {
+  const data = projectJsonLd({
+    name: 'Shop One',
+    description: 'A shop',
+    url: 'https://moatazz.site/projects/p-1',
+    image: 'https://cdn.example.com/share.png',
+    dateCreated: '2026-01-10T00:00:00Z',
+    dateModified: '2026-11-20T00:00:00Z',
+    keywords: 'React, .NET',
+    authorName: 'Moataz Mohammed',
+    repositoryUrl: 'https://github.com/example/shop',
+    inLanguage: 'en',
+    homeLabel: 'Home',
+    workLabel: 'Work',
+  });
+  const [work, crumbs] = data['@graph'];
+  assert.equal(work['@type'], 'SoftwareSourceCode');
+  assert.equal(work.codeRepository, 'https://github.com/example/shop');
+  // No unresolved @id reference: the author is inline on the page.
+  assert.deepEqual(work.author, { '@type': 'Person', name: 'Moataz Mohammed', url: 'https://moatazz.site/' });
+  assert.ok(!JSON.stringify(data).includes('#person'), 'no dangling Person reference');
+  assert.equal(work.image, 'https://cdn.example.com/share.png');
+  assert.equal(work.dateCreated, '2026-01-10T00:00:00Z');
+  assert.equal(work.dateModified, '2026-11-20T00:00:00Z');
+  assert.equal(work.keywords, 'React, .NET');
+  assert.equal(crumbs['@type'], 'BreadcrumbList');
+  assert.deepEqual(crumbs.itemListElement.map((item) => [item.position, item.name, item.item]), [
+    [1, 'Home', 'https://moatazz.site/'],
+    [2, 'Work', 'https://moatazz.site/projects'],
+    [3, 'Shop One', 'https://moatazz.site/projects/p-1'],
+  ]);
+  // Without a repo it is a CreativeWork, and empty fields are left out.
+  const plain = projectJsonLd({ name: 'X', url: 'https://moatazz.site/projects/x' });
+  assert.equal(plain['@graph'][0]['@type'], 'CreativeWork');
+  assert.equal('image' in plain['@graph'][0], false);
+  assert.equal('keywords' in plain['@graph'][0], false);
+  assert.equal('dateCreated' in plain['@graph'][0], false);
 });

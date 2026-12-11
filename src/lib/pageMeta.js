@@ -182,6 +182,58 @@ export function personJsonLd(profile, socialLinks) {
   };
 }
 
+/**
+ * Structured data for a project page. The author is an inline Person (name
+ * and url), never a bare @id reference: the Person node with that id only
+ * exists on the home page, so parsers could not resolve it here. The work
+ * carries the share image, dates and keywords, and a BreadcrumbList
+ * (Home, Work, Project) travels in the same @graph.
+ */
+export function projectJsonLd({
+  name,
+  description = '',
+  url,
+  image = '',
+  dateCreated = '',
+  dateModified = '',
+  keywords = '',
+  authorName = '',
+  repositoryUrl = '',
+  inLanguage = 'en',
+  homeLabel = 'Home',
+  workLabel = 'Work',
+  homeUrl = `${SITE_ORIGIN}/`,
+  workUrl = `${SITE_ORIGIN}/projects`,
+} = {}) {
+  const work = {
+    '@type': repositoryUrl ? 'SoftwareSourceCode' : 'CreativeWork',
+    name,
+    ...(description ? { description } : {}),
+    url,
+    inLanguage,
+    author: { '@type': 'Person', ...(authorName ? { name: authorName } : {}), url: `${SITE_ORIGIN}/` },
+    ...(image ? { image } : {}),
+    ...(dateCreated ? { dateCreated } : {}),
+    ...(dateModified ? { dateModified } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(repositoryUrl ? { codeRepository: repositoryUrl } : {}),
+  };
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      work,
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: homeLabel, item: homeUrl },
+          { '@type': 'ListItem', position: 2, name: workLabel, item: workUrl },
+          { '@type': 'ListItem', position: 3, name, item: url },
+        ],
+      },
+    ],
+  };
+}
+
 export function publicKeywords(keywords) {
   if (typeof keywords !== 'string') return '';
   const trimmed = keywords.trim();

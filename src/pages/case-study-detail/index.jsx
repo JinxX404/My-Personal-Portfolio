@@ -44,6 +44,8 @@ const toCaseStudy = (raw, lang) => {
     hero_images: project.hero_images || [],
     screenshots: project.screenshots || [],
     mockups: project.mockups || [],
+    createdAt: project.created_at || '',
+    updatedAt: project.updated_at || '',
   };
 };
 
