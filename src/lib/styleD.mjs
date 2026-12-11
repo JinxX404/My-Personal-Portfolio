@@ -673,6 +673,8 @@ const APP_ROUTES = [
   /^\/ar\/projects\/[^/]+\/?$/,
   /^\/about-story\/?$/,
   /^\/ar\/about-story\/?$/,
+  /^\/privacy\/?$/,
+  /^\/ar\/privacy\/?$/,
   /^\/login\/?$/,
   /^\/forgot-password\/?$/,
   /^\/homepage\/?$/,
