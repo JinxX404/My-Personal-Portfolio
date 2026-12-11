@@ -127,7 +127,8 @@ test('contact alert email: safe subject, escaped html, reply-to visitor', () => 
   assert.ok(!email.html.includes('<script>'));
   assert.ok(!email.text.includes('Budget:'));
   assert.ok(!email.text.includes('Company:'), 'empty fields left out');
-  assert.ok(email.text.includes('https://moatazz.site/messages-manager'));
+  assert.ok(email.text.includes('https://moatazz.site/admin/messages'));
+  assert.ok(email.html.includes('https://moatazz.site/admin/messages'));
 });
 
 test('sendContactAlert never throws and reports what happened', async () => {
