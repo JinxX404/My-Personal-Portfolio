@@ -48,6 +48,23 @@ test('project pages: localized, share image first, hidden ones noindex', () => {
   assert.equal(en.title, 'Shop "One" | Test Person');
   assert.equal(en.image, 'https://cdn.example.com/hero.jpg');
   assert.equal(en.type, 'article');
+  // JSON-LD: inline author, image, breadcrumb — no unresolved Person reference.
+  const [work, crumbs] = en.jsonLd['@graph'];
+  assert.equal(work['@type'], 'CreativeWork');
+  assert.deepEqual(work.author, { '@type': 'Person', name: 'Test Person', url: 'https://moatazz.site/' });
+  assert.equal(work.image, 'https://cdn.example.com/hero.jpg');
+  assert.equal(crumbs['@type'], 'BreadcrumbList');
+  assert.deepEqual(crumbs.itemListElement.map((item) => item.position), [1, 2, 3]);
+  assert.equal(crumbs.itemListElement[2].item, 'https://moatazz.site/projects/p-1');
+  const dated = buildPreview({
+    pathname: '/projects/p-1',
+    settings: SETTINGS,
+    project: { ...PROJECT, technologies: ['React', '.NET'], created_at: '2026-01-10T00:00:00Z', updated_at: '2026-11-20T00:00:00Z' },
+  });
+  assert.equal(dated.jsonLd['@graph'][0].keywords, 'React, .NET');
+  assert.equal(dated.jsonLd['@graph'][0].dateCreated, '2026-01-10T00:00:00Z');
+  assert.equal(dated.jsonLd['@graph'][0].dateModified, '2026-11-20T00:00:00Z');
+  assert.ok(!JSON.stringify(dated.jsonLd).includes('#person'));
   const ar = buildPreview({ pathname: '/ar/projects/p-1', settings: SETTINGS, project: { ...PROJECT, share_image: 'https://cdn.example.com/en.png', share_image_ar: 'https://cdn.example.com/ar.png' } });
   assert.equal(ar.title, 'متجر واحد | شخص تجريبي');
   assert.equal(ar.description, 'متجر إلكتروني');
