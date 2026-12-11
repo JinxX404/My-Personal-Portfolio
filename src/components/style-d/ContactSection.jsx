@@ -4,6 +4,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import { contactRows } from 'lib/styleD.mjs';
+import { trackContactRow } from 'lib/analytics.js';
 import BidiText from './BidiText';
 import { useContactPanel } from './ContactPanel';
 
@@ -61,6 +62,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
                   <a
                     data-mag
                     href={row.href}
+                    onClick={() => trackContactRow(row.key, { location: 'contact', language: lang, href: row.href })}
                     {...(row.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
                   >
                     <span className="clabel">

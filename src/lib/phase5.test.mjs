@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
+import { fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
@@ -343,4 +344,54 @@ test('project covers and share images come from the stored images and current ti
   assert.ok(media.includes("firstImageUrl(project?.hero_images) || firstImageUrl(project?.screenshots)"), 'the card and hero use the first stored hero image');
   assert.ok(panel.includes('title: pick(formData.title, formData.title_ar, lang)'), 'a regenerated share image uses the current project title');
   assert.ok(assets.includes('first image is used as cover'), 'replacing the first hero image replaces the cover');
+});
+
+test('analytics events fire once with context, never on excluded paths, never with personal data', () => {
+  const calls = [];
+  const previousWindow = globalThis.window;
+  const stub = (pathname) => {
+    globalThis.window = { gtag: (...args) => calls.push(args), location: { pathname } };
+  };
+  try {
+    delete globalThis.window;
+    assert.equal(trackEvent('generate_lead', { method: 'contact_form' }), false, 'no gtag, no event');
+    stub('/admin');
+    assert.equal(trackEvent('generate_lead', { method: 'contact_form' }), false, 'admin never tracks');
+    stub('/ar/projects');
+    assert.equal(trackEvent('generate_lead', { method: 'contact_form', language: 'ar' }), true);
+    assert.deepEqual(calls, [['event', 'generate_lead', { method: 'contact_form', language: 'ar' }]]);
+    calls.length = 0;
+    assert.equal(trackEvent('contact_click', { method: 'email', location: 'contact', note: 'a@b.com' }), true);
+    assert.deepEqual(calls[0][2], { method: 'email', location: 'contact' }, 'an email address is dropped from params');
+    calls.length = 0;
+    assert.equal(trackEvent('contact_click', { method: 'x', phone: '+20 100 123 4567' }), true);
+    assert.deepEqual(calls[0][2], { method: 'x' }, 'a phone number is dropped from params');
+    assert.equal(fileNameFromUrl('https://cdn.example.com/cv/Moataz-CV.pdf?x=1'), 'Moataz-CV.pdf');
+    assert.equal(fileNameFromUrl('not a url'), 'not a url');
+    calls.length = 0;
+    assert.equal(trackContactRow('whatsapp', { location: 'contact' }), true);
+    assert.deepEqual(calls[0], ['event', 'contact_click', { method: 'whatsapp', location: 'contact' }]);
+    calls.length = 0;
+    assert.equal(trackContactRow('cv', { location: 'contact', language: 'en', href: 'https://cdn.example.com/cv.pdf' }), true);
+    assert.deepEqual(calls[0], ['event', 'file_download', { file_name: 'cv.pdf', language: 'en' }]);
+    assert.equal(trackContactRow('github', { location: 'sidebar' }), true);
+    assert.deepEqual(calls[1], ['event', 'social_click', { network: 'github', location: 'sidebar' }]);
+    assert.equal(trackContactRow('phone', { location: 'contact' }), false, 'phone rows are not tracked');
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test('contact actions are wired to analytics at every link site', async () => {
+  const panel = await readFile(new URL('../components/style-d/ContactPanel.jsx', import.meta.url), 'utf8');
+  const section = await readFile(new URL('../components/style-d/ContactSection.jsx', import.meta.url), 'utf8');
+  const home = await readFile(new URL('../pages/homepage/index.jsx', import.meta.url), 'utf8');
+  const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  assert.ok(panel.includes("trackEvent('generate_lead', { method: 'contact_form', language: lang })"), 'a lead counts only after the server confirms the send');
+  assert.ok(panel.indexOf('result.success') < panel.indexOf("trackEvent('generate_lead'"), 'the lead fires after success, not on click');
+  assert.ok(section.includes("trackContactRow(row.key, { location: 'contact', language: lang, href: row.href })"), 'contact section rows track');
+  assert.ok(home.includes("trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })"), 'home sidebar links track');
+  assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo' })"), 'repo clicks track');
+  assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo' })"), 'demo clicks track');
 });

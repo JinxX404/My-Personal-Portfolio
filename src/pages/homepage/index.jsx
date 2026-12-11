@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { sideIntro, sideLinks, sideSlogan, splitTimeline, visibleHomeSections } from 'lib/styleD.mjs';
+import { trackContactRow } from 'lib/analytics.js';
 import AboutExcerpt from 'components/style-d/AboutExcerpt';
 import BidiText from 'components/style-d/BidiText';
 import HeroBlock from 'components/style-d/HeroBlock';
@@ -53,7 +54,7 @@ const Homepage = () => {
                 <ul className="lk">
                   {links.map((link) => (
                     <li key={link.key}>
-                      <a href={link.href} {...(link.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
+                      <a href={link.href} onClick={() => trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })} {...(link.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
                     </li>
                   ))}
                 </ul>

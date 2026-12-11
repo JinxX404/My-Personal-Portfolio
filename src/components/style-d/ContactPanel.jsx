@@ -3,6 +3,7 @@ import TurnstileField, { turnstileSiteKey } from 'components/TurnstileField';
 import { useI18n } from 'i18n/I18nContext';
 import { contactPayload } from 'lib/styleD.mjs';
 import { submitContactForm } from 'services/contactService';
+import { trackEvent } from 'lib/analytics.js';
 
 const ContactContext = createContext(() => {});
 
@@ -11,7 +12,7 @@ export function useContactPanel() {
 }
 
 const ContactPanel = ({ open, onClose }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const dialogRef = useRef(null);
   const titleId = useId();
   const [fields, setFields] = useState({ name: '', email: '', subject: '', message: '', turnstileToken: '' });
@@ -64,6 +65,9 @@ const ContactPanel = ({ open, onClose }) => {
     if (result.success) {
       setStatus('sent');
       setFields({ name: '', email: '', subject: '', message: '', turnstileToken: '' });
+      // Only after the server confirms the message was saved: a failed
+      // Turnstile check or send error must not count as a lead.
+      trackEvent('generate_lead', { method: 'contact_form', language: lang });
       return;
     }
     setStatus('idle');
