@@ -66,7 +66,7 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 3. **Run database migrations**
 
-   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `013_lightweight_cleanup.sql`) in the Supabase SQL Editor.
+   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `014_supabase_hygiene.sql`) in the Supabase SQL Editor.
 
 4. **Start the dev server**
 
@@ -91,6 +91,17 @@ Home-page first-load JavaScript is still about 170 KB gzip (`index` ~45 KB, `rea
 Home, `/projects` and `/about-story` each have a specific description of 120–160 characters in English and Arabic (`meta.home/projects/about.description` in `src/i18n/messages.mjs`), naming the stack (ASP.NET Core, Entity Framework Core, SQL Server, Angular) and Assiut, Egypt. The home page on the live site takes its description from the `seo_settings.meta_description` / `meta_description_ar` row in Supabase (editable in the dashboard under Settings → SEO & Analytics), so after deploying, set those two fields to the new home text there; the code defaults in `src/context/PortfolioSettingsContext.jsx` only apply when the row is empty.
 
 ---
+
+## Supabase hygiene
+
+- Migration `014_supabase_hygiene.sql` adds the missing index on `skills.category_id`, fixes the `auth_rls_initplan` warning on `admin_users` (and inside `is_admin()`), and drops the public SELECT policies on `storage.objects` so the anon key can no longer list the public buckets. Files still load from their public URLs, and the app never calls the storage list API.
+- Unreferenced storage files are not deleted by any migration. Audit them first (dry run):
+  ```bash
+  SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<service role key> node scripts/storage-audit.mjs
+  ```
+  It lists files no project or settings row references, including content-section text. Delete only after checking the list, with `--delete --yes`.
+- Two items are dashboard settings, not code: turn on leaked password protection in Supabase Authentication > Policies, and enrol TOTP MFA for the admin account in Authentication > Users.
+- The "duplicate permissive SELECT policies" warning on `projects` and `services` is recorded as accepted: migrations 006 and 009 already replaced the old any-authenticated policies with one public policy (published rows) plus one admin policy (`is_admin()`). The remaining overlap is intentional, so a signed-in admin browsing the public site still sees published rows.
 
 ## Scripts
 
@@ -121,5 +132,5 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 │   ├── pages/               # Public routes, auth pages, and /admin CMS pages
 │   ├── services/            # Supabase data access layer
 │   └── styles/              # Editorial theme, admin UI, and Tailwind stylesheets
-└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–013)
+└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–014)
 ```
