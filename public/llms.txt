@@ -1,0 +1,33 @@
+# Moataz Mohammed — Full-Stack .NET Developer
+
+> Personal portfolio of Moataz Mohammed (معتز محمد), a Full-Stack .NET Developer based in Assiut, Egypt.
+
+## About
+
+- Name: Moataz Mohammed (معتز محمد)
+- Role: Full-Stack .NET Developer
+- Location: Assiut, Egypt
+- Stack: ASP.NET Core, Entity Framework Core, SQL Server, Angular, C#, JavaScript, React
+- Education: IT graduate, Egyptian E-Learning University (EELU); Information Technology Institute (ITI), 9-month Professional Web Development Track; GPA 3.74
+
+## Pages (English)
+
+- Home: https://moatazz.site/
+- Projects: https://moatazz.site/projects
+- About: https://moatazz.site/about-story
+
+## Pages (Arabic)
+
+- Home: https://moatazz.site/ar
+- Projects: https://moatazz.site/ar/projects
+- About: https://moatazz.site/ar/about-story
+
+## Profiles
+
+- GitHub: https://github.com/JinxX404
+- LinkedIn: https://www.linkedin.com/in/moatazxi/
+- LeetCode: https://leetcode.com/u/JinxX404/
+
+## نبذة (Arabic)
+
+معتز محمد، مطور Full-Stack متخصص في .NET، يعمل في أسيوط، مصر، ويبني تطبيقات ويب باستخدام ASP.NET Core وEntity Framework Core وSQL Server وAngular. خريج تكنولوجيا المعلومات من الجامعة المصرية للتعلم الإلكتروني (EELU)، وأكمل المسار الاحترافي لتطوير الويب لمدة 9 أشهر في معهد تكنولوجيا المعلومات (ITI).

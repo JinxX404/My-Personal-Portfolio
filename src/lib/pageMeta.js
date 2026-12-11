@@ -165,6 +165,13 @@ export function personJsonLd(profile, socialLinks) {
     url: `${SITE_ORIGIN}/`,
   };
   person.jobTitle = displayRole(profile?.title || profile?.role, CANONICAL_ROLE);
+  person.alternateName = 'معتز محمد';
+  person.knowsAbout = ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React'];
+  person.alumniOf = [
+    { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },
+    { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
+  ];
+  person.homeLocation = { '@type': 'Place', name: 'Assiut, Egypt' };
   const short = [profile?.hero_bio, profile?.intro]
     .map((value) => (typeof value === 'string' ? value.trim() : ''))
     .find(Boolean);
