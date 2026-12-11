@@ -76,7 +76,7 @@ const Routes = () => {
   }, []);
 
   return (
-    <BrowserRouter future={{ v7_startTransition: true }}>
+    <BrowserRouter>
       <I18nProvider>
       <ErrorBoundary>
         <ScrollToTop />

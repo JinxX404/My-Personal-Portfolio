@@ -31,6 +31,13 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 ---
 
+## Dependency advisories
+
+- Production dependencies are kept free of known advisories: `react-router-dom` is on 7.x (the 6.30.6 open-redirect and ReDoS advisories GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w and GHSA-x8j4-g9rr-8j87 are fixed there). All app `Navigate` targets are fixed internal paths, so the open-redirect risk was low even before the upgrade.
+- Dev-only advisories remain in `vite` 5 / `esbuild` and `postcss-selector-parser` (via `@tailwindcss/typography`). They do not ship to production; upgrading Vite is a separate change. Run `npm audit` / `npm audit --omit=dev` to re-check.
+
+---
+
 ## Local Setup
 
 1. **Install dependencies**
