@@ -98,6 +98,21 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
     });
   }, [zone, setFormData]);
 
+  // Per-screenshot caption / alt text (screenshots zone only). Stored with
+  // the screenshot entry on save; blank values are dropped.
+  const updateImageField = useCallback((index, field, value) => {
+    setFormData((prev) => {
+      const imgs = [...(prev?.[zone] || [])];
+      const current = imgs[index];
+      if (current === undefined) return prev;
+      const next = typeof current === 'string' ? { url: current } : { ...current };
+      if (value.trim()) next[field] = value;
+      else delete next[field];
+      imgs[index] = next;
+      return { ...prev, [zone]: imgs };
+    });
+  }, [zone, setFormData]);
+
   const handleDragEnter = (e) => { e.preventDefault(); e.stopPropagation(); setDragActive(true); };
   const handleDragLeave = (e) => { e.preventDefault(); e.stopPropagation(); setDragActive(false); };
   const handleDragOver = (e) => { e.preventDefault(); e.stopPropagation(); };
@@ -222,6 +237,55 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
                     </div>
                   )}
                 </div>
+
+                {zone === 'screenshots' && (
+                  <div className="p-2.5 border-t grid gap-2" style={{ borderColor: 'var(--line)', background: 'var(--card)' }}>
+                    <label className="grid gap-1">
+                      <span className="a-mono">Caption (English)</span>
+                      <input
+                        type="text"
+                        className="a-input"
+                        value={typeof image === 'object' ? image?.caption || '' : ''}
+                        onChange={(e) => updateImageField(idx, 'caption', e.target.value)}
+                        placeholder="Shown under the image"
+                      />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="a-mono">Caption (Arabic)</span>
+                      <input
+                        type="text"
+                        className="a-input"
+                        dir="rtl"
+                        lang="ar"
+                        value={typeof image === 'object' ? image?.caption_ar || '' : ''}
+                        onChange={(e) => updateImageField(idx, 'caption_ar', e.target.value)}
+                        placeholder="تظهر أسفل الصورة"
+                      />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="a-mono">Alt text (English)</span>
+                      <input
+                        type="text"
+                        className="a-input"
+                        value={typeof image === 'object' ? image?.alt || '' : ''}
+                        onChange={(e) => updateImageField(idx, 'alt', e.target.value)}
+                        placeholder="Describes the screenshot for screen readers"
+                      />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="a-mono">Alt text (Arabic)</span>
+                      <input
+                        type="text"
+                        className="a-input"
+                        dir="rtl"
+                        lang="ar"
+                        value={typeof image === 'object' ? image?.alt_ar || '' : ''}
+                        onChange={(e) => updateImageField(idx, 'alt_ar', e.target.value)}
+                        placeholder="يصف لقطة الشاشة لقارئات الشاشة"
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
             );
           })}

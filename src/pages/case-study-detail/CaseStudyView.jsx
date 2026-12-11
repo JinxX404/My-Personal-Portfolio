@@ -10,6 +10,7 @@ import { localizePath } from 'i18n/paths.mjs';
 import { activeTocSection, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
 import { normalizeGalleryImages } from 'lib/projectMedia';
+import { screenshotAlt, screenshotCaption } from 'lib/screenshotLayout.mjs';
 
 const Chapter = ({ id, num, title, children }) => (
   <div className="d-chapter" id={id}>
@@ -259,13 +260,22 @@ const CaseStudyView = ({
           {gallery.length > 0 && (
             <Chapter id="gallery" num={String(chapters.length + 1).padStart(2, '0')} title={t('d.gallery')}>
               <div className="d-gallery">
-                {gallery.map((image, index) => (
-                  <figure key={image.id || index} className={index === 0 ? 'wide' : undefined}>
-                    <button type="button" onClick={() => setOpen(image)} style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
-                      <img src={image.src} alt={image.title || title} loading="lazy" />
-                    </button>
-                  </figure>
-                ))}
+                {gallery.map((image, index) => {
+                  const alt = screenshotAlt(image, lang) || image.title || title;
+                  const caption = screenshotCaption(image, lang);
+                  return (
+                    <figure key={image.id || index} className={index === 0 ? 'wide' : undefined}>
+                      <button type="button" onClick={() => setOpen(image)} style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
+                        <img src={image.src} alt={alt} loading="lazy" />
+                      </button>
+                      {caption ? (
+                        <figcaption className="d-gallery-caption">
+                          {lang === 'ar' ? <BidiText text={caption} /> : caption}
+                        </figcaption>
+                      ) : null}
+                    </figure>
+                  );
+                })}
               </div>
             </Chapter>
           )}
@@ -294,7 +304,7 @@ const CaseStudyView = ({
           aria-label={t('d.back')}
           style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,.88)', border: 0, cursor: 'zoom-out', display: 'grid', placeItems: 'center', padding: 24 }}
         >
-          <img src={open.src} alt={open.title || title} style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }} />
+          <img src={open.src} alt={screenshotAlt(open, lang) || open.title || title} style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }} />
         </button>
       )}
     </div>

@@ -8,6 +8,8 @@ import {
   explicitLayout,
   frameScrollAllowed,
   resolveScreenshotKind,
+  screenshotAlt,
+  screenshotCaption,
   screenshotLimitMessage,
   screenshotsWithinLimit,
   scrollDurationMs,
@@ -120,6 +122,43 @@ test('storage stays a string unless the editor set a layout or caption', () => {
     { url: 'https://cdn.example/a.jpg', layout: 'scroll' }
   );
   assert.equal(toStoredScreenshot('blob:http://local/1', { layout: 'phone' }), null);
+});
+
+test('per-screenshot caption and alt text are stored in English and Arabic', () => {
+  assert.deepEqual(
+    toStoredScreenshot('https://cdn.example/a.jpg', {
+      caption: 'Dashboard',
+      caption_ar: 'لوحة التحكم',
+      alt: 'Project dashboard with charts',
+      alt_ar: 'لوحة تحكم المشروع مع الرسوم البيانية',
+    }),
+    {
+      url: 'https://cdn.example/a.jpg',
+      caption: 'Dashboard',
+      caption_ar: 'لوحة التحكم',
+      alt: 'Project dashboard with charts',
+      alt_ar: 'لوحة تحكم المشروع مع الرسوم البيانية',
+    }
+  );
+  // Blank values are dropped, and a screenshot with only text stays an object.
+  assert.deepEqual(
+    toStoredScreenshot('https://cdn.example/a.jpg', { caption: '  ', alt: 'Login screen' }),
+    { url: 'https://cdn.example/a.jpg', alt: 'Login screen' }
+  );
+});
+
+test('screenshot caption and alt fall back across languages', () => {
+  const shot = { url: 'https://cdn.example/a.jpg', caption: 'Dashboard', caption_ar: 'لوحة التحكم', alt: 'Charts view' };
+  assert.equal(screenshotCaption(shot, 'en'), 'Dashboard');
+  assert.equal(screenshotCaption(shot, 'ar'), 'لوحة التحكم');
+  assert.equal(screenshotCaption({ url: 'x', caption_ar: 'فقط' }, 'en'), '');
+  assert.equal(screenshotCaption({ url: 'x', caption: 'Only EN' }, 'ar'), 'Only EN');
+  assert.equal(screenshotAlt(shot, 'en'), 'Charts view');
+  assert.equal(screenshotAlt(shot, 'ar'), 'لوحة التحكم');
+  assert.equal(screenshotAlt({ url: 'x', alt_ar: 'وصف' }, 'ar'), 'وصف');
+  assert.equal(screenshotAlt({ url: 'x', caption: 'Fallback caption' }, 'en'), 'Fallback caption');
+  assert.equal(screenshotAlt('https://cdn.example/a.jpg', 'en'), '');
+  assert.equal(screenshotAlt(null, 'en'), '');
 });
 
 test('bento places a phone beside the lead tile and keeps source indexes', () => {
