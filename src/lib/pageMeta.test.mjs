@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternateUrls, canonicalUrl, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, projectJsonLd, resolveRouteMeta } from './pageMeta.js';
+import { alternateUrls, canonicalUrl, defaultShareImage, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, projectJsonLd, resolveRouteMeta } from './pageMeta.js';
+
+test('default share image is Style D JPEG, Arabic version for /ar', () => {
+  assert.equal(defaultShareImage('en'), '/og-image.jpg');
+  assert.equal(defaultShareImage('ar'), '/og-image-ar.jpg');
+  assert.equal(defaultShareImage(''), '/og-image.jpg');
+});
 
 test('canonical URL stays in the page language', () => {
   assert.equal(canonicalUrl('/'), 'https://moatazz.site/');

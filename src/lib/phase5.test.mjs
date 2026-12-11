@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
+import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
 
 const SETTINGS = {
@@ -14,6 +15,15 @@ const PROJECT = {
   id: 'p-1', title: 'Shop "One"', title_ar: 'متجر واحد', description: 'A <b>shop</b>', description_ar: 'متجر إلكتروني',
   publishing_status: 'published', visibility: 'public', hero_images: ['https://cdn.example.com/hero.jpg'],
 };
+
+test('share images are JPEG at quality 82, and the default is Style D per language', () => {
+  assert.equal(SHARE_IMAGE_MIME, 'image/jpeg');
+  assert.equal(SHARE_IMAGE_QUALITY, 0.82);
+  assert.equal(SHARE_IMAGE_EXT, 'jpg');
+  assert.equal(buildPreview({ pathname: '/' }).image, 'https://moatazz.site/og-image.jpg');
+  assert.equal(buildPreview({ pathname: '/ar' }).image, 'https://moatazz.site/og-image-ar.jpg');
+  assert.equal(buildPreview({ pathname: '/projects', settings: SETTINGS }).image, 'https://cdn.example.com/og.png');
+});
 
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');

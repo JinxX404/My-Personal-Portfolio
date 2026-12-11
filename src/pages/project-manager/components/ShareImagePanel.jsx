@@ -4,7 +4,7 @@ import { useToast } from 'context/ToastContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { supabase } from 'lib/supabase';
 import { firstImageUrl } from 'lib/projectMedia';
-import { canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
+import { SHARE_IMAGE_EXT, canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
 import { bucketPathFromUrl, deleteImage, uploadBlob } from 'services/storageService';
 import { StatusMark } from 'components/admin/AdminPrimitives';
 
@@ -77,7 +77,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
       const urls = {};
       for (const lang of ['en', 'ar']) {
         const blob = await canvasToBlob(canvases[lang].current);
-        const result = await uploadBlob(blob, `share/${projectId}/${lang}-${stamp}.png`);
+        const result = await uploadBlob(blob, `share/${projectId}/${lang}-${stamp}.${SHARE_IMAGE_EXT}`);
         if (!result.success) throw new Error(result.error || 'Upload failed');
         urls[lang] = result.data;
       }
@@ -111,7 +111,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `share-${projectId || 'project'}-${lang}.png`;
+    link.download = `share-${projectId || 'project'}-${lang}.${SHARE_IMAGE_EXT}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };

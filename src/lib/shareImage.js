@@ -1,10 +1,14 @@
 // Link preview ("share") image for a project, drawn on a canvas in the admin's
 // browser. The browser shapes Arabic and lays out mixed right-to-left text
-// itself, which server-side renderers do poorly; the result is a 1200x630 PNG.
+// itself, which server-side renderers do poorly; the result is a 1200x630
+// JPEG (quality 82 keeps a typical card near 70 KB instead of ~600 KB PNG).
 import { translateTerm } from '../i18n/content.mjs';
 
 export const SHARE_WIDTH = 1200;
 export const SHARE_HEIGHT = 630;
+export const SHARE_IMAGE_MIME = 'image/jpeg';
+export const SHARE_IMAGE_QUALITY = 0.82;
+export const SHARE_IMAGE_EXT = 'jpg';
 
 const FONTS = {
   en: '"Inter", "Segoe UI", Arial, sans-serif',
@@ -235,9 +239,13 @@ export function drawShareImage(canvas, content) {
   return canvas;
 }
 
-/** PNG blob of a drawn canvas. */
+/** JPEG blob of a drawn canvas (quality 82: small enough for WhatsApp previews). */
 export function canvasToBlob(canvas) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not create the image'))), 'image/png');
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Could not create the image'))),
+      SHARE_IMAGE_MIME,
+      SHARE_IMAGE_QUALITY,
+    );
   });
 }

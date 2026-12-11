@@ -12,6 +12,7 @@ import {
   absoluteHttpsUrl,
   alternateUrls,
   canonicalUrl,
+  defaultShareImage,
   formatPageTitle,
   personJsonLd,
   isAnalyticsExcludedPath,
@@ -83,7 +84,7 @@ const Layout = ({ children }) => {
   const siteDescriptionSetting = pick(siteSettings, 'site_description', lang);
   const siteDescription = (routeMeta.isHome ? (seoDescription || siteDescriptionSetting || pageDescription) : (pageDescription || seoDescription || siteDescriptionSetting))
     || t('meta.fallbackDescription');
-  const ogImage = absoluteHttpsUrl(pageMeta?.override?.image || seoSettings?.og_image);
+  const ogImage = absoluteHttpsUrl(pageMeta?.override?.image || seoSettings?.og_image, defaultShareImage(lang));
   const pageUrl = canonicalUrl(location.pathname);
   const twitterHandle = seoSettings?.twitter_handle || '';
   const googleVerification = seoSettings?.google_site_verification || '';
