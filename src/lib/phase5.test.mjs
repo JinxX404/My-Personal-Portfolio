@@ -71,6 +71,14 @@ test('named case-study sections are one click away in the editor and render only
   assert.ok(view.includes("if (!body.trim()) return;"), 'an empty named section does not render');
 });
 
+test('a filled role shows as the Role row on the project page', async () => {
+  const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  const editor = await readFile(new URL('../pages/project-manager/components/BasicInformation.jsx', import.meta.url), 'utf8');
+  assert.ok(view.includes("caseStudy.role && [t('d.role'), caseStudy.role]"), 'the Role row renders when a role is filled');
+  assert.ok(editor.includes('label="Role on this project"'), 'the editor has the bilingual role field');
+  assert.ok(editor.includes('leave blank to hide the Role row'), 'leaving it blank keeps the row hidden');
+});
+
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');
   assert.equal(projectIdFromPath('/ar/projects/abc-123/'), 'abc-123');
