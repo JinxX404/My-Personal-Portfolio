@@ -313,6 +313,25 @@ export function projectTitle(project) {
 
 const BULLET_LINE = /^\s*[-•]\s+(.*)$/;
 
+// Named case-study sections (issue #48): Problem, My part, Result, Learned.
+// A content section carries one as its `kind`; the heading is fixed and
+// translated on the public page, so the editor never stores a title for it
+// and the section renders only when its body is filled in.
+export const CASE_STUDY_SECTION_KINDS = ['problem', 'my_part', 'result', 'learned'];
+export const CASE_STUDY_SECTION_LABELS = {
+  problem: 'd.problem',
+  my_part: 'd.myPart',
+  result: 'd.result',
+  learned: 'd.learned',
+};
+export function caseStudySectionKind(section) {
+  return CASE_STUDY_SECTION_KINDS.includes(section?.kind) ? section.kind : null;
+}
+export function caseStudySectionTitle(section, t) {
+  const kind = caseStudySectionKind(section);
+  return kind ? t(CASE_STUDY_SECTION_LABELS[kind]) : String(section?.title || '').trim();
+}
+
 /** Split chapter prose into paragraphs and bullet lists so newline-separated bullets do not collapse. */
 export function chapterBlocks(text) {
   const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');

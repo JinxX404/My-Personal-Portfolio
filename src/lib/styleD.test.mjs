@@ -7,6 +7,8 @@ import {
   bidiPieces,
   bidiSegments,
   CANONICAL_ROLE,
+  caseStudySectionKind,
+  caseStudySectionTitle,
   chapterBlocks,
   contactPayload,
   contactRows,
@@ -469,6 +471,17 @@ test('projectDuration formats explicit durations and date spans in English and A
   assert.equal(projectDuration({ start_date: '2026-04-27', end_date: '2026-07-27' }, 'ar'), '3 أشهر');
   assert.equal(projectDuration({ start_date: '2026-07-05' }, 'en'), 'Since Jul 2026');
   assert.equal(projectDuration({}, 'en'), '');
+});
+
+test('named case-study sections resolve to fixed translated headings', () => {
+  const t = (key) => key;
+  assert.equal(caseStudySectionKind({ kind: 'problem' }), 'problem');
+  assert.equal(caseStudySectionKind({ kind: 'my_part' }), 'my_part');
+  assert.equal(caseStudySectionKind({ kind: 'teamwork' }), null);
+  assert.equal(caseStudySectionKind({}), null);
+  assert.equal(caseStudySectionTitle({ kind: 'result' }, t), 'd.result');
+  assert.equal(caseStudySectionTitle({ kind: 'learned' }, t), 'd.learned');
+  assert.equal(caseStudySectionTitle({ title: 'Architecture' }, t), 'Architecture');
 });
 
 test('chapterBlocks splits paragraphs and bullet lists cleanly', () => {
