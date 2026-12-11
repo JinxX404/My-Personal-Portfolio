@@ -6,6 +6,7 @@ import { fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
+import cvHandler, { cvTargetFromProfile } from '../../netlify/functions/cv.mjs';
 
 const SETTINGS = {
   profile: { full_name: 'Test Person', full_name_ar: 'شخص تجريبي', title: 'Developer', title_ar: 'مطور' },
@@ -394,4 +395,35 @@ test('contact actions are wired to analytics at every link site', async () => {
   assert.ok(home.includes("trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })"), 'home sidebar links track');
   assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo' })"), 'repo clicks track');
   assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo' })"), 'demo clicks track');
+});
+
+test('/cv redirects to the current CV file and keeps working after a replacement', async () => {
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://cdn.example.com/cv/1787124711677_CV.pdf' }), 'https://cdn.example.com/cv/1787124711677_CV.pdf');
+  assert.equal(cvTargetFromProfile({ resume_url: 'https://cdn.example.com/old.pdf' }), 'https://cdn.example.com/old.pdf');
+  assert.equal(cvTargetFromProfile({ cv_url: 'http://cdn.example.com/cv.pdf' }), '', 'plain HTTP is never a target');
+  assert.equal(cvTargetFromProfile({}), '');
+  assert.equal(cvTargetFromProfile(null), '');
+
+  const previousFetch = globalThis.fetch;
+  const previousNetlify = globalThis.Netlify;
+  try {
+    globalThis.Netlify = { env: { get: (name) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' })[name] || '' } };
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes('/rest/v1/portfolio_settings?select=profile'), 'the function reads the CV URL from settings');
+      return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
+    };
+    const hit = await cvHandler();
+    assert.equal(hit.status, 302);
+    assert.equal(hit.headers.get('Location'), 'https://cdn.example.com/cv/new.pdf');
+    assert.equal(hit.headers.get('Cache-Control'), 'no-store');
+    globalThis.fetch = async () => ({ ok: true, json: async () => [{ profile: {} }] });
+    assert.equal((await cvHandler()).status, 404);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousNetlify === undefined) delete globalThis.Netlify;
+    else globalThis.Netlify = previousNetlify;
+  }
+
+  const config = await readFile(new URL('../../netlify.toml', import.meta.url), 'utf8');
+  assert.ok(config.indexOf('from = "/cv"') < config.indexOf('from = "/*"'), 'the /cv redirect sits above the SPA fallback');
 });

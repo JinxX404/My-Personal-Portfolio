@@ -9,6 +9,13 @@
 [functions]
   directory = "netlify/functions"
 
+# Stable CV address: resolved by the function, so replacing the file keeps
+# /cv working. This must stay above the SPA fallback, which would swallow it.
+[[redirects]]
+  from = "/cv"
+  to = "/.netlify/functions/cv"
+  status = 200
+
 # SPA fallback. Real files, including /assets/*, are served before this rewrite.
 [[redirects]]
   from = "/*"
