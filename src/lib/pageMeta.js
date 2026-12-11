@@ -241,7 +241,12 @@ export function publicKeywords(keywords) {
   return trimmed;
 }
 
-export function absoluteHttpsUrl(value, fallbackPath = '/og-image.png') {
+/** Default share image for the site itself, in the page language (Style D, JPEG). */
+export function defaultShareImage(lang) {
+  return lang === 'ar' ? '/og-image-ar.jpg' : '/og-image.jpg';
+}
+
+export function absoluteHttpsUrl(value, fallbackPath = '/og-image.jpg') {
   const fallback = `${SITE_ORIGIN}${fallbackPath}`;
   if (typeof value !== 'string' || !value.trim()) return fallback;
   try {
