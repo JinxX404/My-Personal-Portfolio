@@ -428,6 +428,13 @@ test('/cv redirects to the current CV file and keeps working after a replacement
   assert.ok(config.indexOf('from = "/cv"') < config.indexOf('from = "/*"'), 'the /cv redirect sits above the SPA fallback');
 });
 
+test('the link-preview edge function leaves /cv alone so the redirect can fire', async () => {
+  const edge = await readFile(new URL('../../netlify/edge-functions/link-preview.mjs', import.meta.url), 'utf8');
+  const excluded = edge.match(/excludedPath:\s*\[([\s\S]*?)\]/);
+  assert.ok(excluded, 'the edge function declares an excludedPath list');
+  assert.ok(excluded[1].includes("'/cv'"), '/cv is excluded, so the redirect reaches the function instead of the SPA fallback');
+});
+
 test('storage audit keeps files any stored row mentions, by path or file name', async () => {
   const { findUnreferenced } = await import('../../scripts/storage-audit.mjs');
   const files = [

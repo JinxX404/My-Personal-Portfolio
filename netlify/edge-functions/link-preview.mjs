@@ -117,7 +117,7 @@ export default async (request, context) => {
 export const config = {
   path: '/*',
   excludedPath: [
-    '/assets/*', '/screenshot-slices/*', '/seed/*', '/.netlify/*',
+    '/assets/*', '/screenshot-slices/*', '/seed/*', '/.netlify/*', '/cv',
     '/sitemap.xml', '/robots.txt', '/manifest.json', '/theme-init.js',
     '/*.png', '/*.jpg', '/*.jpeg', '/*.webp', '/*.svg', '/*.ico', '/*.js', '/*.css', '/*.json', '/*.txt', '/*.xml', '/*.woff2',
   ],
