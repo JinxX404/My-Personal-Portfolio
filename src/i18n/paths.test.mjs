@@ -29,6 +29,8 @@ test('localizePath keeps English URLs and prefixes Arabic public pages', () => {
   assert.equal(localizePath('/', 'en'), '/');
   assert.equal(localizePath('/', 'ar'), '/ar');
   assert.equal(localizePath('/projects/abc', 'ar'), '/ar/projects/abc');
+  assert.equal(localizePath('/privacy', 'ar'), '/ar/privacy');
+  assert.equal(alternatePath('/ar/privacy', 'en'), '/privacy');
   assert.equal(localizePath('/projects?filter=web#top', 'ar'), '/ar/projects?filter=web#top');
   assert.equal(localizePath('/ar/about-story', 'en'), '/about-story');
   assert.equal(localizePath('/ar/about-story', 'ar'), '/ar/about-story');

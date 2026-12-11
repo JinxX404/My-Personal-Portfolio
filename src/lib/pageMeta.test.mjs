@@ -56,6 +56,8 @@ test('hreflang alternates for bilingual pages only', () => {
 test('route meta resolves in both languages; unknown /ar paths are 404s', () => {
   assert.equal(resolveRouteMeta('/ar/about-story').page, 'meta.about.page');
   assert.equal(resolveRouteMeta('/ar').isHome, true);
+  assert.equal(resolveRouteMeta('/privacy').page, 'meta.privacy.page');
+  assert.equal(resolveRouteMeta('/ar/privacy').description, 'meta.privacy.description');
   assert.equal(resolveRouteMeta('/ar/login').noindex, true);
   assert.equal(resolveRouteMeta('/ar/login').page, 'meta.notFound.page');
   assert.equal(resolveRouteMeta('/login').page, 'meta.login.page');

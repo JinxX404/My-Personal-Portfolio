@@ -7,6 +7,7 @@ const STATIC_PATHS = [
   '/',
   '/projects',
   '/about-story',
+  '/privacy',
 ];
 const PROJECTS_PATH =
   '/rest/v1/projects?select=id,updated_at,created_at' +

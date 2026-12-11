@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
+import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
 
@@ -77,6 +78,32 @@ test('a filled role shows as the Role row on the project page', async () => {
   assert.ok(view.includes("caseStudy.role && [t('d.role'), caseStudy.role]"), 'the Role row renders when a role is filled');
   assert.ok(editor.includes('label="Role on this project"'), 'the editor has the bilingual role field');
   assert.ok(editor.includes('leave blank to hide the Role row'), 'leaving it blank keeps the row hidden');
+});
+
+test('analytics loads by default, and only after consent when the owner requires it', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  assert.equal(readConsent(storage), null);
+  assert.equal(shouldLoadAnalytics({ consentRequired: false, consent: null }), true);
+  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: null }), false);
+  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: 'denied' }), false);
+  storeConsent('granted', storage);
+  assert.equal(readConsent(storage), 'granted');
+  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: readConsent(storage) }), true);
+  storeConsent('denied', storage);
+  assert.equal(readConsent(storage), 'denied');
+});
+
+test('the privacy page exists in both languages and is linked for crawlers', async () => {
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  const seoTab = await readFile(new URL('../pages/admin-dashboard/components/settings-tabs/SEOSettingsTab.jsx', import.meta.url), 'utf8');
+  const sitemap = await readFile(new URL('../../netlify/functions/sitemap.mjs', import.meta.url), 'utf8');
+  assert.ok(layout.includes('ConsentBanner'), 'the banner is wired into the layout');
+  assert.ok(layout.includes('shouldLoadAnalytics({ consentRequired, consent })'), 'consent gates the analytics script');
+  assert.ok(seoTab.includes('analytics_consent_required'), 'the owner toggles consent in the SEO settings');
+  assert.ok(sitemap.includes("'/privacy'"), 'the privacy page is in the sitemap');
+  assert.ok(crawlerLinks('en').some((link) => link.href === '/privacy'), 'crawlers can follow the privacy link');
+  assert.ok(crawlerLinks('ar').some((link) => link.href === '/ar/privacy'), 'the Arabic privacy link exists too');
 });
 
 test('project id from path', () => {
@@ -177,13 +204,13 @@ test('crawler summary links every public project on the home page', async () => 
   ];
   const en = buildPreview({ pathname: '/', settings: SETTINGS, projects });
   assert.deepEqual(crawlerLinks('en', en.projects).map((l) => l.href), [
-    '/', '/projects', '/about-story', '/projects/p-1', '/projects/p-2',
+    '/', '/projects', '/about-story', '/privacy', '/projects/p-1', '/projects/p-2',
   ]);
   assert.equal(crawlerLinks('en', en.projects).find((l) => l.href === '/projects/p-1').label, 'Shop "One"');
   const ar = buildPreview({ pathname: '/ar', settings: SETTINGS, projects });
   assert.equal(crawlerLinks('ar', ar.projects).find((l) => l.href === '/ar/projects/p-2').label, 'الثاني');
   // Pages without a project list keep only the static links.
-  assert.equal(crawlerLinks('en').length, 3);
+  assert.equal(crawlerLinks('en').length, 4);
 
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
   const out = injectHead(html, en);
@@ -208,7 +235,7 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   assert.equal((out.match(/<title>/g) || []).length, 1);
   assert.ok(out.includes('نبذة عني | شخص تجريبي'));
   assert.ok(out.includes('<div id="root"><div id="crawler-summary"><h1>'));
-  assert.ok(out.includes('<nav><a href="/ar">الرئيسية</a> <a href="/ar/projects">الأعمال</a> <a href="/ar/about-story">نبذة عني</a></nav>'));
+  assert.ok(out.includes('<nav><a href="/ar">الرئيسية</a> <a href="/ar/projects">الأعمال</a> <a href="/ar/about-story">نبذة عني</a> <a href="/ar/privacy">الخصوصية</a></nav>'));
   assert.ok(out.includes('<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>'));
   assert.equal((out.match(/<h1>/g) || []).length, 1);
   assert.ok(out.includes('<link rel="icon" href="/favicon.svg"'), 'rest of head untouched');

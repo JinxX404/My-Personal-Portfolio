@@ -17,6 +17,7 @@ const CaseStudyDetail = lazy(pageLoaders.project);
 const AboutStory = lazy(pageLoaders.about);
 const Login = lazy(() => import("pages/login"));
 const ForgotPassword = lazy(() => import("pages/forgot-password"));
+const PrivacyPage = lazy(() => import("pages/privacy"));
 const NotFound = lazy(() => import("pages/not-found"));
 
 // Admin pages (protected)
@@ -69,6 +70,7 @@ const localizedRoutes = (prefix) => [
   <Route key={`${prefix}projects`} path={`${prefix}/projects`} element={<PortfolioGallery />} />,
   <Route key={`${prefix}project`} path={`${prefix}/projects/:id`} element={<CaseStudyDetail />} />,
   <Route key={`${prefix}about`} path={`${prefix}/about-story`} element={<AboutStory />} />,
+  <Route key={`${prefix}privacy`} path={`${prefix}/privacy`} element={<PrivacyPage />} />,
 ];
 
 const Routes = () => {

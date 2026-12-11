@@ -57,6 +57,7 @@ const defaultSettings = {
     meta_title: 'Moataz Mohammed | Full-Stack .NET Developer',
     meta_description: 'Portfolio of Moataz Mohammed, a full stack .NET developer in Assiut, Egypt, building apps with ASP.NET Core, Entity Framework Core, SQL Server and Angular.',
     meta_description_ar: 'معرض أعمال معتز محمد، مطور Full Stack متخصص في \u200e.NET. يعمل في أسيوط، مصر، ويبني تطبيقات ويب باستخدام ASP.NET Core وEntity Framework Core وSQL Server وAngular.',
+    analytics_consent_required: false,
     og_image: '',
     twitter_handle: '',
     google_analytics_id: '',

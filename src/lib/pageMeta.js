@@ -25,6 +25,11 @@ const ROUTES = [
     description: 'meta.about.description',
   },
   {
+    match: (pathname) => pathname === '/privacy',
+    page: 'meta.privacy.page',
+    description: 'meta.privacy.description',
+  },
+  {
     match: (pathname) =>
       /^\/projects\/[^/]+/.test(pathname) || pathname.startsWith('/case-study-detail'),
     page: 'meta.project.page',
