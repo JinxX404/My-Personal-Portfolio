@@ -270,7 +270,7 @@ const CaseStudyView = ({
         )}
         {caseStudy.heroImage && (
           <div className="d-case-hero">
-            <img src={caseStudy.heroImage} alt={title} width="1200" height="675" />
+            <img src={caseStudy.heroImage} alt={title} width="1200" height="675" fetchpriority="high" decoding="async" />
           </div>
         )}
       </div>
@@ -317,7 +317,14 @@ const CaseStudyView = ({
                         onClick={() => setOpenIndex(index)}
                         style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}
                       >
-                        <img src={image.src} alt={alt} loading="lazy" />
+                        <img
+                          src={image.src}
+                          alt={alt}
+                          loading="lazy"
+                          decoding="async"
+                          width={image.width || undefined}
+                          height={image.height || undefined}
+                        />
                       </button>
                       {caption ? (
                         <figcaption className="d-gallery-caption">
@@ -361,6 +368,7 @@ const CaseStudyView = ({
           <img
             src={open.src}
             alt={screenshotAlt(open, lang) || open.title || title}
+            decoding="async"
             style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }}
             onClick={(event) => event.stopPropagation()}
           />

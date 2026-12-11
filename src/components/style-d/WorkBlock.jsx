@@ -69,7 +69,7 @@ const WorkBlock = ({ num = '01' }) => {
                   className={index < list.length ? 'sel' : undefined}
                   to={lp(`/projects/${project.id}`)}
                 >
-                  <img src={coverForProject(project)} alt="" loading="lazy" width="640" height="400" />
+                  <img src={coverForProject(project)} alt="" loading="lazy" decoding="async" width="640" height="400" />
                   <h3><bdi>{title}</bdi><span className="mono">{projectYear(project)}</span></h3>
                   {summary && <p>{lang === 'ar' ? <BidiText text={summary} /> : summary}</p>}
                 </Link>
