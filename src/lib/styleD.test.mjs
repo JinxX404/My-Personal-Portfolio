@@ -386,6 +386,8 @@ test('unknown and hidden paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/ar/contact-hub'), true);
   assert.equal(shouldServeNotFound('/'), false);
   assert.equal(shouldServeNotFound('/ar'), false);
+  assert.equal(shouldServeNotFound('/privacy'), false, 'the privacy page is a real page, not a 404');
+  assert.equal(shouldServeNotFound('/ar/privacy'), false);
   assert.equal(shouldServeNotFound('/ar/projects/abc'), false);
   assert.equal(shouldServeNotFound('/projects'), false);
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
