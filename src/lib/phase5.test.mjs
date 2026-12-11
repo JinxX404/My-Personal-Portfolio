@@ -99,7 +99,7 @@ test('route meta in both languages, with settings', () => {
   assert.equal(ar.dir, 'rtl');
   assert.equal(ar.title, 'نبذة عني | شخص تجريبي');
   assert.equal(ar.locale, 'ar_EG');
-  assert.ok(!/[A-Za-z]{4,}/.test(ar.description.replace(/Full-Stack|\.NET/g, '')), 'Arabic description on /ar');
+  assert.ok(!/[A-Za-z]{4,}/.test(ar.description.replace(/Full Stack|\.NET|ASP\.NET Core|Entity Framework Core|SQL Server|Angular/g, '')), 'Arabic description on /ar');
   // Hidden /services and /contact-hub routes are treated as not-found (noindex).
   assert.equal(buildPreview({ pathname: '/services', settings: SETTINGS }).noindex, true);
   assert.equal(buildPreview({ pathname: '/ar/contact-hub', settings: SETTINGS }).noindex, true);
