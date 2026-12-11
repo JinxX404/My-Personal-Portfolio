@@ -1,11 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { messages } from '../i18n/messages.mjs';
 import { alternateUrls, canonicalUrl, defaultShareImage, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, projectJsonLd, resolveRouteMeta } from './pageMeta.js';
 
 test('default share image is Style D JPEG, Arabic version for /ar', () => {
   assert.equal(defaultShareImage('en'), '/og-image.jpg');
   assert.equal(defaultShareImage('ar'), '/og-image-ar.jpg');
   assert.equal(defaultShareImage(''), '/og-image.jpg');
+});
+
+test('home, projects and about descriptions are specific, 120 to 160 characters, no dashes', () => {
+  const checks = [
+    ['en', 'meta.home.description', ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'Assiut']],
+    ['en', 'meta.projects.description', ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'Assiut']],
+    ['en', 'meta.about.description', ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'Assiut']],
+    ['ar', 'meta.home.description', ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'أسيوط']],
+    ['ar', 'meta.projects.description', ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'أسيوط']],
+    ['ar', 'meta.about.description', ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'أسيوط']],
+  ];
+  for (const [lang, key, markers] of checks) {
+    const text = messages[lang][key];
+    assert.ok(text.length >= 120 && text.length <= 160, `${lang} ${key} is ${text.length} characters`);
+    assert.ok(!/[-–—]/.test(text), `${lang} ${key} has no dashes`);
+    for (const marker of markers) assert.ok(text.includes(marker), `${lang} ${key} names ${marker}`);
+  }
+  // The settings defaults are the live fallback for the home page, so they
+  // must carry the same text (the stored Supabase row still needs updating
+  // in the dashboard; see the README note in the #41 commit).
+  const defaults = readFileSync(new URL('../context/PortfolioSettingsContext.jsx', import.meta.url), 'utf8');
+  assert.ok(defaults.includes(messages.en['meta.home.description']), 'the English home default matches');
+  assert.ok(defaults.includes('meta_description_ar'), 'there is an Arabic home default');
 });
 
 test('canonical URL stays in the page language', () => {

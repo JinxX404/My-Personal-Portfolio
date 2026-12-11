@@ -31,7 +31,7 @@ const SiteSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           valueAr={settings.site_description_ar}
           onChange={(value) => onChange({ ...settings, site_description: value })}
           onChangeAr={(value) => onChange({ ...settings, site_description_ar: value })}
-          placeholder="Portfolio of Moataz Mohammed, a Full-Stack .NET Developer."
+          placeholder="Portfolio of Moataz Mohammed, a full stack .NET developer in Assiut, Egypt, building apps with ASP.NET Core, Entity Framework Core, SQL Server and Angular."
           placeholderAr="وصف الموقع بالعربية..."
         />
 

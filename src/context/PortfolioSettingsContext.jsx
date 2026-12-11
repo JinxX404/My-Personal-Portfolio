@@ -50,12 +50,13 @@ const defaultSettings = {
   },
   site_settings: {
     site_title: 'Portfolio',
-    site_description: 'Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.',
+    site_description: 'Portfolio of Moataz Mohammed, a full stack .NET developer in Assiut, Egypt, building apps with ASP.NET Core, Entity Framework Core, SQL Server and Angular.',
     site_keywords: 'Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt',
   },
   seo_settings: {
     meta_title: 'Moataz Mohammed | Full-Stack .NET Developer',
-    meta_description: 'Portfolio of Moataz Mohammed, a Full-Stack .NET Developer.',
+    meta_description: 'Portfolio of Moataz Mohammed, a full stack .NET developer in Assiut, Egypt, building apps with ASP.NET Core, Entity Framework Core, SQL Server and Angular.',
+    meta_description_ar: 'معرض أعمال معتز محمد، مطور Full Stack متخصص في \u200e.NET. يعمل في أسيوط، مصر، ويبني تطبيقات ويب باستخدام ASP.NET Core وEntity Framework Core وSQL Server وAngular.',
     og_image: '',
     twitter_handle: '',
     google_analytics_id: '',

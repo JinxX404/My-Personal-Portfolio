@@ -86,6 +86,10 @@ Measured Dec 10, 2026 on the production home page: mobile Lighthouse 76–80 (de
 
 Home-page first-load JavaScript is still about 170 KB gzip (`index` ~45 KB, `react-vendor` ~65 KB, `supabase` ~60 KB) plus ~20 KB gzip of CSS; Supabase data is what renders the content, so that chunk cannot be deferred without a skeleton. **Lighthouse was not re-measured locally** — there is no browser in this environment — so after deploying, re-run mobile Lighthouse (median of 3 runs) on `/`, `/ar`, `/projects` and a project page and record the numbers here.
 
+## Meta descriptions
+
+Home, `/projects` and `/about-story` each have a specific description of 120–160 characters in English and Arabic (`meta.home/projects/about.description` in `src/i18n/messages.mjs`), naming the stack (ASP.NET Core, Entity Framework Core, SQL Server, Angular) and Assiut, Egypt. The home page on the live site takes its description from the `seo_settings.meta_description` / `meta_description_ar` row in Supabase (editable in the dashboard under Settings → SEO & Analytics), so after deploying, set those two fields to the new home text there; the code defaults in `src/context/PortfolioSettingsContext.jsx` only apply when the row is empty.
+
 ---
 
 ## Scripts
