@@ -24,6 +24,7 @@ import {
   jobTitle,
   mobileFactLine,
   normalizeTechName,
+  orderProjects,
   partitionWork,
   projectDuration,
   projectFilterOptions,
@@ -88,6 +89,26 @@ test('homepage groups: columns, then settings, then featured', () => {
   )));
   assert.deepEqual(fromColumns.list.map((p) => p.id), ['b']);
   assert.ok(fromColumns.strip.some((p) => p.id === 'a'));
+});
+
+test('/projects order matches the home page Work order', () => {
+  const projects = [
+    { id: 'a', title: 'A', publishing_status: 'published', visibility: 'public', featured: true, created_at: '2026-01-01' },
+    { id: 'b', title: 'B', publishing_status: 'published', visibility: 'public', featured: false, created_at: '2026-02-01' },
+    { id: 'c', title: 'C', publishing_status: 'draft', visibility: 'public', featured: true },
+    { id: 'd', title: 'D', publishing_status: 'published', visibility: 'private', featured: true },
+  ];
+  // Featured first (home list), then the rest (home strip); drafts/private excluded.
+  assert.deepEqual(orderProjects(projects).map((p) => p.id), ['a', 'b']);
+  // Settings order wins, list before strip, in both cases.
+  assert.deepEqual(orderProjects(projects, { list: ['b'], strip: ['a'] }).map((p) => p.id), ['b', 'a']);
+  // Column placement wins too, ordered by home_order.
+  assert.deepEqual(
+    orderProjects(projects.map((p) => (
+      p.id === 'b' ? { ...p, home_placement: 'list', home_order: 0 } : p
+    ))).map((p) => p.id),
+    ['b', 'a']
+  );
 });
 
 test('the contact panel requires name, email and message, and subject is optional', () => {
