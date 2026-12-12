@@ -9,6 +9,43 @@
 
 import { isAnalyticsExcludedPath } from './pageMeta.js';
 
+/**
+ * Decides which routes the manual page_view effect in Layout.jsx sends.
+ *
+ * GA enhanced measurement "Page loads" (always on) sends one page_view
+ * for the initial document, so the manual effect must skip exactly that
+ * route and send every SPA route change. The covered route is anchored
+ * to the INITIAL document route, captured on first render — not the
+ * route current when gtag initialises. Settings (and therefore the
+ * Measurement ID) load async and the tag itself loads at idle, so init
+ * can happen after the visitor has already navigated SPA-style to
+ * another route; marking that later route covered would skip its manual
+ * view while enhanced measurement's view belongs to the initial
+ * document, losing the SPA view entirely (observed 2026-12-12: home
+ * full load +1, case-study SPA navigation +0).
+ *
+ * shouldSend(route) is called only once gtag exists, so views before
+ * the tag/consent arrives do not consume the one-shot skip. Returning
+ * to the initial route later in the session sends normally.
+ *
+ * startedExcluded: the visit began on login/admin, where the tag never
+ * loads. The first public page is reached by SPA navigation, which
+ * enhanced measurement does not cover, so nothing is skipped.
+ */
+export function createPageViewTracker(initialRoute, { startedExcluded = false } = {}) {
+  let coveredRoute = startedExcluded ? null : initialRoute;
+  return {
+    shouldSend(route) {
+      if (coveredRoute !== null) {
+        const covered = coveredRoute;
+        coveredRoute = null;
+        if (route === covered) return false;
+      }
+      return true;
+    },
+  };
+}
+
 const looksLikeEmail = (value) => /@/.test(value);
 // A whole value made only of digits, spaces and phone punctuation.
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
-import { fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
+import { createPageViewTracker, fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
@@ -119,14 +119,37 @@ test('page_view counts once per full load and once per SPA navigation', async ()
   // Enhanced measurement "Page loads" owns the initial view; the manual
   // effect must skip exactly that route or every full load counts twice.
   assert.ok(layout.includes("window.gtag('config', gaId, { send_page_view: false })"), 'config sends no page view');
-  assert.ok(layout.includes('enhancedCoveredRouteRef.current = routeRef.current'), 'tag init marks the enhanced-measurement route');
-  assert.ok(layout.includes('if (route === coveredRoute) return;'), 'manual effect skips the covered initial route');
-  assert.ok(layout.includes('enhancedCoveredRouteRef.current = null;'), 'the skip is one-shot, later returns to the route still count');
-  // Starting on admin/login: tag loads only after navigating public, an SPA
-  // navigation enhanced measurement does not cover, so manual must send it.
-  assert.ok(layout.includes('const startedExcludedRef = useRef(analyticsOff);'), 'excluded start is remembered');
-  assert.ok(layout.includes('if (!startedExcludedRef.current)'), 'no covered route is marked after an excluded start');
+  assert.ok(layout.includes('createPageViewTracker('), 'manual views go through the tracker');
+  assert.ok(layout.includes('pageViewTrackerRef.current.shouldSend(route)'), 'manual effect asks the tracker');
   assert.ok(layout.includes('page_path: route'), 'SPA views keep page_path');
+  assert.ok(layout.includes('page_title: siteTitle'), 'SPA views carry this route title, not the previous page title');
+
+  // Normal public start: initial route skipped once, SPA nav sends,
+  // returning to the initial route later sends again.
+  const normal = createPageViewTracker('/');
+  assert.equal(normal.shouldSend('/'), false, 'initial route is enhanced-measurement covered');
+  assert.equal(normal.shouldSend('/projects/p-1'), true, 'SPA navigation sends');
+  assert.equal(normal.shouldSend('/'), true, 'returning to the initial route sends');
+
+  // Slow settings/tag: visitor SPA-navigates before gtag exists, so the
+  // first shouldSend call is for the case-study route. It must send —
+  // anchoring coverage to the route at tag init skipped exactly this
+  // view (observed live 2026-12-12).
+  const slowTag = createPageViewTracker('/');
+  assert.equal(slowTag.shouldSend('/projects/p-1'), true, 'early SPA navigation still sends');
+  assert.equal(slowTag.shouldSend('/'), true, 'and home sends when reached again');
+
+  // Consent-required: no shouldSend calls until accept; accepting on the
+  // initial route still skips it once, next SPA navigation sends.
+  const consent = createPageViewTracker('/ar');
+  assert.equal(consent.shouldSend('/ar'), false, 'initial route covered after consent');
+  assert.equal(consent.shouldSend('/ar/projects'), true, 'post-consent SPA navigation sends');
+
+  // Excluded start (admin/login): first public page is an SPA navigation
+  // enhanced measurement does not cover, so manual sends it.
+  const adminStart = createPageViewTracker('/admin', { startedExcluded: true });
+  assert.equal(adminStart.shouldSend('/'), true, 'first public view after admin start sends');
+  assert.equal(adminStart.shouldSend('/projects'), true, 'later SPA navigation sends');
 });
 
 test('project id from path', () => {
