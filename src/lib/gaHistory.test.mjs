@@ -51,6 +51,27 @@ test('parseServiceAccount rejects missing or malformed env', () => {
   );
 });
 
+test('parseServiceAccount accepts env-escaped and wrapped forms', () => {
+  const json = JSON.stringify(SERVICE_ACCOUNT);
+  // Netlify .env import: outer quotes stripped, inner quotes left
+  // backslash-escaped and PEM newlines double-escaped (\\n).
+  const escaped = JSON.stringify(json).slice(1, -1);
+  assert.ok(escaped.includes('\\"'));
+  assert.deepEqual(parseServiceAccount(escaped), SERVICE_ACCOUNT);
+  // Quotes escaped but PEM newlines single-escaped.
+  const quoteEscapedOnly = json.replace(/"/g, '\\"');
+  assert.deepEqual(parseServiceAccount(quoteEscapedOnly), SERVICE_ACCOUNT);
+  // Double-stringified, single-quoted, and base64 forms.
+  assert.deepEqual(parseServiceAccount(JSON.stringify(json)), SERVICE_ACCOUNT);
+  assert.deepEqual(parseServiceAccount(`'${json}'`), SERVICE_ACCOUNT);
+  assert.deepEqual(
+    parseServiceAccount(Buffer.from(json, 'utf8').toString('base64')),
+    SERVICE_ACCOUNT,
+  );
+  // Escaped form of an invalid account still rejects.
+  assert.equal(parseServiceAccount(JSON.stringify('{"client_email":"a@b"}').slice(1, -1)), null);
+});
+
 test('report parsing and summary shaping', () => {
   const report = (rows) => ({
     rows: rows.map(([dims, metrics]) => ({
