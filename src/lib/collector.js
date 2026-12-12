@@ -52,15 +52,19 @@ const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 const normalizeDigits = (value) => String(value)
   .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
   .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
-  .replace(/\uFF20/g, '@').replace(/[\u200b-\u200d\ufeff]/g, '');
+  .replace(/[\uff10-\uff19]/g, (d) => String(d.charCodeAt(0) - 0xff10))
+  .replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966))
+  .replace(/\uFF20/g, '@')
+  .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+  .replace(/[\u2010-\u2015]/g, '-');
 export function stripPhones(value) {
   const uuids = [];
-  const protectedValue = normalizeDigits(value).replace(
+  const protectedValue = normalizeDigits(value).replace(/[\uE000\uE001]/g, '').replace(
     /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
     (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; },
   );
   return protectedValue
-    .replace(/\(?\+?\d[\d\s().-]{7,}\d\)?/g, (m) => {
+    .replace(/\(?\+?\d[\d\s().\/_-]{7,}\d\)?/g, (m) => {
       const digits = m.replace(/\D/g, '');
       return digits.length >= 10 && digits.length <= 15 ? ' ' : m;
     })
@@ -406,8 +410,10 @@ function materialize(descriptor) {
 }
 
 let flushFailures = 0;
+let collectorGeneration = 0;
 let inFlightBatches = [];
 function flushBatch(batch) {
+  const generation = collectorGeneration;
   const body = JSON.stringify(batch);
   inFlightBatches.push(batch);
   const done = () => { inFlightBatches = inFlightBatches.filter((b) => b !== batch); };
@@ -431,7 +437,7 @@ function flushBatch(batch) {
     }).catch(() => {
       done();
       flushFailures += 1;
-      if (mode === 'active' && flushFailures <= 5) {
+      if (mode === 'active' && generation === collectorGeneration && flushFailures <= 5) {
         queue = [...batch, ...queue].sort((a,b)=>(a.meta?.client_ts||0)-(b.meta?.client_ts||0)).slice(0, MAX_QUEUE);
         if (flushTimer) { window.clearTimeout?.(flushTimer); flushTimer = null; }
         flushTimer = window.setTimeout(() => { flushTimer = null; flushCollector(); },
@@ -791,6 +797,7 @@ export function startCollector(isExcludedPath) {
  */
 export function setCollectorEnabled(enabled) {
   if (enabled) return startCollector();
+  collectorGeneration += 1; // invalidate in-flight batches
   if (mode === 'disabled') return mode;
   if (pageState) {
     const droppedMilestones = new Set(queue

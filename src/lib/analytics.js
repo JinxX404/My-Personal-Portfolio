@@ -218,7 +218,7 @@ export function createGaViewQueue() {
   let loaded = false;
   let queued = [];
   return {
-    note(route) { if (!loaded) queued.push(route); },
+    note(route) { if (!loaded && queued.length < 50) queued.push(route); },
     markLoaded() {
       loaded = true;
       const send = queued.slice(0, -1);

@@ -26,7 +26,7 @@ const cairoHour = (value) => {
 /** UTC ms of Africa/Cairo midnight `daysAgo` Cairo days before `now`. */
 export function cairoDayStartMs(now = new Date(), daysAgo = 0) {
   const when = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
-  const ago = Number.isFinite(daysAgo) ? Math.trunc(daysAgo) : 0;
+  const ago = Number.isFinite(daysAgo) ? Math.max(-36600, Math.min(36600, Math.trunc(daysAgo))) : 0;
   const parts = partsOf(when);
   const target = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) - ago);
   // Offset between Cairo wall time and UTC at the target date.
@@ -242,7 +242,7 @@ export function classifySource(referrer = '', utm = {}) {
   const utmSource = String(utm?.utm_source || '').trim().toLowerCase()
     .replace(/^www\./, '').replace(/\.(com|ai|org|net|io|co)$/, '');
   if (utmSource) {
-    const known = UTM_SOURCE_MAP[utmSource];
+    const known = Object.hasOwn(UTM_SOURCE_MAP, utmSource) ? UTM_SOURCE_MAP[utmSource] : null;
     const medium = String(utm?.utm_medium || '').trim().toLowerCase();
     if (known && /^(cpc|ppc|paid|paidsearch|paid_search)$/.test(medium) && known[0] === 'Search') {
       return { channel: 'Paid search', source: known[1] };
@@ -442,7 +442,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       : row.session_id || row.visitor_id
         ? `${row.session_id || row.visitor_id}|${row.path || ''}`
         : `row-${index}`;
-    engagementByView.set(viewKey, (engagementByView.get(viewKey) || 0) + ms);
+    engagementByView.set(viewKey, Math.min(4 * 3600000, (engagementByView.get(viewKey) || 0) + ms));
   });
   const engagementValues = [...engagementByView.values()].sort((a, b) => a - b);
   const engagementSamples = engagementValues.length;
@@ -595,7 +595,7 @@ const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
  * ever rendered. Pure.
  */
 export function scrubProjectIds(text, titlesById) {
-  let out = String(text ?? '');
+  let out = String(text ?? '').slice(0, 500);
   // Full or partial project URLs/paths first, so the whole reference
   // collapses to the title instead of leaving a dangling prefix.
   out = out.replace(

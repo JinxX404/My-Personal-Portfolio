@@ -538,6 +538,7 @@ const AnalyticsManager = () => {
   const [prevTruncated, setPrevTruncated] = useState(false);
   const [rangeLoaded, setRangeLoaded] = useState('');
   const [loadedAt, setLoadedAt] = useState(null);
+  const loadedAtRef = useRef(null);
   const [recentPage, setRecentPage] = useState(1);
   useEffect(() => { setRecentPage(1); }, [range]);
 
@@ -573,11 +574,12 @@ const AnalyticsManager = () => {
         }
         return null;
       };
+      const titlesLoad = loadTitles();
       const titlesPromise = Promise.race([
-        loadTitles(),
+        titlesLoad,
         new Promise((resolve) => { setTimeout(() => resolve(null), 2500); }),
       ]);
-      loadTitles().then((titles) => { if (titles && seq === loadSeqRef.current) setTitlesById(titles); });
+      titlesLoad.then((titles) => { if (titles && seq === loadSeqRef.current) setTitlesById(titles); });
       // Current and previous periods fetched separately (Cairo
       // boundaries, matching the aggregate buckets): one combined
       // newest-first cap silently ate the previous period first and
@@ -613,11 +615,11 @@ const AnalyticsManager = () => {
       // A truncated previous period would understate every delta base;
       // drop deltas rather than show wrong ones.
       setPrevRows(prevFetched && prevFetched.length <= MAX_ROWS ? prevFetched : null);
-      setLoadedAt(new Date());
+      loadedAtRef.current = new Date(); setLoadedAt(loadedAtRef.current);
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
       setError(err?.message || 'Could not load analytics. Has migration 015 been applied?');
-      if (!loadedAt) { setRows([]); setPrevRows(null); }
+      if (!loadedAtRef.current) { setRows([]); setPrevRows(null); }
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }

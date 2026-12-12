@@ -41,16 +41,20 @@ const normalizePii = (value) => {
   return out
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
-    .replace(/\uFF20/g, '@').replace(/[\u200b-\u200d\ufeff]/g, '');
+    .replace(/[\uff10-\uff19]/g, (d) => String(d.charCodeAt(0) - 0xff10))
+    .replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966))
+    .replace(/\uFF20/g, '@')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u2010-\u2015]/g, '-');
 };
 const stripPhones = (value) => {
   const uuids = [];
-  const protectedValue = normalizePii(value).replace(
+  const protectedValue = normalizePii(value).replace(/[\uE000\uE001]/g, '').replace(
     /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
     (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; },
   );
   return protectedValue
-  .replace(/\(?\+?\d[\d\s().-]{7,}\d\)?/g, (m) => {
+  .replace(/\(?\+?\d[\d\s().\/_-]{7,}\d\)?/g, (m) => {
     const digits = m.replace(/\D/g, '');
     return digits.length >= 10 && digits.length <= 15 ? ' ' : m;
   })
@@ -549,7 +553,7 @@ function isExcludedPath(path) {
     // Keep the raw path; the matching below still applies.
   }
   const normalized = decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
-    .replace(/\/[^/]+\/\.\.(?=\/|$)/g, '').replace(/\/\.\.(?=\/|$)/g, '').replace(/\/\.(?=\/|$)/g, '')
+    .replace(/\/\.\//g, '/').replace(/\/[^/]+\/\.\.(?=\/|$)/g, '').replace(/\/\.\.(?=\/|$)/g, '').replace(/\/\.(?=\/|$)/g, '')
     .toLowerCase().replace(/\/+$/, '');
   const base = normalized.startsWith('/ar/') ? normalized.slice(3) : normalized;
   return EXCLUDED_PREFIXES.some((prefix) => base === `/${prefix}` || base.startsWith(`/${prefix}/`));

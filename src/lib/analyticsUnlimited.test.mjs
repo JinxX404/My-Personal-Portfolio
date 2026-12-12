@@ -132,3 +132,23 @@ test('unlimited R2/R4: layout stub/queue/page_location and dashboard guards wire
   assert.ok(dash.includes('prevTruncated'), 'previous truncation labelled separately');
   assert.ok(dash.includes('labelClicks(stats.utmSources)'), 'UTM labels scrubbed');
 });
+
+test('unlimited R7: Layout gateRef assigned after siteTitle (TDZ regression)', async () => {
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  assert.ok(layout.indexOf('const siteTitle') < layout.indexOf('gateRef.current ='),
+    'gateRef assignment must follow siteTitle declaration');
+});
+
+test('unlimited R7: prototype utm, slash phones, engagement cap', () => {
+  assert.equal(classifySource('', { utm_source: 'constructor' }).channel, 'Referral');
+  assert.equal(classifySource('', { utm_source: '__proto__' }).channel, 'Referral');
+  assert.equal(cleanText('call 0100/123/4567'), 'call');
+  assert.equal(cleanText('call ０１００１２３４５６７'), 'call');
+  const rows = Array.from({ length: 100 }, () => ({
+    event_type: 'custom', event_name: 'page_engagement', path: '/',
+    visitor_id: 'v', session_id: 's', created_at: '2026-12-12T10:00:00Z',
+    meta: { view_id: 'x', engagement_ms: 3600000 },
+  }));
+  const stats = aggregateEvents(rows, { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.ok(stats.avgEngagementMs <= 4 * 3600000);
+});
