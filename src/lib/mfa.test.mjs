@@ -48,7 +48,7 @@ function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, ch
           if (unenrollError) return { data: null, error: unenrollError };
           return { data: { id: args.factorId }, error: null };
         },
-        getAuthenticatorAssuranceLevel: () => ({ data: aal, error: null }),
+        getAuthenticatorAssuranceLevel: async () => ({ data: aal, error: null }),
         challenge: async ({ factorId }) => {
           calls.push(['challenge', factorId]);
           if (challengeError) return { data: null, error: challengeError };
