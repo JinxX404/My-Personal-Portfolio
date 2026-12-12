@@ -7,6 +7,7 @@ import {
   createHandler,
   gaQueries,
   jwtPayload,
+  diagnoseServiceAccount,
   parseServiceAccount,
   reportRows,
   signAssertion,
@@ -196,7 +197,7 @@ test('handler returns configured:false without service account env', async () =>
   });
   const res = await handler(request(fakeJwt({ aal: 'aal2' })));
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { configured: false });
+  assert.deepEqual(await res.json(), { configured: false, diagnostics: { reason: 'missing', lengthBucket: '0', firstChar: 'other', lastChar: 'other' } });
   assert.equal(calls.some((c) => c.url.includes('googleapis')), false);
 });
 
@@ -236,4 +237,31 @@ test('dashboard GA history section is wired', async () => {
     'GA section receives project titles so GA top pages show names, not UUIDs');
   assert.ok(manager.includes('projectPathLabel(item.label, titlesById)'),
     'GA top page paths are labelled through projectPathLabel');
+});
+
+test('parseServiceAccount extracts email+key from mangled text', () => {
+  const pemOneLine = PRIVATE_PEM.replace(/\n/g, ' ');
+  const mangled = `garbage client_email = ${SERVICE_ACCOUNT.client_email} private_key: ${pemOneLine} trailing`;
+  assert.deepEqual(parseServiceAccount(mangled), SERVICE_ACCOUNT);
+  const escapedPem = PRIVATE_PEM.replace(/\n/g, '\\\\n');
+  assert.deepEqual(
+    parseServiceAccount(`{\\"client_email\\":\\"${SERVICE_ACCOUNT.client_email}\\",\\"private_key\\":\\"${escapedPem}\\"}`),
+    SERVICE_ACCOUNT,
+  );
+});
+
+test('diagnoseServiceAccount returns reason enum only, no content', () => {
+  assert.equal(diagnoseServiceAccount('').reason, 'missing');
+  assert.equal(diagnoseServiceAccount('short').reason, 'too_short');
+  assert.equal(diagnoseServiceAccount('x'.repeat(200)).reason, 'missing_email');
+  assert.equal(
+    diagnoseServiceAccount(`client_email a@b.iam.gserviceaccount.com ${'x'.repeat(150)}`).reason,
+    'missing_key',
+  );
+  const bad = diagnoseServiceAccount(`{"client_email":"a@b.iam.gserviceaccount.com","private_key":"-----BEGIN PRIVATE KEY----- notbase64!! -----END PRIVATE KEY-----","pad":"${'x'.repeat(120)}"}`);
+  assert.equal(bad.reason, 'parse_failed');
+  assert.equal(bad.lengthBucket, '100-1000');
+  assert.equal(bad.firstChar, 'brace');
+  assert.equal(bad.lastChar, 'brace');
+  assert.deepEqual(Object.keys(bad).sort(), ['firstChar', 'lastChar', 'lengthBucket', 'reason']);
 });
