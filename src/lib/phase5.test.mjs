@@ -121,7 +121,7 @@ test('page_view counts once per full load and once per SPA navigation', async ()
   assert.ok(layout.includes("window.gtag('config', gaId, { send_page_view: false })"), 'config sends no page view');
   assert.ok(layout.includes('createPageViewTracker('), 'manual views go through the tracker');
   assert.ok(layout.includes('pageViewTrackerRef.current.shouldSend(route)'), 'manual effect asks the tracker');
-  assert.ok(layout.includes('page_path: route'), 'SPA views keep page_path');
+  assert.ok(layout.includes('page_path: location.pathname'), 'SPA views keep page_path without query variants');
   assert.ok(layout.includes('page_title: siteTitle'), 'SPA views carry this route title, not the previous page title');
 
   // Normal public start: initial route skipped once, SPA nav sends,
@@ -421,7 +421,7 @@ test('analytics events fire once with context, never on excluded paths, never wi
     assert.deepEqual(calls[0], ['event', 'cv_download', { file_name: 'cv.pdf', language: 'en', location: 'contact' }]);
     assert.equal(trackContactRow('github', { location: 'sidebar' }), true);
     assert.deepEqual(calls[1], ['event', 'social_click', { network: 'github', location: 'sidebar' }]);
-    assert.equal(trackContactRow('phone', { location: 'contact' }), false, 'phone rows are not tracked');
+    assert.equal(trackContactRow('phone', { location: 'contact' }), true, 'phone rows count as contact_click method phone');
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;

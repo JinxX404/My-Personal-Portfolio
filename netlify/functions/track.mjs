@@ -42,7 +42,7 @@ function clean(value, max) {
   if (typeof value !== 'string') return '';
   const stripped = value
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-    .replace(/\+?\d[\d\s().-]{6,}\d/g, ' ');
+    .replace(/(?:\+\d[\d\s().-]{6,}\d|\b\d{10,}\b)/g, ' ');
   const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
@@ -116,6 +116,14 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
       // uuid-shaped ids: clean()'s phone stripping would mangle them.
       const id = cleanId(raw);
       if (id) out[key] = id;
+    } else if (key.startsWith('utm_')) {
+      // Campaign tags are identifiers: phone stripping mangled dated
+      // tags (live-verify-20261212 -> live-verify-). Emails/markup only.
+      const tag = typeof raw === 'string'
+        ? raw.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ').replace(/[<>"'`\\]/g, '')
+          .replace(/\s+/g, ' ').trim().slice(0, 100)
+        : '';
+      if (tag) out[key] = tag;
     } else if (key === 'file_name') {
       const name = typeof raw === 'string'
         ? raw.replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
