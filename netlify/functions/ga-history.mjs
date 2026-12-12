@@ -16,7 +16,9 @@ const DEFAULT_PROPERTY_ID = '569084014';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GA_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 const CACHE_TTL_MS = 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 10000;
+const FETCH_TIMEOUT_MS = 8000;
+const MAX_STALE_MS = 24 * 60 * 60 * 1000;
+const REFRESH_COOLDOWN_MS = 60 * 1000;
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -69,7 +71,7 @@ function normalizePem(label, body) {
   if (base64.length < 100) return null;
   const lines = base64.match(/.{1,64}/g) || [];
   const pem = `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
-  try { createPrivateKey(pem); } catch { return null; }
+  try { const key = createPrivateKey(pem); if (key.asymmetricKeyType !== 'rsa') return null; } catch { return null; }
   return pem;
 }
 
@@ -166,9 +168,11 @@ const num = (value) => {
 /** runReport response -> [{ dims: [...], metrics: [numbers] }]. Pure. */
 export function reportRows(report) {
   const rows = Array.isArray(report?.rows) ? report.rows : [];
-  return rows.map((row) => ({
-    dims: (row.dimensionValues || []).map((d) => d?.value ?? ''),
-    metrics: (row.metricValues || []).map((m) => num(m?.value)),
+  return rows.filter((row) => row && typeof row === 'object').map((row) => ({
+    dims: (Array.isArray(row.dimensionValues) ? row.dimensionValues : [])
+      .map((d) => (d?.value == null ? '' : String(d.value))),
+    metrics: (Array.isArray(row.metricValues) ? row.metricValues : [])
+      .map((m) => Math.max(0, num(m?.value))),
   }));
 }
 
@@ -176,9 +180,27 @@ const gaDate = (value) => (/^\d{8}$/.test(value || '')
   ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
   : value || '');
 
-const barItems = (report) => reportRows(report)
-  .map((row) => ({ label: row.dims[0] || '(not set)', count: row.metrics[0] || 0, users: row.metrics[1] || 0 }))
-  .filter((item) => item.count > 0);
+const barItems = (report) => {
+  const merged = new Map();
+  for (const row of reportRows(report)) {
+    const label = row.dims[0] || '(not set)';
+    const existing = merged.get(label);
+    if (existing) {
+      existing.count += row.metrics[0] || 0;
+      existing.users = Math.max(existing.users || 0, row.metrics[1] || 0);
+    } else {
+      merged.set(label, { label, count: row.metrics[0] || 0, users: row.metrics[1] || 0 });
+    }
+  }
+  const items = [...merged.values()].filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const shown = items.reduce((sum, i) => sum + i.count, 0);
+  Object.defineProperty(items, 'total', { value: shown, enumerable: false });
+  Object.defineProperty(items, 'rowCount', {
+    value: Number.isFinite(report?.rowCount) ? report.rowCount : items.length, enumerable: false,
+  });
+  return items;
+};
 
 const summaryOf = (report) => {
   const row = reportRows(report)[0];
@@ -206,7 +228,8 @@ const mergePageItems = (items) => {
   return [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 };
 
-export function summarizeGaReports(reports, now = new Date()) {
+export function summarizeGaReports(reports = {}, now = new Date()) {
+  reports = reports && typeof reports === 'object' ? reports : {};
   return {
     summaries: {
       today: summaryOf(reports.today),
@@ -217,10 +240,16 @@ export function summarizeGaReports(reports, now = new Date()) {
     // (Africa/Cairo, the property timezone) or the chart compresses
     // gaps and the daily average divides by active days only.
     daily: (() => {
-      const byDate = new Map(reportRows(reports.daily).map((row) => [gaDate(row.dims[0]), {
-        users: row.metrics[0] || 0, sessions: row.metrics[1] || 0,
-        views: row.metrics[2] || 0, events: row.metrics[3] || 0,
-      }]));
+      const byDate = new Map();
+      for (const row of reportRows(reports.daily)) {
+        const date = gaDate(row.dims[0]);
+        const existing = byDate.get(date) || { users: 0, sessions: 0, views: 0, events: 0 };
+        existing.users = Math.max(existing.users, row.metrics[0] || 0);
+        existing.sessions += row.metrics[1] || 0;
+        existing.views += row.metrics[2] || 0;
+        existing.events += row.metrics[3] || 0;
+        byDate.set(date, existing);
+      }
       const todayKey = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
       }).format(now);
@@ -339,8 +368,8 @@ async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
   if (!user?.id) return { ok: false, status: 401, error: 'Session is not valid.' };
   // Same gate as the admin UI: an enrolled TOTP factor means the
   // session must be AAL2 before admin data is served.
-  const hasVerifiedTotp = (user.factors || [])
-    .some((factor) => factor?.factor_type === 'totp' && factor?.status === 'verified');
+  const hasVerifiedTotp = (Array.isArray(user.factors) ? user.factors : [])
+    .some((factor) => factor?.status === 'verified');
   if (hasVerifiedTotp && jwtPayload(token)?.aal !== 'aal2') {
     return { ok: false, status: 403, error: 'Two-factor verification required.' };
   }
@@ -423,8 +452,10 @@ export function createHandler({
       });
     }
 
-    const propertyId = (env('GA_PROPERTY_ID') || DEFAULT_PROPERTY_ID).replace(/[^\d]/g, '')
-      || DEFAULT_PROPERTY_ID;
+    const rawProperty = String(env('GA_PROPERTY_ID') || '').trim();
+    const propertyId = /^\d{6,}$/.test(rawProperty) ? rawProperty
+      : /^properties\/(\d{6,})$/.test(rawProperty) ? rawProperty.split('/')[1]
+        : DEFAULT_PROPERTY_ID;
     // The dashboard's Refresh button passes ?refresh=1: without a
     // bypass it re-served the hour-old cache and looked broken.
     let refresh = false;
@@ -433,7 +464,12 @@ export function createHandler({
     if (!refresh && cached && now() - cached.at < CACHE_TTL_MS) {
       return jsonResponse(200, cached.body);
     }
+    if (cache.inFlight?.has(propertyId)) {
+      const body = await cache.inFlight.get(propertyId);
+      return jsonResponse(body.status, body.payload);
+    }
 
+    const load = async () => {
     try {
       const accessToken = await googleAccessToken({
         fetchImpl,
@@ -442,12 +478,16 @@ export function createHandler({
       });
       const queries = gaQueries();
       const run = (body) => runReport({ fetchImpl, propertyId, accessToken, body });
-      const [today, last7Days, last28Days, daily, pages, sources, countries, devices] =
-        await Promise.all([
-          run(queries.today), run(queries.last7Days), run(queries.last28Days),
-          run(queries.daily), run(queries.pages), run(queries.sources),
-          run(queries.countries), run(queries.devices),
-        ]);
+      const names = ['today', 'last7Days', 'last28Days', 'daily', 'pages', 'sources', 'countries', 'devices'];
+      const settled = await Promise.allSettled(names.map((name) => run(queries[name])));
+      const reports = {};
+      const warnings = [];
+      settled.forEach((result, i) => {
+        if (result.status === 'fulfilled') reports[names[i]] = result.value;
+        else { reports[names[i]] = {}; warnings.push(names[i]); }
+      });
+      if (warnings.length === names.length) throw new Error('GA reports failed');
+      const { today, last7Days, last28Days, daily, pages, sources, countries, devices } = reports;
       // customEvent:method only exists once the custom dimension has
       // data; fall back to plain eventName instead of failing the section.
       let events;
@@ -457,30 +497,39 @@ export function createHandler({
         try {
           events = await run(queries.eventsFallback);
         } catch {
-          // Events are one panel: their failure must not 502 the whole
-          // section and throw away the summaries already fetched.
           events = {};
+          warnings.push('events');
         }
       }
       const body = {
         configured: true,
         propertyId,
+        warnings,
         fetchedAt: new Date(now()).toISOString(),
         ...summarizeGaReports({
           today, last7Days, last28Days, daily, pages, sources, countries, devices, events,
         }),
       };
       cache.set(propertyId, { at: now(), body });
-      return jsonResponse(200, body);
+      return { status: 200, payload: body };
     } catch {
-      // Serve the last good payload stale rather than blanking the
-      // section on a transient Google failure.
-      if (cached) return jsonResponse(200, { ...cached.body, stale: true });
-      // Sanitized: never echo Google/Supabase error bodies or secrets.
-      return jsonResponse(502, {
+      if (cached && now() - cached.at < MAX_STALE_MS) {
+        return { status: 200, payload: { ...cached.body, stale: true } };
+      }
+      return { status: 502, payload: {
         configured: true,
         error: 'Google Analytics history could not be loaded. Check the service account access and try again.',
-      });
+      } };
+    }
+    };
+    if (!cache.inFlight) cache.inFlight = new Map();
+    const promise = load();
+    cache.inFlight.set(propertyId, promise);
+    try {
+      const result = await promise;
+      return jsonResponse(result.status, result.payload);
+    } finally {
+      cache.inFlight.delete(propertyId);
     }
   };
 }

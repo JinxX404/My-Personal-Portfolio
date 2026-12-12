@@ -117,7 +117,7 @@ test('cycle 2: uuid-shaped ids survive track sanitizing', () => {
   }]);
   assert.equal(rows[0].visitor_id, '12345678-1234-5678-1234-567812345678');
   assert.equal(rows[0].session_id, '87654321-4321-8765-4321-876543218765');
-  assert.equal(rows[0].device.screen, 100000);
+  assert.equal(rows[0].device.screen, 10000);
 });
 
 test('cycle 2: referrer/utm/device count distinct sessions/visitors', () => {

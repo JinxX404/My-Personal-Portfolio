@@ -15,7 +15,7 @@
 // collector row carries the same coarse geo as track.mjs (country/
 // region/city from Netlify's edge; no IP, no coordinates).
 
-import { cleanHref, deviceFromUserAgent, parseGeo } from './track.mjs';
+import { cleanHref, clientIpHash, createRateLimiter, deviceFromUserAgent, parseGeo } from './track.mjs';
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -29,7 +29,7 @@ function readEnv(name) {
 export function cvTargetFromProfile(profile) {
   const raw = profile?.cv_url || profile?.resume_url;
   const url = typeof raw === 'string' ? raw.trim() : '';
-  if (!url) return '';
+  if (!url || url.length > 2048) return '';
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:') return '';
@@ -47,7 +47,7 @@ async function loadCvTarget() {
   const anonKey = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
   if (!supabaseUrl || !anonKey) return '';
   try {
-    const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile&limit=1`, {
+    const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile&order=updated_at.desc&limit=1`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
       // Bounded: a hung Supabase must not hang the /cv redirect itself.
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
@@ -89,8 +89,9 @@ export function cvUtm(request) {
     for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
       const value = (params.get(key) || '')
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        .replace(/[^\s@]+@[^\s@]*/g, ' ')
         .replace(/[<>"'`\\]/g, '')
-        .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
+        .replace(/\+?\d[\d\s().-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? ' ' : m))
         .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (value) utm[key] = value;
     }
@@ -162,13 +163,13 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
       signal: controller.signal,
     });
     console.log(`cv: GA ping status ${response?.status ?? 'unknown'}`);
+    return Boolean(response?.ok);
   } catch (error) {
     console.error(`cv: GA ping failed (${error?.name || 'Error'})`);
     return false;
   } finally {
     clearTimeout(timer);
   }
-  return true;
 }
 
 /**
@@ -189,7 +190,7 @@ export async function recordCvDownload(request, fetchImpl = fetch, now = new Dat
     event_name: 'cv_download',
     path: '/cv',
     // First accept-language range decides, matching the site's ar/en split.
-    lang: /^\s*ar\b/i.test(acceptLanguage) ? 'ar' : 'en',
+    lang: /^\s*ar\b/i.test(acceptLanguage) && !/^\s*ar[^,]*;\s*q=0(\.0+)?\b/i.test(acceptLanguage) ? 'ar' : 'en',
     session_id: payload.events[0].params.session_id,
     visitor_id: payload.client_id,
     referrer: cleanHref(request?.headers?.get?.('referer') || ''),
@@ -221,6 +222,7 @@ export async function recordCvDownload(request, fetchImpl = fetch, now = new Dat
   }
 }
 
+const cvRateLimiter = createRateLimiter({ maxRequests: 60, maxEvents: 60 });
 export default async (request, context) => {
   const method = request?.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
@@ -237,7 +239,10 @@ export default async (request, context) => {
   // the function once the response is returned, so pure fire-and-forget
   // could lose the event. HEAD (link checkers) redirects without
   // counting as a download.
-  if (method === 'GET') {
+  const purpose = `${request?.headers?.get?.('sec-purpose') || ''} ${request?.headers?.get?.('purpose') || ''} ${request?.headers?.get?.('x-purpose') || ''}`;
+  const isPrefetch = /prefetch|prerender/i.test(purpose);
+  if (method === 'GET' && !isPrefetch
+    && cvRateLimiter.check(clientIpHash(request?.headers, context), 1)) {
     await Promise.allSettled([pingCvDownload(request), recordCvDownload(request, fetch, new Date(), context)]);
   }
   return new Response(null, {

@@ -16,7 +16,7 @@
 // values that look like an email address or a phone number are dropped.
 
 import { isAnalyticsExcludedPath } from './pageMeta.js';
-import { collectCustomEvent } from './collector.js';
+import { collectCustomEvent, stripPhones } from './collector.js';
 
 /**
  * Decides which routes the manual page_view effect in Layout.jsx sends.
@@ -71,7 +71,7 @@ export function fileNameFromUrl(href) {
   try {
     const url = new URL(href, 'https://moatazz.site');
     const name = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '');
-    return name.slice(0, 100);
+    return stripPhones(name).slice(0, 100);
   } catch {
     return '';
   }
@@ -87,7 +87,8 @@ export function cleanGaParams(params = {}) {
   for (const [key, value] of Object.entries(params || {})) {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(key)) continue;
     if (typeof value === 'string') {
-      const trimmed = value.trim().slice(0, 100);
+      const trimmed = stripPhones(value).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) continue;
       clean[key] = trimmed;
     } else if (typeof value === 'number' && Number.isFinite(value)) {
@@ -138,14 +139,16 @@ export function flushPendingGaEvents() {
   if (!gaEnabled || typeof window === 'undefined' || typeof window.gtag !== 'function') return 0;
   const pending = pendingGaEvents;
   pendingGaEvents = [];
+  let sent = 0;
   for (const { name, params, pagePath } of pending) {
     try {
       window.gtag('event', name, pagePath && !params.page_path
         ? { ...params, page_path: pagePath }
         : params);
+      sent += 1;
     } catch { /* one bad event must not lose the rest */ }
   }
-  return pending.length;
+  return sent;
 }
 
 /**
@@ -158,7 +161,7 @@ export function flushPendingGaEvents() {
 export function trackEvent(name, params = {}) {
   if (typeof window === 'undefined') return false;
   if (typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return false;
-  if (name === 'page_view') return false;
+  if (name.toLowerCase() === 'page_view') return false;
   if (isAnalyticsExcludedPath(window.location.pathname)) return false;
   // Own collector (issue #91) gets the same named events so dashboard
   // KPIs (leads, CV) are real; it queues pending / no-ops under its own
@@ -167,7 +170,7 @@ export function trackEvent(name, params = {}) {
   if (!gaEnabled) return false;
   const clean = cleanGaParams(params);
   if (typeof window.gtag === 'function') {
-    window.gtag('event', name, clean);
+    try { window.gtag('event', name, clean); } catch { return false; }
     return true;
   }
   if (pendingGaEvents.length >= MAX_PENDING_GA_EVENTS) pendingGaEvents.shift();
@@ -202,4 +205,28 @@ export function trackContactRow(key, { location, language, href } = {}) {
     default:
       return false;
   }
+}
+
+/**
+ * Manual GA views before gtag.js actually loads: enhanced measurement
+ * fires its page-load view for the route current AT LOAD, so manual
+ * views queued in the stub for that route double-count and the initial
+ * route is lost. Queue allowed route occurrences; on load, send every
+ * occurrence except the last (covered by enhanced measurement).
+ */
+export function createGaViewQueue() {
+  let loaded = false;
+  let queued = [];
+  return {
+    note(route) { if (!loaded) queued.push(route); },
+    markLoaded() {
+      loaded = true;
+      const send = queued.slice(0, -1);
+      queued = [];
+      return send;
+    },
+    reset() { loaded = false; queued = []; },
+    get loaded() { return loaded; },
+    get pending() { return queued.length; },
+  };
 }

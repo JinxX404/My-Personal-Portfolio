@@ -33,21 +33,47 @@ const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 
 // IDs are uuid-shaped: digits+hyphens can match the phone pattern in
 // clean() and get blanked, silently undercounting visitors/sessions.
+const normalizePii = (value) => {
+  let out = String(value);
+  for (let i = 0; i < 2; i += 1) {
+    try { const decoded = decodeURIComponent(out); if (decoded === out) break; out = decoded; } catch { break; }
+  }
+  return out
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    .replace(/\uFF20/g, '@').replace(/[\u200b-\u200d\ufeff]/g, '');
+};
+const stripPhones = (value) => {
+  const uuids = [];
+  const protectedValue = normalizePii(value).replace(
+    /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
+    (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; },
+  );
+  return protectedValue
+  .replace(/\(?\+?\d[\d\s().-]{7,}\d\)?/g, (m) => {
+    const digits = m.replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 15 ? ' ' : m;
+  })
+    .replace(/\b\d{10,15}\b/g, ' ')
+    .replace(/\uE000(\d+)\uE001/g, (_, i) => uuids[Number(i)] || '');
+};
 function cleanId(value) {
   if (typeof value !== 'string') return '';
-  // An id smuggling an email/phone is PII with symbols stripped, not
-  // an id: generated ids never contain @, + or spaces, and are never
-  // a bare 10+ digit number.
-  if (/[@+\s]/.test(value) || /^\d{10,}$/.test(value.trim())) return '';
-  return value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  const normalized = normalizePii(value).trim();
+  if (/[@+\s]/.test(normalized)) return '';
+  const digits = normalized.replace(/\D/g, '');
+  const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(normalized);
+  if (!isUuid && /^[\d-]+$/.test(normalized) && digits.length >= 9) return '';
+  if (/^[\w-]+\.[a-z]{2,}$/i.test(normalized)) return '';
+  return normalized.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
 
 function clean(value, max) {
   if (typeof value !== 'string') return '';
-  const stripped = value
+  const stripped = stripPhones(normalizePii(value)
     .replace(/[<>"'`\\]/g, ' ')
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-    .replace(/(?:\+\d[\d\s().-]{6,}\d|\b\d{10,}\b)/g, ' ');
+    .replace(/[^\s@]+@[^\s@]*/g, ' '));
   const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
@@ -59,12 +85,9 @@ function clean(value, max) {
  * segments, whitespace and markup characters are removed. */
 function cleanUrlPath(value, max = 300) {
   if (typeof value !== 'string') return '';
-  return value
+  return stripPhones(normalizePii(value)
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')
-    // Phone-shaped path segments (+2010..., 10+ bare digits) are PII;
-    // uuid segments contain hyphens/letters and survive.
-    .replace(/(?<![\w-])\+\d[\d-]{6,}\d(?![\w-])/g, '')
-    .replace(/(?<![\w-])\d{10,}(?![\w-])/g, '')
+    .replace(/[^/\s@]+@[^/\s]*/g, ''))
     .replace(/[\s<>"'`\\]/g, '')
     .slice(0, max);
 }
@@ -73,7 +96,8 @@ export function cleanHref(value) {
   if (typeof value !== 'string' || !value) return '';
   // In-page anchors keep their fragment (see collector sanitizeHref).
   if (value.startsWith('#')) {
-    return value.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
+    return stripPhones(normalizePii(value).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ''))
+      .replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
   }
   if (/^mailto:/i.test(value.trim())) return 'mailto:';
   if (/^tel:/i.test(value.trim())) return 'tel:';
@@ -84,7 +108,7 @@ export function cleanHref(value) {
     const url = new URL(value, 'https://moatazz.site');
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
     if (
-      url.hostname === 'wa.me' ||
+      url.hostname === 'wa.me' || url.hostname.endsWith('.wa.me') ||
       url.hostname === 'whatsapp.com' ||
       url.hostname.endsWith('.whatsapp.com')
     ) {
@@ -129,15 +153,14 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
       // Campaign tags are identifiers: phone stripping mangled dated
       // tags (live-verify-20261212 -> live-verify-). Emails/markup only.
       const tag = typeof raw === 'string'
-        ? raw.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ').replace(/[<>"'`\\]/g, '')
-          .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
+        ? stripPhones(normalizePii(raw).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+          .replace(/[^\s@]+@[^\s@]*/g, ' ').replace(/[<>"'`\\]/g, ''))
           .replace(/\s+/g, ' ').trim().slice(0, 100)
         : '';
       if (tag) out[key] = tag;
     } else if (key === 'file_name') {
       const name = typeof raw === 'string'
-        ? raw.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-          .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
+        ? stripPhones(normalizePii(raw).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' '))
           .replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
         : '';
       if (name) out[key] = name;
@@ -306,9 +329,14 @@ function decodeGeoHeader(value) {
 /** Region subtag of the first accept-language range that carries one. */
 function countryFromAcceptLanguage(value) {
   if (typeof value !== 'string') return '';
-  for (const range of value.split(',')) {
-    const tag = range.split(';')[0].trim().replace(/_/g, '-');
-    if (!tag || tag === '*') continue;
+  const ranges = value.split(',').map((range) => {
+    const [tag, ...params] = range.split(';');
+    const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+    return { tag: tag.trim(), q: qParam ? Number(qParam.slice(2)) : 1 };
+  }).filter((r) => r.q > 0).sort((a, b) => b.q - a.q);
+  for (const { tag: rawTag } of ranges) {
+    const tag = rawTag.replace(/_/g, '-');
+    if (!tag || tag === '*' || /-x-/i.test(tag)) continue;
     // Skip the language subtag; a 2-letter subtag after it is the
     // region (ar-EG, zh-Hant-TW). 3-digit UN M.49 regions (es-419)
     // are not country codes and are ignored.
@@ -439,9 +467,12 @@ export function createRateLimiter(options = {}) {
   function bucketFor(key, at) {
     let bucket = buckets.get(key);
     if (!bucket) {
+      if (buckets.size >= maxKeys) prune(at);
+      while (buckets.size >= maxKeys && buckets.size > 0) {
+        buckets.delete(buckets.keys().next().value);
+      }
       bucket = { requests: [], events: [] };
       buckets.set(key, bucket);
-      if (buckets.size > maxKeys) prune(at);
     } else {
       pruneBucket(bucket, at);
     }
@@ -518,7 +549,7 @@ function isExcludedPath(path) {
     // Keep the raw path; the matching below still applies.
   }
   const normalized = decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
-    .replace(/\/\.\.(?=\/|$)/g, '').replace(/\/\.(?=\/|$)/g, '')
+    .replace(/\/[^/]+\/\.\.(?=\/|$)/g, '').replace(/\/\.\.(?=\/|$)/g, '').replace(/\/\.(?=\/|$)/g, '')
     .toLowerCase().replace(/\/+$/, '');
   const base = normalized.startsWith('/ar/') ? normalized.slice(3) : normalized;
   return EXCLUDED_PREFIXES.some((prefix) => base === `/${prefix}` || base.startsWith(`/${prefix}/`));
@@ -542,23 +573,19 @@ export function sanitizeEvents(payload, geo = {}) {
     if (!path) continue;
     // Never record admin/login activity, even if a client sends it.
     if (isExcludedPath(path)) continue;
-    const device = cleanJsonObject(
-      item.device,
-      ['type', 'browser', 'os', 'screen', ...GEO_KEYS],
-      40,
-      {
-        numericKeys: ['screen'],
-        textCaps: { country_name: 60, region: 60, city: 80 },
-      },
-    );
-    // Re-clean geo fields from either source so country is always a
-    // 2-letter code and names are capped, then let server geo win.
-    const clientGeo = {};
-    for (const key of GEO_KEYS) {
-      if (device[key] !== undefined) clientGeo[key] = device[key];
-      delete device[key];
-    }
-    Object.assign(device, cleanGeoFields(clientGeo), serverGeo);
+    const rawDevice = cleanJsonObject(item.device, ['type', 'browser', 'os', 'screen'], 40,
+      { numericKeys: ['screen'], numericCaps: { screen: 10000 } });
+    const DEVICE_TYPES = new Set(['mobile', 'tablet', 'desktop', 'tv']);
+    const BROWSERS = new Set(BROWSER_RULES.map(([, name]) => name).concat('Other'));
+    const OSES = new Set(['Windows', 'Android', 'iOS', 'macOS', 'Linux', 'ChromeOS', 'KaiOS', 'HarmonyOS', 'Tizen', 'PlayStation', 'Other']);
+    const device = {};
+    if (DEVICE_TYPES.has(rawDevice.type)) device.type = rawDevice.type;
+    if (BROWSERS.has(rawDevice.browser)) device.browser = rawDevice.browser;
+    if (OSES.has(rawDevice.os)) device.os = rawDevice.os;
+    if (rawDevice.screen) device.screen = rawDevice.screen;
+    // Geo is server-derived only; client-claimed geo is spoofable and
+    // the real collector never sends it.
+    Object.assign(device, serverGeo);
     // Name is derived from type for views/clicks and identifier-shaped
     // for customs: a click row spoofing event_name 'generate_lead' (or
     // 'page_engagement') must not count as a lead/engagement sample.
@@ -570,7 +597,7 @@ export function sanitizeEvents(payload, geo = {}) {
       event_type: eventType,
       event_name: eventName,
       path,
-      lang: item.lang === 'ar' ? 'ar' : 'en',
+      lang: /^\/ar(\/|$)/i.test(path) ? 'ar' : 'en',
       session_id: cleanId(item.session_id),
       visitor_id: cleanId(item.visitor_id),
       referrer: cleanHref(item.referrer),
@@ -579,11 +606,11 @@ export function sanitizeEvents(payload, geo = {}) {
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
       meta: cleanJsonObject(
         item.meta,
-        ['title', 'method', 'language', 'network', 'location', 'link_type', 'file_name', 'view_id', 'project_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+        ['title', 'method', 'language', 'network', 'location', 'link_type', 'file_name', 'view_id', 'project_id', 'event_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
         120,
         {
           numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
-          idKeys: ['view_id', 'project_id'],
+          idKeys: ['view_id', 'project_id', 'event_id'],
           // scroll_pct is a percentage; engagement_ms may legitimately
           // exceed the default 100000 cap, so allow up to one hour.
           // client_ts is epoch ms, capped at year 2100.
@@ -594,6 +621,18 @@ export function sanitizeEvents(payload, geo = {}) {
         },
       ),
     });
+  }
+  for (const row of rows) {
+    for (const field of ['utm', 'device', 'element', 'meta']) {
+      while (new TextEncoder().encode(JSON.stringify(row[field])).length > 1000) {
+        const entries = Object.entries(row[field])
+          .filter(([, v]) => typeof v === 'string' && v.length > 10)
+          .sort((a, b) => b[1].length - a[1].length);
+        if (!entries.length) break;
+        const [key, value] = entries[0];
+        row[field][key] = value.slice(0, Math.max(10, Math.floor(value.length / 2)));
+      }
+    }
   }
   return rows;
 }
@@ -610,8 +649,11 @@ export default async (req, context) => {
   const origin = req.headers.get('origin');
   if (origin) {
     try {
-      const host = new URL(origin).hostname;
-      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1'].includes(host)) {
+      const originUrl = new URL(origin);
+      const host = originUrl.hostname.replace(/\.+$/, '');
+      const local = host === 'localhost' || host === '127.0.0.1';
+      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1'].includes(host)
+        || (!local && originUrl.protocol !== 'https:')) {
         return new Response(null, { status: 204 });
       }
     } catch {
@@ -632,11 +674,27 @@ export default async (req, context) => {
   }
   let payload;
   try {
-    const text = await req.text();
-    // Byte length, not character count: multibyte text could
-    // otherwise smuggle ~3x the cap past a .length check.
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
-      return new Response(null, { status: 413 });
+    let text = '';
+    if (req.body && typeof req.body.getReader === 'function') {
+      const reader = req.body.getReader();
+      const decoder = new TextDecoder();
+      let bytes = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_BODY_BYTES) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          return new Response(null, { status: 413 });
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+    } else {
+      text = await req.text();
+      if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
+        return new Response(null, { status: 413 });
+      }
     }
     payload = JSON.parse(text);
   } catch {

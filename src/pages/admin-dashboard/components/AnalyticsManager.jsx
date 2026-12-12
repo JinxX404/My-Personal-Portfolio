@@ -36,7 +36,7 @@ const formatWhen = (value) => {
 };
 
 const formatDuration = (ms, samples) => {
-  if (!samples) return '—';
+  if (!samples || !Number.isFinite(ms) || ms < 0) return '—';
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -45,10 +45,20 @@ const formatDuration = (ms, samples) => {
 };
 
 const num = (value) => (typeof value === 'number' && Number.isFinite(value)
-  ? value.toLocaleString('en-GB') : String(value ?? ''));
+  ? value.toLocaleString('en-GB')
+  : typeof value === 'string' ? value : '0');
 const safeCount = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
-const safeItems = (items) => (Array.isArray(items) ? items : [])
-  .map((item) => ({ ...item, label: String(item?.label ?? ''), count: safeCount(item?.count) }));
+const safeItems = (items) => {
+  const merged = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label ?? '');
+    const existing = merged.get(label);
+    if (existing) existing.count += safeCount(item.count);
+    else merged.set(label, { ...item, label, count: safeCount(item.count) });
+  }
+  return [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+};
 
 // Every data list paginates (owner rule): panels show 5 rows, recent
 // activity 15, so no card stretches the page as data grows. Page resets
@@ -105,12 +115,13 @@ const Delta = ({ current, previous, invert = false, suffix = '% vs previous', po
   if (previous === 0 && current === 0) return <p className="an-delta an-delta-flat">— vs previous</p>;
   if (previous === 0 && !points) return <p className="an-delta an-delta-good">▲ new vs previous</p>;
   // points: percentage-point / second difference, not percent change.
-  const delta = points ? Math.round(current - previous) : Math.round(((current - previous) / previous) * 100);
+  const rawDelta = points ? current - previous : ((current - previous) / previous) * 100;
+  const delta = Math.round(rawDelta) || (rawDelta === 0 ? 0 : Math.sign(rawDelta));
   if (delta === 0) return <p className="an-delta an-delta-flat">— 0{suffix}</p>;
   const good = invert ? delta < 0 : delta > 0;
   return (
     <p className={`an-delta ${good ? 'an-delta-good' : 'an-delta-bad'}`}>
-      {delta > 0 ? '▲' : '▼'} {delta > 0 ? '+' : ''}{delta}{suffix}
+      {delta > 0 ? '▲' : '▼'} {delta > 0 ? '+' : ''}{num(delta)}{suffix}
     </p>
   );
 };
@@ -127,7 +138,7 @@ const Tile = ({ label, value, hint, delta }) => (
 const BarList = ({ title, items: rawItems = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
   const items = safeItems(rawItems);
   const max = Math.max(1, ...items.map((i) => i.count));
-  const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
+  const total = Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
     <div className="an-panel">
@@ -168,7 +179,7 @@ const DEVICE_GLYPHS = { mobile: '▯', tablet: '▭', desktop: '▢' };
 
 const ShareList = ({ title, items: rawItems = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
   const items = safeItems(rawItems);
-  const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
+  const total = Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
     <div className="an-panel">
@@ -211,6 +222,7 @@ const MiniList = ({ items: rawItems = [], empty = 'Nothing yet', label, resetKey
   if (items.length === 0) return <p className="an-tile-hint">{empty}</p>;
   return (
     <>
+      {items.length > PANEL_PAGE_SIZE ? <p className="an-tile-hint">{start + 1}–{start + pageItems.length} of {items.length}</p> : null}
       {pageItems.map((item, i) => (
         <div key={`${item.label}-${start + i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
           <span className="an-bar-label" title={item.label}>{item.label}</span>
@@ -309,7 +321,7 @@ const DayChart = ({ perDay, title = 'Daily views', dashedLabel = 'clicks' }) => 
   const area = perDay.length
     ? `M${x(0).toFixed(1)},${height - 18} ${perDay.map((d, i) => `L${x(i).toFixed(1)},${y(d.views).toFixed(1)}`).join(' ')} L${x(perDay.length - 1).toFixed(1)},${height - 18} Z`
     : '';
-  const avg = perDay.length ? perDay.reduce((sum, d) => sum + d.views, 0) / perDay.length : 0;
+  const avg = perDay.length ? perDay.reduce((sum, d) => sum + d.views, 0) / (perDay.totalDays || perDay.length) : 0;
   const totalViews = perDay.reduce((sum, d) => sum + d.views, 0);
   return (
     <div className="an-panel">
@@ -322,7 +334,7 @@ const DayChart = ({ perDay, title = 'Daily views', dashedLabel = 'clicks' }) => 
           viewBox={`0 0 ${width} ${height}`}
           style={{ width: '100%', height: 'auto', display: 'block' }}
           role="img"
-          aria-label={`${title}: ${totalViews} views over ${perDay.length} days, average ${avg.toFixed(1)} per day`}
+          aria-label={`${title}: ${totalViews} views over ${perDay.totalDays || perDay.length} days, average ${avg.toFixed(1)} per day`}
         >
           <path d={area} fill="#FF6A3D" opacity="0.16" />
           <polyline fill="none" stroke="#FF6A3D" strokeWidth="2.5" points={points('views')} />
@@ -376,9 +388,9 @@ const SplitTile = ({ label, aLabel, aValue, bLabel, bValue, otherValue = 0 }) =>
     <div className="an-tile">
       <p className="an-tile-label">{label}</p>
       <div className="an-tile-value">{total > 0 ? `${aPct}%` : '—'}</div>
-      <div className="an-split" role="img" aria-label={total > 0 ? `${aLabel} ${aPct}%, ${bLabel} ${bPct}%` : 'No data yet'}>
-        <div className="an-split-a" style={{ width: `${total > 0 ? aPct : 50}%` }} />
-        <div className="an-split-b" style={{ width: `${total > 0 ? 100 - aPct : 50}%` }} />
+      <div className="an-split" role="img" aria-label={total > 0 ? `${aLabel} ${aPct}%, ${bLabel} ${bPct}%${otherValue > 0 ? `, Other ${Math.round((otherValue / total) * 100)}%` : ''}` : 'No data yet'}>
+        <div className="an-split-a" style={{ width: `${total > 0 ? aPct : 0}%` }} />
+        <div className="an-split-b" style={{ width: `${total > 0 ? bPct : 0}%` }} />
       </div>
       <p className="an-tile-hint">
         {aLabel} {num(aValue)} · {bLabel} {num(bValue)}
@@ -395,7 +407,7 @@ const GaHistorySection = ({ titlesById }) => {
 
   const load = useCallback(async (refresh = false) => {
     const seq = ++loadSeqRef.current;
-    setState({ status: 'loading', data: null, error: null });
+    setState((prev) => ({ status: 'loading', data: prev.data, error: null }));
     try {
       const supabase = await getSupabase();
       const { data: sessionData } = await supabase.auth.getSession();
@@ -410,10 +422,14 @@ const GaHistorySection = ({ titlesById }) => {
         setState({ status: 'unconfigured', data: null, error: null, diagnostics: body.diagnostics || null });
         return;
       }
-      setState({ status: 'ready', data: body, error: null });
+      setState({ status: 'ready', data: body && typeof body === 'object' ? body : {}, error: null });
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
-      setState({ status: 'error', data: null, error: err?.message || 'Google Analytics history could not be loaded.' });
+      setState((prev) => ({
+        status: prev.data ? 'ready' : 'error',
+        data: prev.data,
+        error: err?.message || 'Google Analytics history could not be loaded.',
+      }));
     }
   }, []);
 
@@ -421,11 +437,15 @@ const GaHistorySection = ({ titlesById }) => {
 
   const data = state.data;
   const summary28 = data?.summaries?.last28Days || { users: 0, sessions: 0, views: 0, events: 0 };
-  const eventItems = (data?.events || []).map((item) => ({
-    label: item.method ? `${item.label} · ${item.method}` : item.label,
-    count: item.count,
-  }));
-  const perDay = (data?.daily || []).map((d) => ({ day: d.date, views: d.views, clicks: d.events }));
+  const eventItems = (Array.isArray(data?.events) ? data.events : [])
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      label: scrubProjectIds(item.method ? `${item.label} · ${item.method}` : String(item.label ?? ''), titlesById),
+      count: safeCount(item.count),
+    }));
+  const perDay = (Array.isArray(data?.daily) ? data.daily : [])
+    .filter((d) => d && typeof d === 'object' && typeof d.date === 'string')
+    .map((d) => ({ day: d.date, views: safeCount(d.views), clicks: safeCount(d.events) }));
 
   return (
     <div style={{ marginTop: 10 }}>
@@ -435,7 +455,10 @@ const GaHistorySection = ({ titlesById }) => {
           <button type="button" className="a-btn a-btn-secondary" onClick={() => load(true)}>Refresh GA</button>
         )}
       />
-      {state.status === 'loading' ? <p className="a-mono">Loading Google Analytics…</p> : null}
+      {state.status === 'loading' && !data ? <p className="a-mono" role="status">Loading Google Analytics…</p> : null}
+      {state.error && data ? <p className="an-tile-hint" role="alert">Refresh failed: {state.error} Showing previous data.</p> : null}
+      {data?.stale ? <p className="an-tile-hint" role="alert">Google Analytics data is stale (last fetched {formatWhen(data.fetchedAt)}).</p> : null}
+      {Array.isArray(data?.warnings) && data.warnings.length ? <p className="an-tile-hint" role="alert">Some GA panels could not load: {data.warnings.join(', ')}.</p> : null}
       {state.status === 'unconfigured' ? (
         <AdminEmpty
           title="Google Analytics history not connected yet"
@@ -445,13 +468,13 @@ const GaHistorySection = ({ titlesById }) => {
             missing_email: 'no service account email found in the variable',
             missing_key: 'no private key found in the variable',
             parse_failed: 'email and key are present but could not be parsed',
-          }[state.diagnostics.reason] || state.diagnostics.reason} (length ${state.diagnostics.lengthBucket}, starts ${state.diagnostics.firstChar}, ends ${state.diagnostics.lastChar}).` : ''}`}
+          }[state.diagnostics.reason] || 'unknown'} (length ${state.diagnostics.lengthBucket || '?'}, starts ${state.diagnostics.firstChar || '?'}, ends ${state.diagnostics.lastChar || '?'}).` : ''}`}
         />
       ) : null}
       {state.status === 'error' ? (
         <AdminEmpty title="Google Analytics history unavailable" description={state.error} />
       ) : null}
-      {state.status === 'ready' && data ? (
+      {(state.status === 'ready' || state.status === 'loading') && data ? (
         <div className="an-wrap">
           <p className="an-tile-hint">
             Last 28 days from GA4 property {data.propertyId}
@@ -468,9 +491,9 @@ const GaHistorySection = ({ titlesById }) => {
           <DayChart perDay={perDay} title="GA daily views" dashedLabel="events" />
           <div className="an-grid">
             <BarList resetKey={data.fetchedAt || ''} title="GA top pages (views)" items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
-            <BarList resetKey={data.fetchedAt || ''} title="GA sources (sessions)" items={data.topSources || []} empty="No GA source data yet" />
-            <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" items={data.topCountries || []} empty="No GA country data yet" />
-            <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" items={data.devices || []} empty="No GA device data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA sources (sessions)" items={(Array.isArray(data.topSources) ? data.topSources : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA source data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" items={(Array.isArray(data.topCountries) ? data.topCountries : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA country data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" items={(Array.isArray(data.devices) ? data.devices : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA device data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA events" items={eventItems} empty="No GA events yet" />
           </div>
         </div>
@@ -487,7 +510,7 @@ const recentDetailRaw = (row, titlesById) => {
     return `${row.element?.text || row.element?.href || 'click'}${row.element?.href ? ` → ${row.element.href}` : ''} · ${pathLabel}`;
   }
   if (row.event_type === 'custom') {
-    const bits = [row.event_name];
+    const bits = [row.event_name || 'custom'];
     if (row.meta?.method) bits.push(row.meta.method);
     if (row.meta?.network) bits.push(row.meta.network);
     if (row.meta?.link_type) bits.push(row.meta.link_type);
@@ -512,6 +535,8 @@ const AnalyticsManager = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [truncated, setTruncated] = useState(false);
+  const [prevTruncated, setPrevTruncated] = useState(false);
+  const [rangeLoaded, setRangeLoaded] = useState('');
   const [loadedAt, setLoadedAt] = useState(null);
   const [recentPage, setRecentPage] = useState(1);
   useEffect(() => { setRecentPage(1); }, [range]);
@@ -552,6 +577,7 @@ const AnalyticsManager = () => {
         loadTitles(),
         new Promise((resolve) => { setTimeout(() => resolve(null), 2500); }),
       ]);
+      loadTitles().then((titles) => { if (titles && seq === loadSeqRef.current) setTitlesById(titles); });
       // Current and previous periods fetched separately (Cairo
       // boundaries, matching the aggregate buckets): one combined
       // newest-first cap silently ate the previous period first and
@@ -562,9 +588,10 @@ const AnalyticsManager = () => {
         .order('created_at', { ascending: false }).limit(MAX_ROWS + 1);
       let currentQuery = baseQuery();
       let prevQuery = null;
+      const loadNow = new Date();
       if (activeRange.days > 0) {
-        const currentStartMs = cairoDayStartMs(new Date(), activeRange.days - 1);
-        const fetchStartMs = cairoDayStartMs(new Date(), activeRange.days * 2 - 1);
+        const currentStartMs = cairoDayStartMs(loadNow, activeRange.days - 1);
+        const fetchStartMs = cairoDayStartMs(loadNow, activeRange.days * 2 - 1);
         currentQuery = currentQuery.gte('created_at', new Date(currentStartMs).toISOString());
         prevQuery = baseQuery()
           .gte('created_at', new Date(fetchStartMs).toISOString())
@@ -579,7 +606,9 @@ const AnalyticsManager = () => {
       if (titles) setTitlesById(titles);
       const fetched = currentResult.data || [];
       const prevFetched = prevResult?.data || null;
-      setTruncated(fetched.length > MAX_ROWS || (prevFetched?.length || 0) > MAX_ROWS);
+      setTruncated(fetched.length > MAX_ROWS);
+      setPrevTruncated((prevFetched?.length || 0) > MAX_ROWS);
+      setRangeLoaded(range);
       setRows(fetched.slice(0, MAX_ROWS));
       // A truncated previous period would understate every delta base;
       // drop deltas rather than show wrong ones.
@@ -588,12 +617,11 @@ const AnalyticsManager = () => {
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
       setError(err?.message || 'Could not load analytics. Has migration 015 been applied?');
-      setRows([]);
-      setPrevRows(null);
+      if (!loadedAt) { setRows([]); setPrevRows(null); }
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [activeRange.days]);
+  }, [activeRange.days, range]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -641,10 +669,15 @@ const AnalyticsManager = () => {
         <p className="a-mono">Loading…</p>
       ) : (
         <>
+          {loading && loadedAt ? <p className="an-tile-hint" role="status">Refreshing…{rangeLoaded && rangeLoaded !== range ? ' showing previous range until the new one loads.' : ''}</p> : null}
+          {error && loadedAt ? <p className="an-tile-hint" role="alert">Refresh failed: {error} Showing previous data.</p> : null}
           {truncated ? (
             <p className="an-tile-hint">
               Showing the latest {MAX_ROWS.toLocaleString()} events in this range; older events are not counted here.
             </p>
+          ) : null}
+          {prevTruncated && !truncated ? (
+            <p className="an-tile-hint">Previous period was too large to compare, so deltas are hidden; current numbers are complete.</p>
           ) : null}
 
           <div className="an-story-grid">
@@ -673,7 +706,7 @@ const AnalyticsManager = () => {
           <div className="an-bento">
             <Tile
               label="Bounce" value={`${stats.bounceRate}%`} hint="sessions not engaged"
-              delta={<Delta current={stats.bounceRate} previous={prev?.bounceRate} invert suffix="pp vs previous" points />}
+              delta={prev && prev.sessions > 0 ? <Delta current={stats.bounceRate} previous={prev.bounceRate} invert suffix="pp vs previous" points /> : null}
             />
             <Tile
               label="Avg time" value={formatDuration(stats.avgEngagementMs, stats.engagementSamples)}
@@ -749,36 +782,36 @@ const AnalyticsManager = () => {
           <div className="an-grid">
             <BarList resetKey={range} title="Top clicked elements" items={labelClicks(stats.topClicks)} />
             <BarList resetKey={range} title="Referrers (sessions)" items={labelClicks(stats.topReferrers)} />
-            <ShareList resetKey={range} title="Devices" items={stats.devices} glyphs />
-            <ShareList resetKey={range} title="Browsers" items={stats.browsers} />
-            <ShareList resetKey={range} title="Operating systems" items={stats.operatingSystems} />
-            <BarList resetKey={range} title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
-            <BarList resetKey={range} title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
-            <BarList resetKey={range} title="Events" items={stats.eventNames} />
-            <BarList resetKey={range} title="Contact methods" items={stats.contactMethods} empty="No contact clicks yet" />
-            <BarList resetKey={range} title="Contact / social / CV locations" items={stats.contactLocations} empty="No contact clicks yet" />
-            <BarList resetKey={range} title="Social networks" items={stats.socialNetworks} empty="No social clicks yet" />
+            <ShareList resetKey={range} title="Devices" items={labelClicks(stats.devices)} glyphs />
+            <ShareList resetKey={range} title="Browsers" items={labelClicks(stats.browsers)} />
+            <ShareList resetKey={range} title="Operating systems" items={labelClicks(stats.operatingSystems)} />
+            <BarList resetKey={range} title="UTM sources (sessions)" items={labelClicks(stats.utmSources)} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="UTM campaigns" items={labelClicks(stats.utmCampaigns)} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="Events" items={labelClicks(stats.eventNames)} />
+            <BarList resetKey={range} title="Contact methods" items={labelClicks(stats.contactMethods)} empty="No contact clicks yet" />
+            <BarList resetKey={range} title="Contact / social / CV locations" items={labelClicks(stats.contactLocations)} empty="No contact clicks yet" />
+            <BarList resetKey={range} title="Social networks" items={labelClicks(stats.socialNetworks)} empty="No social clicks yet" />
             <BarList
               resetKey={range}
               title="Project link clicks"
               items={stats.projectLinks.map((item) => {
                 const [kind, id] = item.label.split(' · ');
                 return id
-                  ? { ...item, label: `${kind} · ${projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, '')}` }
-                  : item;
+                  ? { ...item, label: `${scrubProjectIds(kind, titlesById)} · ${projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, '')}` }
+                  : { ...item, label: scrubProjectIds(item.label, titlesById) };
               })}
               empty="No demo/repo clicks yet"
             />
-            <BarList resetKey={range} title="UTM terms (sessions)" items={stats.utmTerms} empty="No campaign visits yet" />
-            <BarList resetKey={range} title="UTM contents (sessions)" items={stats.utmContents} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="UTM terms (sessions)" items={labelClicks(stats.utmTerms)} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="UTM contents (sessions)" items={labelClicks(stats.utmContents)} empty="No campaign visits yet" />
             <BarList resetKey={range} title="Top exit pages" items={labelItems(stats.topExitPages)} />
-            <BarList resetKey={range} title="Clicked sections" items={stats.topSections} />
-            <BarList resetKey={range} title="UTM mediums (sessions)" items={stats.utmMediums} empty="No campaign visits yet" />
-            <ShareList resetKey={range} title="Screen widths" items={stats.screenSizes} />
+            <BarList resetKey={range} title="Clicked sections" items={labelClicks(stats.topSections)} />
+            <BarList resetKey={range} title="UTM mediums (sessions)" items={labelClicks(stats.utmMediums)} empty="No campaign visits yet" />
+            <ShareList resetKey={range} title="Screen widths" items={labelClicks(stats.screenSizes)} />
             <BarList resetKey={range} title="Views by hour" items={stats.hourlyViews.filter((h) => h.count > 0)} />
-            <ShareList resetKey={range} title="Countries" items={stats.topCountries} empty="No location data yet" />
-            <ShareList resetKey={range} title="Regions" items={stats.topRegions} empty="No location data yet" />
-            <ShareList resetKey={range} title="Cities" items={stats.topCities} empty="No location data yet" />
+            <ShareList resetKey={range} title="Countries" items={labelClicks(stats.topCountries)} empty="No location data yet" />
+            <ShareList resetKey={range} title="Regions" items={labelClicks(stats.topRegions)} empty="No location data yet" />
+            <ShareList resetKey={range} title="Cities" items={labelClicks(stats.topCities)} empty="No location data yet" />
             <ScrollDepthList scrollDepth={stats.scrollDepth} samples={stats.scrollSamples} avgScrollPct={stats.avgScrollPct} />
           </div>
 
@@ -807,14 +840,14 @@ const AnalyticsManager = () => {
                   .map((row, i) => (
                     <div key={`${row.created_at}-${i}`} className="an-recent-row">
                       <span className="a-mono" style={{ whiteSpace: 'nowrap', opacity: 0.7 }}>{formatWhen(row.created_at)}</span>
-                      <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : String(row.event_type || '')}</strong>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : scrubProjectIds(String(row.event_type || ''), titlesById)}</strong>
+                      <span title={recentDetail(row, titlesById)} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {recentDetail(row, titlesById)}
                       </span>
                       <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
-                        {String(row.lang || '')} · {String(row.device?.type || '')}
+                        {scrubProjectIds(String(row.lang || ''), titlesById)} · {scrubProjectIds(String(row.device?.type || ''), titlesById)}
                         {row.device?.city || row.device?.country_name || row.device?.country
-                          ? ` · ${String(row.device.city || row.device.country_name || row.device.country)}` : ''}
+                          ? ` · ${scrubProjectIds(String(row.device.city || row.device.country_name || row.device.country), titlesById)}` : ''}
                       </span>
                     </div>
                   ))}

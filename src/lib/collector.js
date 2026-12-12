@@ -49,13 +49,28 @@ const MAX_ENGAGEMENT_MS = 60 * 60 * 1000;
 const looksLikeEmail = (value) => /@/.test(value);
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 
+const normalizeDigits = (value) => String(value)
+  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
+  .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+  .replace(/\uFF20/g, '@').replace(/[\u200b-\u200d\ufeff]/g, '');
+export function stripPhones(value) {
+  const uuids = [];
+  const protectedValue = normalizeDigits(value).replace(
+    /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
+    (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; },
+  );
+  return protectedValue
+    .replace(/\(?\+?\d[\d\s().-]{7,}\d\)?/g, (m) => {
+      const digits = m.replace(/\D/g, '');
+      return digits.length >= 10 && digits.length <= 15 ? ' ' : m;
+    })
+    .replace(/\b\d{10,15}\b/g, ' ')
+    .replace(/\uE000(\d+)\uE001/g, (_, i) => uuids[Number(i)] || '');
+}
 export function cleanText(value, max = 80) {
   if (typeof value !== 'string') return '';
-  // Strip embedded emails/phones too, not just whole-value matches:
-  // a WhatsApp button's visible text contains the number itself.
-  const stripped = value
-    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-    .replace(/(?:\+\d[\d\s().-]{6,}\d|\b\d{10,}\b)/g, ' ');
+  const stripped = stripPhones(normalizeDigits(value)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' '));
   const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
@@ -69,7 +84,8 @@ export function sanitizeHref(href) {
   // Resolving it against the site origin would store '/' and make every
   // section jump look like a home-page click in the dashboard.
   if (href.startsWith('#')) {
-    return href.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
+    const frag = stripPhones(normalizeDigits(href).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ''));
+    return frag.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
   }
   if (/^mailto:/i.test(href.trim())) return 'mailto:';
   if (/^tel:/i.test(href.trim())) return 'tel:';
@@ -77,7 +93,7 @@ export function sanitizeHref(href) {
     const url = new URL(href, 'https://moatazz.site');
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
     // wa.me/<phone> and api.whatsapp.com/send?phone= embed the number.
-    if (url.hostname === 'wa.me' || url.hostname === 'whatsapp.com' || url.hostname.endsWith('.whatsapp.com')) return url.origin;
+    if (url.hostname === 'wa.me' || url.hostname.endsWith('.wa.me') || url.hostname === 'whatsapp.com' || url.hostname.endsWith('.whatsapp.com')) return url.origin;
     if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
       return url.pathname.slice(0, 300);
     }
@@ -95,9 +111,9 @@ export function parseUtm(search = '') {
       // UTM tags are identifiers, not prose: cleanText's phone
       // stripping mangled dated tags (live-verify-20261212 became
       // live-verify-). Strip emails/markup only, keep digits/dashes.
-      const value = String(params.get(key) || '')
+      const value = stripPhones(String(params.get(key) || '')
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-        .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
+        .replace(/[^\s@]+@[^\s@]*/g, ' '))
         .replace(/[<>"'`\\]/g, '')
         .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (value) utm[key] = value;
@@ -198,7 +214,7 @@ export function deviceInfo(userAgent = '', screenWidth = 0, hints = {}) {
                     : /linux/i.test(ua)
                       ? 'Linux'
                       : 'Other';
-  return { type, browser, os, screen: Number(screenWidth) || 0 };
+  return { type, browser, os, screen: Math.min(10000, Math.max(0, Math.round(Number(screenWidth) || 0))) };
 }
 
 /**
@@ -309,7 +325,7 @@ function currentSessionId() {
   try {
     const storage = window.localStorage;
     const now = Date.now();
-    const lastSeen = Number(storage?.getItem(SESSION_SEEN_KEY)) || 0;
+    const lastSeen = Math.min(now, Number(storage?.getItem(SESSION_SEEN_KEY)) || 0);
     let id = storage?.getItem(SESSION_KEY);
     if (!id || now - lastSeen > SESSION_IDLE_MS) {
       id = randomId();
@@ -328,9 +344,14 @@ function rotateSessionIfIdle(id) {
   try {
     const storage = window.localStorage;
     const now = Date.now();
-    const lastSeen = Number(storage?.getItem(SESSION_SEEN_KEY)) || 0;
+    const lastSeen = Math.min(now, Number(storage?.getItem(SESSION_SEEN_KEY)) || 0);
     const storedSession = storage?.getItem(SESSION_KEY);
-    if (now - lastSeen > SESSION_IDLE_MS) {
+    const storedVisitor = storage?.getItem(VISITOR_KEY);
+    if (storedVisitor && storedVisitor !== id.visitor_id) id.visitor_id = String(storedVisitor).slice(0, 64);
+    if (!storedSession && lastSeen && now - lastSeen <= SESSION_IDLE_MS) {
+      storage?.setItem(SESSION_KEY, id.session_id);
+      storage?.setItem(SESSION_SEEN_KEY, String(now));
+    } else if (now - lastSeen > SESSION_IDLE_MS) {
       id.session_id = currentSessionId();
     } else if (storedSession && storedSession !== id.session_id) {
       // Another tab rotated the shared session; adopt it instead of
@@ -358,7 +379,7 @@ function snapshotContext(pathInput) {
   const path = (raw.split(/[?#]/)[0].slice(0, 300) || '/').replace(/(.)\/+$/, '$1');
   const query = raw.includes('?')
     ? raw.slice(raw.indexOf('?')).split('#')[0]
-    : (window.location?.search || '');
+    : (path === (window.location?.pathname || '/') ? (window.location?.search || '') : '');
   return {
     path,
     lang: /^\/ar(\/|$)/i.test(path) ? 'ar' : 'en',
@@ -375,21 +396,27 @@ function snapshotContext(pathInput) {
 function materialize(descriptor) {
   const id = getIdentity();
   rotateSessionIfIdle(id);
-  const event = { ...id, ...descriptor };
+  const event = { ...id, ...descriptor, meta: { ...descriptor.meta, event_id: descriptor.meta?.event_id || randomId() } };
   if (newVisitorFlagPending) { // first event of any kind carries it
-    event.meta = { ...descriptor.meta, is_new_visitor: 1 };
+    event.meta = { ...event.meta, is_new_visitor: 1 };
     newVisitorFlagPending = false;
     newVisitorFlagInQueue = true;
   }
   return event;
 }
 
+let flushFailures = 0;
+let inFlightBatches = [];
 function flushBatch(batch) {
   const body = JSON.stringify(batch);
+  inFlightBatches.push(batch);
+  const done = () => { inFlightBatches = inFlightBatches.filter((b) => b !== batch); };
   try {
     if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-      const blob = new Blob([body], { type: 'application/json' });
-      if (navigator.sendBeacon(ENDPOINT, blob)) return;
+      try {
+        const blob = new Blob([body], { type: 'application/json' });
+        if (navigator.sendBeacon(ENDPOINT, blob)) { done(); flushFailures = 0; return; }
+      } catch { /* fall through to fetch */ }
     }
     fetch(ENDPOINT, {
       method: 'POST',
@@ -397,18 +424,21 @@ function flushBatch(batch) {
       body,
       keepalive: true,
     }).then((res) => {
+      done();
+      if (res.status >= 400 && res.status < 500) return; // poison batch: drop
       if (!res.ok) throw new Error('track failed');
+      flushFailures = 0;
     }).catch(() => {
-      // Offline/transient failure: requeue (bounded) for the next
-      // flush instead of silently losing the batch.
-      if (mode === 'active') {
-        queue = [...batch, ...queue].slice(0, MAX_QUEUE);
-        scheduleFlush();
+      done();
+      flushFailures += 1;
+      if (mode === 'active' && flushFailures <= 5) {
+        queue = [...batch, ...queue].sort((a,b)=>(a.meta?.client_ts||0)-(b.meta?.client_ts||0)).slice(0, MAX_QUEUE);
+        if (flushTimer) { window.clearTimeout?.(flushTimer); flushTimer = null; }
+        flushTimer = window.setTimeout(() => { flushTimer = null; flushCollector(); },
+          Math.min(30000, 1500 * 2 ** flushFailures));
       }
     });
-  } catch {
-    // Silent: analytics must never break the page.
-  }
+  } catch { done(); }
 }
 
 /** Send every queued batch now (active mode only). Returns events sent. */
@@ -636,7 +666,7 @@ function installListeners() {
       if (mode === 'disabled') return;
       // Middle-click arrives as auxclick (button 1), not click; right
       // click (button 2) is not a navigation and stays unrecorded.
-      if (event.type === 'auxclick' && event.button !== 1) return;
+      if (event.type === 'auxclick' ? event.button !== 1 : (event.button != null && event.button !== 0)) return;
       if (isExcludedPathFn?.(window.location.pathname)) return;
       const element = elementInfo(event.target);
       if (!element) return;
@@ -737,6 +767,9 @@ export function startCollector(isExcludedPath) {
       // Same view instance resumes: keep its view_id so pre/post-revoke
       // scroll milestones and engagement stay one sample, not two.
       beginPage(routeKey, pathname, suspendedPage.viewId);
+      pageState.maxScrollPct = Math.max(pageState.maxScrollPct, suspendedPage.maxScrollPct || 0);
+      pageState.firedMilestones = new Set(suspendedPage.firedMilestones || []);
+      pageState.lastEmittedScrollPct = suspendedPage.lastEmittedScrollPct ?? -1;
       pageState.resumed = true;
     }
     suspendedPage = null;
@@ -760,12 +793,15 @@ export function setCollectorEnabled(enabled) {
   if (enabled) return startCollector();
   if (mode === 'disabled') return mode;
   if (pageState) {
-    suspendedPage = { routeKey: pageState.routeKey, path: pageState.path, viewId: pageState.viewId };
+    const droppedMilestones = new Set(queue
+      .filter((e) => e.event_name === 'scroll_depth' && e.meta?.view_id === pageState.viewId)
+      .map((e) => e.meta.scroll_pct));
+    suspendedPage = { routeKey: pageState.routeKey, path: pageState.path, viewId: pageState.viewId, maxScrollPct: pageState.maxScrollPct, firedMilestones: [...pageState.firedMilestones].filter((m) => !droppedMilestones.has(m)), lastEmittedScrollPct: pageState.lastEmittedScrollPct };
   }
   pageState = null;
   // A flagged first view dropped unsent by revocation must not turn
   // this visitor into a "returning" one: restore the flag.
-  if (newVisitorFlagInQueue) {
+  if (newVisitorFlagInQueue || inFlightBatches.some((b) => b.some((e) => e.meta?.is_new_visitor))) {
     newVisitorFlagPending = true;
     newVisitorFlagInQueue = false;
   }
@@ -823,7 +859,8 @@ export function collectCustomEvent(name, params = {}) {
     // its digit/hyphen runs, so ids get an id-shaped cleaner instead.
     const projectId = String(params?.project_id ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
     if (projectId) meta.project_id = projectId;
-    const fileName = String(params?.file_name ?? '')
+    const fileName = stripPhones(String(params?.file_name ?? '')
+      .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' '))
       .replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100);
     if (fileName) meta.file_name = fileName;
     if (Number.isFinite(params?.scroll_pct)) {

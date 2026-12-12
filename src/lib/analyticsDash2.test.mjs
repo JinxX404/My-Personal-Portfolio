@@ -32,8 +32,7 @@ test('geo breakdowns count distinct visitors, country_name preferred', () => {
     row({ visitor_id: 'v5', session_id: 's5', device: null }),
   ], NOW);
   assert.deepEqual(stats.topCountries, [
-    { label: 'EG', count: 1 },
-    { label: 'Egypt', count: 1 },
+    { label: 'Egypt', count: 2 },
     { label: 'Saudi Arabia', count: 1 },
   ]);
   assert.deepEqual(stats.topRegions, [
@@ -42,7 +41,7 @@ test('geo breakdowns count distinct visitors, country_name preferred', () => {
   ]);
   assert.deepEqual(stats.topCities, [
     { label: 'Cairo, Egypt', count: 1 },
-    { label: 'Giza, EG', count: 1 },
+    { label: 'Giza, Egypt', count: 1 },
     { label: 'Riyadh, Saudi Arabia', count: 1 },
   ]);
 });
