@@ -177,7 +177,7 @@ const shareInitials = (label) => String(label || '?')
   .join('') || '?';
 const DEVICE_GLYPHS = { mobile: '▯', tablet: '▭', desktop: '▢' };
 
-const ShareList = ({ title, items: rawItems = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
+const ShareList = ({ title, items: rawItems = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '', total: totalProp }) => {
   const items = safeItems(rawItems);
   const total = Number.isFinite(totalProp) ? totalProp : Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
@@ -627,20 +627,28 @@ const AnalyticsManager = () => {
 
   useEffect(() => { load(); }, [load]);
 
+  const loadedDays = RANGES.find((r) => r.id === rangeLoaded)?.days ?? activeRange.days;
   const stats = useMemo(
-    () => aggregateEvents(rows, { days: activeRange.days }),
-    [rows, activeRange.days],
+    () => aggregateEvents(rows, { days: loadedDays }),
+    [rows, loadedDays],
   );
   const prev = useMemo(
-    () => (prevRows ? aggregateEvents(prevRows, { days: activeRange.days }) : null),
-    [prevRows, activeRange.days],
+    () => (prevRows && !truncated && !prevTruncated
+      ? aggregateEvents(prevRows, { days: loadedDays }) : null),
+    [prevRows, loadedDays, truncated, prevTruncated],
   );
+  const withListTotal = (source, mapped) => {
+    if (Number.isFinite(source?.total)) {
+      Object.defineProperty(mapped, 'total', { value: source.total, enumerable: false });
+    }
+    return mapped;
+  };
   const labelClicks = useCallback(
-    (items) => items.map((item) => ({ ...item, label: scrubProjectIds(item.label, titlesById) })),
+    (items) => withListTotal(items, (items || []).map((item) => ({ ...item, label: scrubProjectIds(item.label, titlesById) }))),
     [titlesById],
   );
   const labelItems = useCallback(
-    (items) => items.map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) })),
+    (items) => withListTotal(items, (items || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))),
     [titlesById],
   );
   const scroll50 = stats.scrollDepth.find((s) => s.threshold === 50);
@@ -672,7 +680,7 @@ const AnalyticsManager = () => {
       ) : (
         <>
           {loading && loadedAt ? <p className="an-tile-hint" role="status">Refreshing…{rangeLoaded && rangeLoaded !== range ? ' showing previous range until the new one loads.' : ''}</p> : null}
-          {error && loadedAt ? <p className="an-tile-hint" role="alert">Refresh failed: {error} Showing previous data.</p> : null}
+          {error && loadedAt ? <p className="an-tile-hint" role="alert">Refresh failed: {error} Showing previous data{rangeLoaded && rangeLoaded !== range ? ' from the previous range' : ''}.</p> : null}
           {truncated ? (
             <p className="an-tile-hint">
               Showing the latest {MAX_ROWS.toLocaleString()} events in this range; older events are not counted here.

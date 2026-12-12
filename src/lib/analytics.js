@@ -87,7 +87,7 @@ export function cleanGaParams(params = {}) {
   for (const [key, value] of Object.entries(params || {})) {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(key)) continue;
     if (typeof value === 'string') {
-      const trimmed = stripPhones(value).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+      const trimmed = stripPhones(String(value).slice(0, 500)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
         .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) continue;
       clean[key] = trimmed;

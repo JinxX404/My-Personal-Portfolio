@@ -268,6 +268,7 @@ export function summarizeGaReports(reports = {}, now = new Date()) {
       topSources: barItems(reports.sources).total || 0,
       topCountries: barItems(reports.countries).total || 0,
       devices: barItems(reports.devices).total || 0,
+      truncated: ['pages','sources','countries','devices'].some((k) => (reports[k]?.rowCount || 0) > 250),
     },
     events: (() => {
       const merged = new Map();
