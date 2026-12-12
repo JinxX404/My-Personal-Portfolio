@@ -132,17 +132,58 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
   return out;
 }
 
+// Mirrors collector.js browser detection (kept identical on purpose).
+const BROWSER_RULES = [
+  // In-app webviews first: their UAs also contain Chrome/Safari tokens.
+  [/FBAN|FBAV|FB_IAB|FBIOS/i, 'Facebook (in-app)'],
+  [/Instagram/i, 'Instagram (in-app)'],
+  [/WhatsApp/i, 'WhatsApp (in-app)'],
+  [/Telegram/i, 'Telegram (in-app)'],
+  [/TikTok|musical_ly|BytedanceWebview|\btrill_/i, 'TikTok (in-app)'],
+  [/LinkedInApp/i, 'LinkedIn (in-app)'],
+  [/Twitter for (iPhone|iPad|Android)/i, 'X (in-app)'],
+  // Chromium-based browsers that embed Chrome/ in their UA.
+  [/SamsungBrowser/i, 'Samsung Internet'],
+  [/DuckDuckGo|Ddg\//i, 'DuckDuckGo'],
+  [/YaBrowser|Yandex/i, 'Yandex'],
+  [/Vivaldi/i, 'Vivaldi'],
+  [/\bArc\//i, 'Arc'],
+  [/Brave\//i, 'Brave'],
+  [/TorBrowser/i, 'Tor'],
+  [/OPR\/[^)]*GX|Opera GX/i, 'Opera GX'],
+  [/Opera Mini|OPiOS/i, 'Opera Mini'],
+  [/UCBrowser|UCWEB/i, 'UC Browser'],
+  [/MiuiBrowser|MiBrowser|XiaoMi/i, 'Mi Browser'],
+  [/HuaweiBrowser/i, 'Huawei Browser'],
+  [/QQBrowser/i, 'QQ Browser'],
+  [/Whale\//i, 'Naver Whale'],
+  [/Silk\//i, 'Amazon Silk'],
+  [/EdgA\/|EdgiOS\/|Edg\//i, 'Edge'],
+  [/OPR\/|Opera|OPT\//i, 'Opera'],
+  [/FxiOS|Firefox\//i, 'Firefox'],
+  [/Chromium\//i, 'Chromium'],
+  [/CriOS|Chrome\//i, 'Chrome'],
+  [/Safari\//i, 'Safari'],
+];
+
+/** Browser name from a user-agent string. Order matters (see rules). */
+export function browserFromUserAgent(userAgent = '') {
+  const ua = String(userAgent || '');
+  for (const [pattern, name] of BROWSER_RULES) {
+    if (pattern.test(ua)) return name;
+  }
+  return 'Other';
+}
+
 /** Device/browser/OS from a user-agent string (server-side rows, e.g.
- * /cv, where no client collector ran). Mirrors collector deviceInfo. */
+/cv, where no client collector ran). Mirrors collector deviceInfo.
+Brave cannot be told from Chrome server-side (same UA), so /cv rows
+from Brave read as Chrome; client-collected rows detect it properly. */
 export function deviceFromUserAgent(userAgent = '') {
   const ua = String(userAgent || '');
   return {
     type: /ipad|tablet/i.test(ua) ? 'tablet' : /mobi|android|iphone/i.test(ua) ? 'mobile' : 'desktop',
-    browser: /edg\//i.test(ua) ? 'Edge'
-      : /opr\/|opera/i.test(ua) ? 'Opera'
-        : /firefox\//i.test(ua) ? 'Firefox'
-          : /chrome\/|crios/i.test(ua) ? 'Chrome'
-            : /safari\//i.test(ua) ? 'Safari' : 'Other',
+    browser: browserFromUserAgent(ua),
     os: /windows/i.test(ua) ? 'Windows'
       : /android/i.test(ua) ? 'Android'
         : /iphone|ipad|ios/i.test(ua) ? 'iOS'
