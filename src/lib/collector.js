@@ -101,24 +101,58 @@ export function parseUtm(search = '') {
   return utm;
 }
 
-export function deviceInfo(userAgent = '', screenWidth = 0) {
+const BROWSER_RULES = [
+  // In-app webviews first: their UAs also contain Chrome/Safari tokens.
+  [/FBAN|FBAV|FB_IAB|FBIOS/i, 'Facebook (in-app)'],
+  [/Instagram/i, 'Instagram (in-app)'],
+  [/WhatsApp/i, 'WhatsApp (in-app)'],
+  [/Telegram/i, 'Telegram (in-app)'],
+  [/TikTok|musical_ly|BytedanceWebview|\btrill_/i, 'TikTok (in-app)'],
+  [/LinkedInApp/i, 'LinkedIn (in-app)'],
+  [/Twitter for (iPhone|iPad|Android)/i, 'X (in-app)'],
+  // Chromium-based browsers that embed Chrome/ in their UA.
+  [/SamsungBrowser/i, 'Samsung Internet'],
+  [/DuckDuckGo|Ddg\//i, 'DuckDuckGo'],
+  [/YaBrowser|Yandex/i, 'Yandex'],
+  [/Vivaldi/i, 'Vivaldi'],
+  [/\bArc\//i, 'Arc'],
+  [/Brave\//i, 'Brave'],
+  [/TorBrowser/i, 'Tor'],
+  [/OPR\/[^)]*GX|Opera GX/i, 'Opera GX'],
+  [/Opera Mini|OPiOS/i, 'Opera Mini'],
+  [/UCBrowser|UCWEB/i, 'UC Browser'],
+  [/MiuiBrowser|MiBrowser|XiaoMi/i, 'Mi Browser'],
+  [/HuaweiBrowser/i, 'Huawei Browser'],
+  [/QQBrowser/i, 'QQ Browser'],
+  [/Whale\//i, 'Naver Whale'],
+  [/Silk\//i, 'Amazon Silk'],
+  [/EdgA\/|EdgiOS\/|Edg\//i, 'Edge'],
+  [/OPR\/|Opera|OPT\//i, 'Opera'],
+  [/FxiOS|Firefox\//i, 'Firefox'],
+  [/Chromium\//i, 'Chromium'],
+  [/CriOS|Chrome\//i, 'Chrome'],
+  [/Safari\//i, 'Safari'],
+];
+
+/** Browser name from a user-agent string. Order matters (see rules). */
+export function browserFromUserAgent(userAgent = '') {
+  const ua = String(userAgent || '');
+  for (const [pattern, name] of BROWSER_RULES) {
+    if (pattern.test(ua)) return name;
+  }
+  return 'Other';
+}
+
+export function deviceInfo(userAgent = '', screenWidth = 0, hints = {}) {
   const ua = String(userAgent);
   const type = /ipad|tablet/i.test(ua)
     ? 'tablet'
     : /mobi|android|iphone/i.test(ua)
       ? 'mobile'
       : 'desktop';
-  const browser = /edg\//i.test(ua)
-    ? 'Edge'
-    : /opr\/|opera/i.test(ua)
-      ? 'Opera'
-      : /firefox\//i.test(ua)
-        ? 'Firefox'
-        : /chrome\/|crios/i.test(ua)
-          ? 'Chrome'
-          : /safari\//i.test(ua)
-            ? 'Safari'
-            : 'Other';
+  // Brave hides behind a Chrome UA; navigator.brave is its client-side
+  // tell (passed in as a hint so this stays pure/testable).
+  const browser = hints?.brave ? 'Brave' : browserFromUserAgent(ua);
   const os = /windows/i.test(ua)
     ? 'Windows'
     : /android/i.test(ua)
@@ -290,6 +324,7 @@ function snapshotContext(pathInput) {
     device: deviceInfo(
       typeof navigator !== 'undefined' ? navigator.userAgent : '',
       window.screen?.width,
+      { brave: typeof navigator !== 'undefined' && Boolean(navigator.brave) },
     ),
   };
 }

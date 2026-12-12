@@ -211,5 +211,8 @@ test('dashboard GA history section is wired', async () => {
   assert.ok(manager.includes('Google Analytics history'));
   assert.ok(manager.includes('/.netlify/functions/ga-history'));
   assert.ok(manager.includes('GA_SERVICE_ACCOUNT_JSON'));
-  assert.ok(manager.includes('<GaHistorySection />'));
+  assert.ok(manager.includes('<GaHistorySection titlesById={titlesById} />'),
+    'GA section receives project titles so GA top pages show names, not UUIDs');
+  assert.ok(manager.includes('projectPathLabel(item.label, titlesById)'),
+    'GA top page paths are labelled through projectPathLabel');
 });

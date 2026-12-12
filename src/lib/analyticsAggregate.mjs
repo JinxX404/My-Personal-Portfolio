@@ -431,17 +431,46 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
 
 /**
  * Human label for a stored path: /projects/<uuid> is a project detail
- * page, so show the project title with the path as secondary text
- * instead of a meaningless id. Unknown ids fall back to a short id.
- * `titlesById` is a Map or plain object of id -> title. Pure.
+ * page, so show the project title only. The raw id/path is never
+ * returned (owner: no UUID anywhere in the dashboard, including
+ * secondary text and tooltips). Unknown ids fall back to "Project".
+ * Handles GA paths with query/hash. `titlesById` is a Map or plain
+ * object of id -> title. Pure.
  */
+const titleFor = (titlesById, id) => {
+  const title = titlesById instanceof Map ? titlesById.get(id) : titlesById?.[id];
+  return typeof title === 'string' && title.trim() ? title.trim() : '';
+};
+
 export function projectPathLabel(path, titlesById) {
   const raw = String(path || '');
-  const match = raw.match(/^(\/ar)?\/projects\/([^/]+)\/?$/);
-  if (!match) return { label: raw || '/', sub: '' };
-  const id = match[2];
-  const title = titlesById instanceof Map ? titlesById.get(id) : titlesById?.[id];
+  const match = raw.match(/^(\/ar)?\/projects\/([^/?#]+)\/?(?:[?#].*)?$/);
+  if (!match) return { label: scrubProjectIds(raw || '/', titlesById), sub: '' };
+  const title = titleFor(titlesById, match[2]);
   const langPrefix = match[1] ? ' (AR)' : '';
-  if (title) return { label: `Project: ${title}${langPrefix}`, sub: raw };
-  return { label: `Project ${id.slice(0, 8)}…${langPrefix}`, sub: raw };
+  return { label: title ? `Project: ${title}${langPrefix}` : `Project${langPrefix}`, sub: '' };
+}
+
+const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
+
+/**
+ * Replace every project reference inside free text (clicked-element
+ * labels, hrefs, referrers, recent feed) with the project title, and
+ * any bare UUID with its title or "Project". Guarantees no UUID is
+ * ever rendered. Pure.
+ */
+export function scrubProjectIds(text, titlesById) {
+  let out = String(text ?? '');
+  // Full or partial project URLs/paths first, so the whole reference
+  // collapses to the title instead of leaving a dangling prefix.
+  out = out.replace(
+    /(?:https?:\/\/[^\s/]+)?(\/ar)?\/projects\/([A-Za-z0-9-]{8,})(?:\/?(?:[?#][^\s]*)?)?/g,
+    (match, ar, id) => {
+      const title = titleFor(titlesById, id);
+      const langPrefix = ar ? ' (AR)' : '';
+      return title ? `Project: ${title}${langPrefix}` : `Project${langPrefix}`;
+    },
+  );
+  out = out.replace(UUID_RE, (id) => titleFor(titlesById, id) || 'Project');
+  return out;
 }

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
 import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
-import { aggregateEvents, projectPathLabel } from 'lib/analyticsAggregate.mjs';
+import { aggregateEvents, projectPathLabel, scrubProjectIds } from 'lib/analyticsAggregate.mjs';
 
 // Admin analytics (issue #91): phase 1 is everything the own collector
 // recorded — visits, views, every click, sources, devices — aggregated
@@ -15,7 +15,8 @@ import { aggregateEvents, projectPathLabel } from 'lib/analyticsAggregate.mjs';
 // clicked / referrers, journey cards, hourly heatmap, then every
 // remaining breakdown. Nothing from the old dashboard is dropped.
 // Project detail paths (/projects/<uuid>) are labelled with the
-// project title; the raw path stays as secondary text.
+// project title only; no UUID is ever rendered anywhere (owner rule),
+// including secondary text and tooltips.
 
 const RANGES = [
   { id: 'today', label: 'Today', days: 1 },
@@ -77,9 +78,8 @@ const BarList = ({ title, items = [], empty = 'Nothing yet' }) => {
       {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item, i) => (
         <div key={`${item.label}-${i}`} className="an-bar-row">
           <div className="an-bar-head">
-            <span className="an-bar-label" title={item.sub || item.label}>
+            <span className="an-bar-label" title={item.label}>
               {item.label}
-              {item.sub ? <span className="an-bar-sub">{item.sub}</span> : null}
             </span>
             <strong>{num(item.count)}</strong>
           </div>
@@ -205,7 +205,7 @@ const SplitTile = ({ label, aLabel, aValue, bLabel, bValue }) => {
 };
 
 // Phase 2: GA4 history via the admin-only ga-history function.
-const GaHistorySection = () => {
+const GaHistorySection = ({ titlesById }) => {
   const [state, setState] = useState({ status: 'loading', data: null, error: null });
   const loadSeqRef = useRef(0);
 
@@ -277,7 +277,7 @@ const GaHistorySection = () => {
           </div>
           <DayChart perDay={perDay} title="GA daily views" dashedLabel="events" />
           <div className="an-grid">
-            <BarList title="GA top pages (views)" items={data.topPages || []} empty="No GA page data yet" />
+            <BarList title="GA top pages (views)" items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
             <BarList title="GA sources (sessions)" items={data.topSources || []} empty="No GA source data yet" />
             <BarList title="GA countries (users)" items={data.topCountries || []} empty="No GA country data yet" />
             <BarList title="GA devices (users)" items={data.devices || []} empty="No GA device data yet" />
@@ -289,7 +289,9 @@ const GaHistorySection = () => {
   );
 };
 
-const recentDetail = (row, titlesById) => {
+const recentDetail = (row, titlesById) => scrubProjectIds(recentDetailRaw(row, titlesById), titlesById);
+
+const recentDetailRaw = (row, titlesById) => {
   const pathLabel = projectPathLabel(row.path, titlesById).label;
   if (row.event_type === 'click') {
     return `${row.element?.text || row.element?.href || 'click'}${row.element?.href ? ` → ${row.element.href}` : ''} · ${pathLabel}`;
@@ -338,12 +340,23 @@ const AnalyticsManager = () => {
     }
     try {
       const supabase = await getSupabase();
-      // Project titles for /projects/<id> labels; failure just means
-      // short-id labels, never a broken dashboard.
-      supabase.from('projects').select('id,title,title_ar').then(({ data }) => {
-        if (seq !== loadSeqRef.current || !Array.isArray(data)) return;
-        setTitlesById(new Map(data.map((p) => [p.id, p.title || p.title_ar || ''])));
-      }).catch(() => {});
+      // Project titles for /projects/<id> labels. Awaited with retries
+      // so names are present before rows render; total failure falls
+      // back to plain "Project" labels, never UUIDs.
+      const loadTitles = async () => {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const { data, error: titlesError } = await supabase
+              .from('projects').select('id,title,title_ar');
+            if (!titlesError && Array.isArray(data) && data.length) {
+              return new Map(data.map((p) => [p.id, p.title || p.title_ar || '']));
+            }
+          } catch { /* retry below */ }
+          if (attempt < 2) await new Promise((resolve) => { setTimeout(resolve, 400 * (attempt + 1)); });
+        }
+        return null;
+      };
+      const titlesPromise = loadTitles();
       let query = supabase
         .from('analytics_events')
         .select('created_at,event_type,event_name,path,lang,session_id,visitor_id,referrer,utm,device,element,meta')
@@ -359,9 +372,10 @@ const AnalyticsManager = () => {
         fetchStart.setDate(fetchStart.getDate() - activeRange.days);
         query = query.gte('created_at', fetchStart.toISOString());
       }
-      const { data, error: queryError } = await query;
+      const [{ data, error: queryError }, titles] = await Promise.all([query, titlesPromise]);
       if (queryError) throw queryError;
       if (seq !== loadSeqRef.current) return;
+      if (titles) setTitlesById(titles);
       const fetched = data || [];
       const isTruncated = fetched.length > MAX_ROWS;
       setTruncated(isTruncated);
@@ -399,13 +413,7 @@ const AnalyticsManager = () => {
     [prevRows, activeRange.days],
   );
   const labelClicks = useCallback(
-    (items) => items.map((item) => ({
-      ...item,
-      label: item.label.replace(
-        /\/projects\/([A-Za-z0-9-]{8,})/g,
-        (match, id) => projectPathLabel(`/projects/${id}`, titlesById).label,
-      ),
-    })),
+    (items) => items.map((item) => ({ ...item, label: scrubProjectIds(item.label, titlesById) })),
     [titlesById],
   );
   const labelItems = useCallback(
@@ -532,7 +540,7 @@ const AnalyticsManager = () => {
                 </div>
                 <div>
                   <p className="an-tile-label">Specific sources (sessions)</p>
-                  {stats.trafficSources.map((item, i) => (
+                  {labelClicks(stats.trafficSources).map((item, i) => (
                     <div key={`${item.label}-${i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
                       <span className="an-bar-label" title={item.label}>{item.label}</span>
                       <strong>{num(item.count)}</strong>
@@ -561,7 +569,7 @@ const AnalyticsManager = () => {
                 ))}
               <p className="an-tile-label" style={{ marginTop: 14 }}>Referrers (sessions)</p>
               {stats.topReferrers.length === 0 ? <p className="an-tile-hint">Nothing yet</p>
-                : stats.topReferrers.slice(0, 5).map((item, i) => (
+                : labelClicks(stats.topReferrers).slice(0, 5).map((item, i) => (
                   <div key={`${item.label}-${i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
                     <span className="an-bar-label" title={item.label}>{item.label}</span>
                     <strong>{num(item.count)}</strong>
@@ -579,7 +587,7 @@ const AnalyticsManager = () => {
                   <div key={`${s.first}-${i}`} className="an-journey">
                     <p className="an-tile-label">
                       {formatWhen(s.first)}
-                      {s.source ? ` · ${s.source.channel === 'Direct/unknown' ? 'Direct/unknown' : `${s.source.source} · ${s.source.channel}`}` : ''}
+                      {s.source ? ` · ${s.source.channel === 'Direct/unknown' ? 'Direct/unknown' : `${scrubProjectIds(s.source.source, titlesById)} · ${s.source.channel}`}` : ''}
                     </p>
                     <p className="an-journey-path">
                       {s.pages.map((path) => projectPathLabel(path, titlesById).label).join(' → ') || '(no page view)'}
@@ -593,7 +601,7 @@ const AnalyticsManager = () => {
 
           <div className="an-grid">
             <BarList title="Top clicked elements" items={labelClicks(stats.topClicks)} />
-            <BarList title="Referrers (sessions)" items={stats.topReferrers} />
+            <BarList title="Referrers (sessions)" items={labelClicks(stats.topReferrers)} />
             <BarList title="Devices (visitors)" items={stats.devices} />
             <BarList title="Browsers" items={stats.browsers} />
             <BarList title="Operating systems" items={stats.operatingSystems} />
@@ -608,7 +616,7 @@ const AnalyticsManager = () => {
               items={stats.projectLinks.map((item) => {
                 const [kind, id] = item.label.split(' · ');
                 return id
-                  ? { ...item, label: `${kind} · ${projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, '')}`, sub: id }
+                  ? { ...item, label: `${kind} · ${projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, '')}` }
                   : item;
               })}
               empty="No demo/repo clicks yet"
@@ -649,7 +657,7 @@ const AnalyticsManager = () => {
           </div>
         </>
       )}
-      <GaHistorySection />
+      <GaHistorySection titlesById={titlesById} />
     </div>
   );
 };

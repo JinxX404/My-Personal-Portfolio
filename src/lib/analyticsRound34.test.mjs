@@ -524,12 +524,12 @@ test('round5/redesign: project id paths resolve to titles', async () => {
   const titles = new Map([['11111111-1111-4111-8111-111111111111', 'Alpha Project']]);
   assert.deepEqual(
     projectPathLabel('/projects/11111111-1111-4111-8111-111111111111', titles),
-    { label: 'Project: Alpha Project', sub: '/projects/11111111-1111-4111-8111-111111111111' },
+    { label: 'Project: Alpha Project', sub: '' },
   );
   assert.equal(projectPathLabel('/ar/projects/11111111-1111-4111-8111-111111111111', titles).label,
     'Project: Alpha Project (AR)');
   assert.equal(projectPathLabel('/projects/99999999-9999-4999-8999-999999999999', titles).label,
-    'Project 99999999…', 'unknown id falls back to short id');
+    'Project', 'unknown id falls back to plain Project, never a UUID');
   assert.deepEqual(projectPathLabel('/projects', titles), { label: '/projects', sub: '' },
     'the list page stays itself, distinct from detail pages');
   assert.deepEqual(projectPathLabel('/', null), { label: '/', sub: '' });
