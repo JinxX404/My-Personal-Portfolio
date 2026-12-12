@@ -36,7 +36,20 @@ function cleanHref(value) {
   if (typeof value !== 'string' || !value) return '';
   if (value.startsWith('mailto:')) return 'mailto:';
   if (value.startsWith('tel:')) return 'tel:';
-  return clean(value, 300);
+  // Only http(s)/same-site paths survive; query+hash are dropped so
+  // tokens/emails in URLs are never stored, and javascript:/data:
+  // hrefs cannot reach the dashboard. wa.me/<phone> collapses to origin.
+  try {
+    const url = new URL(value, 'https://moatazz.site');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    if (url.hostname === 'wa.me' || url.hostname.endsWith('whatsapp.com')) return url.origin;
+    if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
+      return clean(url.pathname, 300);
+    }
+    return clean(`${url.origin}${url.pathname}`, 300);
+  } catch {
+    return '';
+  }
 }
 
 function cleanJsonObject(value, allowedKeys, maxValue = 120) {
@@ -64,7 +77,7 @@ export function sanitizeEvents(payload) {
     if (!item || typeof item !== 'object') continue;
     const eventType = EVENT_TYPES.has(item.event_type) ? item.event_type : null;
     if (!eventType) continue;
-    const path = clean(item.path, 300);
+    const path = clean(String(item.path || '').split(/[?#]/)[0], 300);
     // Never record admin/login activity, even if a client sends it.
     if (/^\/(ar\/)?(admin|login|forgot-password)(\/|$)/.test(path)) continue;
     rows.push({
@@ -97,6 +110,21 @@ export default async (req) => {
     return new Response(null, { status: 400 });
   }
 
+  // Browsers always send Origin on POST; reject cross-origin browser
+  // posts so other sites cannot inject events into the dashboard.
+  // (Non-browser clients can fake it — flood risk is bounded by the
+  // batch/body caps and RLS constraints, not eliminated.)
+  const origin = req.headers.get('origin');
+  if (origin) {
+    try {
+      const host = new URL(origin).hostname;
+      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1'].includes(host)) {
+        return new Response(null, { status: 204 });
+      }
+    } catch {
+      return new Response(null, { status: 204 });
+    }
+  }
   const rows = sanitizeEvents(payload);
   if (!rows.length) return new Response(null, { status: 204 });
 

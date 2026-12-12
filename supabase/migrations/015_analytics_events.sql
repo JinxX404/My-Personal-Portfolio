@@ -73,3 +73,33 @@ CREATE POLICY "Admins can delete analytics events"
 REVOKE ALL ON TABLE public.analytics_events FROM anon;
 GRANT INSERT ON TABLE public.analytics_events TO anon;
 GRANT SELECT, INSERT, DELETE ON TABLE public.analytics_events TO authenticated;
+
+-- Hardening (deep review 2026-12-12): anon can INSERT directly via
+-- PostgREST, bypassing the track function's caps, so bound jsonb sizes
+-- in the DB and force server-side id/created_at (no backdated or
+-- future-dated spam rows distorting the dashboard).
+ALTER TABLE public.analytics_events
+  ADD CONSTRAINT analytics_events_jsonb_size CHECK (
+    pg_column_size(utm) <= 1024
+    AND pg_column_size(device) <= 1024
+    AND pg_column_size(element) <= 1024
+    AND pg_column_size(meta) <= 1024
+  ),
+  ADD CONSTRAINT analytics_events_referrer_len CHECK (char_length(referrer) <= 300),
+  ADD CONSTRAINT analytics_events_lang_len CHECK (char_length(lang) <= 10);
+
+CREATE OR REPLACE FUNCTION public.analytics_events_force_server_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.id := gen_random_uuid();
+  NEW.created_at := now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS analytics_events_force_server_fields ON public.analytics_events;
+CREATE TRIGGER analytics_events_force_server_fields
+  BEFORE INSERT ON public.analytics_events
+  FOR EACH ROW EXECUTE FUNCTION public.analytics_events_force_server_fields();

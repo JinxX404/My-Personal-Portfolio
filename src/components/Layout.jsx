@@ -125,9 +125,11 @@ const Layout = ({ children }) => {
     if (!shouldLoadAnalytics({ consentRequired, consent })) return;
     startCollector(isAnalyticsExcludedPath);
     const route = location.pathname + location.search;
-    const key = `${route}|${consent || ''}`;
-    if (collectedRef.current === key) return;
-    collectedRef.current = key;
+    // Key on route only: a consent change must not re-count the same
+    // view. When consent was required and missing, this effect returned
+    // above without setting the ref, so accepting still collects once.
+    if (collectedRef.current === route) return;
+    collectedRef.current = route;
     collectPageView(route);
   }, [settingsReady, analyticsOff, consentRequired, consent, location.pathname, location.search]);
 

@@ -2,10 +2,13 @@
 // Input: analytics_events rows (see migration 015). No DOM, no fetch,
 // so node tests cover every number the dashboard shows.
 
+// Local calendar day (owner reads the dashboard in Egypt time; UTC
+// bucketing shifted late-evening activity into the next day).
 const dayKey = (value) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toISOString().slice(0, 10);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
 function topCounts(rows, keyOf, limit = 10) {
@@ -21,10 +24,12 @@ function topCounts(rows, keyOf, limit = 10) {
     .slice(0, limit);
 }
 
+// CV button fires custom cv_download (its href is the PDF, not /cv);
+// shared /cv links are plain clicks. Counting both, once each.
 const isCvClick = (row) =>
-  row.event_type === 'click' &&
-  ((row.element?.href || '').split(/[?#]/)[0].endsWith('/cv') ||
-    row.event_name === 'cv_download');
+  (row.event_type === 'custom' && row.event_name === 'cv_download') ||
+  (row.event_type === 'click' &&
+    (row.element?.href || '').split(/[?#]/)[0].endsWith('/cv'));
 
 const isContactClick = (row) => {
   if (row.event_type !== 'click') return false;
@@ -67,8 +72,8 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   if (days > 0) {
     perDay = [];
     for (let i = days - 1; i >= 0; i -= 1) {
-      const date = new Date(now.getTime() - i * 86400000);
-      const key = date.toISOString().slice(0, 10);
+      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = dayKey(date);
       const entry = byDay.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() };
       perDay.push({ day: key, views: entry.views, clicks: entry.clicks, visitors: entry.visitors.size });
     }

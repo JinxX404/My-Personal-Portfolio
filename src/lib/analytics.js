@@ -8,6 +8,7 @@
 // values that look like an email address or a phone number are dropped.
 
 import { isAnalyticsExcludedPath } from './pageMeta.js';
+import { collectCustomEvent } from './collector.js';
 
 /**
  * Decides which routes the manual page_view effect in Layout.jsx sends.
@@ -68,8 +69,12 @@ export function fileNameFromUrl(href) {
  */
 export function trackEvent(name, params = {}) {
   if (typeof window === 'undefined') return false;
-  if (typeof window.gtag !== 'function') return false;
   if (isAnalyticsExcludedPath(window.location.pathname)) return false;
+  // Own collector (issue #91) gets the same named events so dashboard
+  // KPIs (leads, CV) are real; no-op until the collector's consent /
+  // excluded-path gates let it start. Independent of gtag loading.
+  collectCustomEvent(name);
+  if (typeof window.gtag !== 'function') return false;
   const clean = {};
   for (const [key, value] of Object.entries(params || {})) {
     if (typeof value === 'string') {

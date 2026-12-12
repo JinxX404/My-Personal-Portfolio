@@ -37,7 +37,7 @@ test('track endpoint sanitizes batches and drops admin paths', () => {
   ]);
   assert.equal(rows.length, 3);
   assert.equal(rows[0].device.evil, undefined);
-  assert.equal(rows[1].element.href, 'https://wa.me/201001234567');
+  assert.equal(rows[1].element.href, 'https://wa.me'); // phone number never stored
   assert.equal(rows[2].element.text, undefined);
   assert.equal(rows[2].element.href, 'mailto:');
   assert.deepEqual(sanitizeEvents('nope'), []);
@@ -82,4 +82,25 @@ test('dashboard route, nav and collector gates are wired', async () => {
   assert.ok(migration.includes('public.is_admin()'), 'admin-only read policy');
   assert.ok(migration.includes('GRANT INSERT ON TABLE public.analytics_events TO anon'), 'anon insert only');
   assert.ok(!migration.includes('GRANT SELECT ON TABLE public.analytics_events TO anon'), 'anon cannot read');
+});
+
+test('review hardening: dangerous hrefs, query strings, wa.me numbers dropped', () => {
+  assert.equal(sanitizeHref('javascript:alert(1)'), '');
+  assert.equal(sanitizeHref('data:text/html;base64,x'), '');
+  assert.equal(sanitizeHref('https://wa.me/201001234567?text=hi'), 'https://wa.me');
+  assert.equal(sanitizeHref('https://example.com/p?token=secret#x'), 'https://example.com/p');
+  const rows = sanitizeEvents([
+    { event_type: 'page_view', path: '/projects?token=abc#frag', referrer: 'https://google.com/search?q=a@b.com', element: { href: 'javascript:alert(1)' } },
+    { event_type: 'custom', event_name: 'generate_lead', path: '/' },
+  ]);
+  assert.equal(rows[0].path, '/projects');
+  assert.equal(rows[0].referrer, 'https://google.com/search');
+  assert.equal(rows[0].element.href, undefined);
+  assert.equal(rows[1].event_name, 'generate_lead');
+  const stats = aggregateEvents([
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'custom', event_name: 'generate_lead', path: '/', visitor_id: 'v1', session_id: 's1' },
+    { created_at: '2026-12-12T10:01:00Z', event_type: 'custom', event_name: 'cv_download', path: '/', visitor_id: 'v1', session_id: 's1' },
+  ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.equal(stats.leads, 1);
+  assert.equal(stats.cvDownloads, 1);
 });

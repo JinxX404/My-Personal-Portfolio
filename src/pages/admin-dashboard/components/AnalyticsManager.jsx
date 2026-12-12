@@ -105,8 +105,9 @@ const AnalyticsManager = () => {
         .order('created_at', { ascending: false })
         .limit(MAX_ROWS);
       if (activeRange.days > 0) {
-        const since = new Date(Date.now() - (activeRange.days - 1) * 86400000);
-        since.setUTCHours(0, 0, 0, 0);
+        const since = new Date();
+        since.setHours(0, 0, 0, 0);
+        since.setDate(since.getDate() - (activeRange.days - 1));
         query = query.gte('created_at', since.toISOString());
       }
       const { data, error: queryError } = await query;

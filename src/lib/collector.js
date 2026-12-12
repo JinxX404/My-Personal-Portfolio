@@ -31,12 +31,15 @@ export function sanitizeHref(href) {
   if (href.startsWith('tel:')) return 'tel:';
   try {
     const url = new URL(href, 'https://moatazz.site');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    // wa.me/<phone> and api.whatsapp.com/send?phone= embed the number.
+    if (url.hostname === 'wa.me' || url.hostname.endsWith('whatsapp.com')) return url.origin;
     if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
       return url.pathname.slice(0, 300);
     }
     return `${url.origin}${url.pathname}`.slice(0, 300);
   } catch {
-    return href.slice(0, 300);
+    return '';
   }
 }
 
@@ -126,7 +129,7 @@ function baseEvent() {
   return {
     ...getIdentity(),
     path: window.location.pathname.slice(0, 300),
-    lang: window.location.pathname.startsWith('/ar') ? 'ar' : 'en',
+    lang: /^\/ar(\/|$)/.test(window.location.pathname) ? 'ar' : 'en',
     referrer: sanitizeHref(document.referrer || ''),
     utm: parseUtm(window.location.search),
     device: deviceInfo(navigator.userAgent, window.screen?.width),
@@ -135,7 +138,12 @@ function baseEvent() {
 
 export function flushCollector() {
   if (!queue.length || typeof window === 'undefined') return;
-  const batch = queue.splice(0, MAX_BATCH);
+  // Drain every queued batch: pagehide may be the last chance to send.
+  while (queue.length > MAX_BATCH) flushBatch(queue.splice(0, MAX_BATCH));
+  flushBatch(queue.splice(0, MAX_BATCH));
+}
+
+function flushBatch(batch) {
   const body = JSON.stringify(batch);
   try {
     if (navigator.sendBeacon) {
@@ -165,7 +173,9 @@ export function collectPageView(path) {
     ...baseEvent(),
     event_type: 'page_view',
     event_name: 'page_view',
-    path: String(path || window.location.pathname).slice(0, 300),
+    // Query strings can carry tokens/emails and fragment top-pages;
+    // utm params are captured separately in baseEvent.
+    path: String(path || window.location.pathname).split(/[?#]/)[0].slice(0, 300),
     meta: { title: cleanText(document.title, 120) },
   });
   // Page views flush soon so the dashboard feed feels live; clicks batch.
@@ -221,4 +231,21 @@ export function startCollector(isExcludedPath) {
     if (document.visibilityState === 'hidden') flushCollector();
   });
   window.addEventListener('pagehide', flushCollector);
+}
+
+/**
+ * Record a named custom event (generate_lead, cv_download, ...).
+ * No-op until startCollector ran, so the consent/excluded gates that
+ * guard startCollector guard these too. Params are allowlisted by the
+ * track endpoint (meta.title only today); name is length-capped there.
+ */
+export function collectCustomEvent(name) {
+  if (!started || typeof window === 'undefined') return;
+  enqueue({
+    ...baseEvent(),
+    event_type: 'custom',
+    event_name: cleanText(String(name || ''), 80) || 'custom',
+    meta: {},
+  });
+  window.setTimeout(flushCollector, 800);
 }
