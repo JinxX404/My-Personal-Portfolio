@@ -623,14 +623,14 @@ html.dark .a-site select {
 .an-split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 10px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .an-split-a { background: var(--an-accent); }
 .an-split-b { background: color-mix(in srgb, var(--ink) 28%, transparent); }
-.an-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.an-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
 .an-bar-row { margin-bottom: 10px; }
 .an-bar-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ink); }
 .an-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-bar-sub { display: block; font-size: 11px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .an-bar-track { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 10%, transparent); margin-top: 4px; }
 .an-bar-fill { height: 6px; border-radius: 3px; background: var(--an-accent); }
-.an-journeys { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.an-journeys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px; }
 .an-journey { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--bg); min-width: 0; }
 .an-journey-path { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; line-height: 1.5; }
 .an-heat { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }

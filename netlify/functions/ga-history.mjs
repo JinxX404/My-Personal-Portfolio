@@ -196,7 +196,7 @@ const mergePageItems = (items) => {
   // sum, users take the max (distinct users cannot be summed).
   const merged = new Map();
   for (const item of items) {
-    const label = String(item.label || '/').split(/[?#]/)[0].replace(/(.)\/+$/, '$1') || '/';
+    const label = (String(item.label || '/').split(/[?#]/)[0].replace(/(.)\/+$/, '$1') || '/').toLowerCase();
     const existing = merged.get(label);
     if (existing) {
       existing.count += item.count;
@@ -234,13 +234,19 @@ export function summarizeGaReports(reports, now = new Date()) {
     topSources: barItems(reports.sources),
     topCountries: barItems(reports.countries),
     devices: barItems(reports.devices),
-    events: reportRows(reports.events)
-      .map((row) => ({
-        label: row.dims[0] || '(not set)',
-        method: row.dims[1] || '',
-        count: row.metrics[0] || 0,
-      }))
-      .filter((item) => item.count > 0),
+    events: (() => {
+      const merged = new Map();
+      for (const row of reportRows(reports.events)) {
+        const label = row.dims[0] || '(not set)';
+        const method = row.dims[1] && row.dims[1] !== '(not set)' ? row.dims[1] : '';
+        const key = `${label}\u0000${method}`;
+        const existing = merged.get(key);
+        if (existing) existing.count += row.metrics[0] || 0;
+        else merged.set(key, { label, method, count: row.metrics[0] || 0 });
+      }
+      return [...merged.values()].filter((item) => item.count > 0)
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    })(),
   };
 }
 
@@ -402,7 +408,7 @@ export function createHandler({
     if (req.method !== 'GET') return jsonResponse(405, { error: 'Method not allowed.' });
 
     const auth = req.headers.get('authorization') || '';
-    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    const token = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : '';
     const supabaseUrl = (env('VITE_SUPABASE_URL') || env('SUPABASE_URL')).replace(/\/+$/, '');
     const anonKey = env('VITE_SUPABASE_ANON_KEY') || env('SUPABASE_ANON_KEY');
     const verified = await verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token });
@@ -467,6 +473,9 @@ export function createHandler({
       cache.set(propertyId, { at: now(), body });
       return jsonResponse(200, body);
     } catch {
+      // Serve the last good payload stale rather than blanking the
+      // section on a transient Google failure.
+      if (cached) return jsonResponse(200, { ...cached.body, stale: true });
       // Sanitized: never echo Google/Supabase error bodies or secrets.
       return jsonResponse(502, {
         configured: true,

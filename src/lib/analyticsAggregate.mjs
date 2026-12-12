@@ -44,7 +44,8 @@ export function cairoDayStartMs(now = new Date(), daysAgo = 0) {
 function topCountsDistinct(rows, keyOf, distinctOf, limit = 250) {
   const seen = new Map();
   for (const row of rows) {
-    const key = keyOf(row);
+    const rawKey = keyOf(row);
+    const key = typeof rawKey === 'string' ? rawKey : rawKey == null ? '' : String(rawKey);
     const distinct = distinctOf(row);
     if (!key || !distinct) continue;
     if (!seen.has(key)) seen.set(key, new Set());
@@ -59,7 +60,8 @@ function topCountsDistinct(rows, keyOf, distinctOf, limit = 250) {
 function topCounts(rows, keyOf, limit = 250) {
   const counts = new Map();
   for (const row of rows) {
-    const key = keyOf(row);
+    const rawKey = keyOf(row);
+    const key = typeof rawKey === 'string' ? rawKey : rawKey == null ? '' : String(rawKey);
     if (!key) continue;
     counts.set(key, (counts.get(key) || 0) + 1);
   }
@@ -122,7 +124,7 @@ const metaNumber = (value) => {
 
 const isContactClick = (row) => {
   if (row.event_type !== 'click') return false;
-  const href = row.element?.href || '';
+  const href = String(row.element?.href || '').trim().toLowerCase();
   return (
     href.startsWith('mailto:') ||
     href.startsWith('tel:') ||
@@ -131,7 +133,10 @@ const isContactClick = (row) => {
     href === 'https://api.whatsapp.com' ||
     href.startsWith('https://api.whatsapp.com/') ||
     href === 'https://whatsapp.com' ||
-    href.startsWith('https://whatsapp.com/')
+    href.startsWith('https://whatsapp.com/') ||
+    href === 'https://www.whatsapp.com' ||
+    href.startsWith('https://www.whatsapp.com/') ||
+    href.startsWith('whatsapp://')
   );
   // Custom contact_click events mirror these same anchor clicks, so
   // counting them too would double every WhatsApp/email tap.
@@ -244,8 +249,17 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
   } else if (byDay.size) {
     // Zero-fill gaps: sparse days otherwise compress the chart's time
-    // axis and inflate the daily average.
+    // axis and inflate the daily average. Cap the fill: a corrupt or
+    // backdated row decades away must not build a 47k-point series.
     const keys = [...byDay.keys()].sort();
+    const spanDays = (Date.parse(`${keys[keys.length - 1]}T12:00:00Z`)
+      - Date.parse(`${keys[0]}T12:00:00Z`)) / 86400000;
+    if (spanDays > 400) {
+      perDay = keys.map((key) => {
+        const entry = byDay.get(key);
+        return { day: key, views: entry.views, clicks: entry.clicks, visitors: entry.visitors.size };
+      });
+    } else {
     perDay = [];
     const start = Date.parse(`${keys[0]}T12:00:00Z`);
     const end = Date.parse(`${keys[keys.length - 1]}T12:00:00Z`);
@@ -254,19 +268,20 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       const entry = byDay.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() };
       perDay.push({ day: key, views: entry.views, clicks: entry.clicks, visitors: entry.visitors.size });
     }
+    }
   } else {
     perDay = [];
   }
 
   const langCounts = { en: 0, ar: 0, other: 0 };
   for (const row of views) {
-    if (row.lang === 'ar' || /^\/ar(\/|$)/.test(row.path || '')) langCounts.ar += 1;
-    else if (row.lang === 'en' || row.path) langCounts.en += 1;
+    if (row.lang === 'ar' || /^\/ar(\/|$)/i.test(String(row.path || ''))) langCounts.ar += 1;
+    else if (row.lang === 'en' || !row.lang) langCounts.en += 1;
     else langCounts.other += 1;
   }
 
   const referrerHost = (row) => {
-    const ref = row.referrer || '';
+    const ref = typeof row.referrer === 'string' ? row.referrer : '';
     // A UTM-tagged arrival with no referrer is not "direct": label it
     // by its tag so this list agrees with the channel classification.
     if (!ref) return row.utm?.utm_source ? `utm: ${row.utm.utm_source}` : '(direct)';
@@ -274,7 +289,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     if (ref.startsWith('/')) return '(internal)';
     try {
       const host = new URL(ref).hostname;
-      return host === 'moatazz.site' ? '(internal)' : host;
+      return host === 'moatazz.site' || host === 'www.moatazz.site' ? '(internal)' : host;
     } catch {
       return ref.slice(0, 60);
     }
@@ -298,7 +313,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       const pct = metaNumber(row.meta?.scroll_pct);
       if (pct !== null) s.maxScroll = Math.max(s.maxScroll, Math.min(100, Math.max(0, pct)));
     }
-    if (!s.source && (row.utm?.utm_source || (row.referrer && !row.referrer.startsWith('/')))) {
+    if (!s.source && (row.utm?.utm_source || (typeof row.referrer === 'string' && row.referrer && !row.referrer.startsWith('/')))) {
       s.source = classifySource(row.referrer, row.utm);
     }
     if (row.event_type === 'custom' && row.event_name === 'generate_lead') s.leads += 1;
@@ -335,7 +350,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   const trafficSources = [...sourceMap.entries()]
     .map(([label, count]) => ({ label, count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  const newVisitorIds = new Set(list.filter((r) => r.meta?.is_new_visitor).map((r) => r.visitor_id).filter(Boolean));
+  const newVisitorIds = new Set(list.filter((r) => r.meta?.is_new_visitor === 1 || r.meta?.is_new_visitor === true || r.meta?.is_new_visitor === '1').map((r) => r.visitor_id).filter(Boolean));
   const exitPages = sessionList
     .map((s) => normalizePathLabel(s.pages[s.pages.length - 1]))
     .filter(Boolean);
@@ -448,8 +463,8 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     langSplit: langCounts,
     topPages: topCounts(views, (r) => normalizePathLabel(r.path)),
     topClicks: topCounts(clicks, (r) => {
-      const text = (r.element?.text || '').trim();
-      const href = (r.element?.href || '').trim();
+      const text = String(r.element?.text || '').trim();
+      const href = String(r.element?.href || '').trim();
       return text && href ? `${text} → ${href}` : text || href || r.event_name;
     }),
     topReferrers: topCountsDistinct(views, referrerHost, (r) => r.session_id || r.visitor_id),
@@ -494,7 +509,7 @@ const titleFor = (titlesById, id) => {
 
 export function projectPathLabel(path, titlesById) {
   const raw = String(path || '');
-  const match = raw.match(/^(\/ar)?\/projects\/([^/?#]+)\/?(?:[?#].*)?$/);
+  const match = raw.match(/^(\/ar)?\/projects\/([^/?#]+)\/?(?:[?#].*)?$/i);
   if (!match) return { label: scrubProjectIds(raw || '/', titlesById), sub: '' };
   const title = titleFor(titlesById, match[2]);
   const langPrefix = match[1] ? ' (AR)' : '';
@@ -514,7 +529,7 @@ export function scrubProjectIds(text, titlesById) {
   // Full or partial project URLs/paths first, so the whole reference
   // collapses to the title instead of leaving a dangling prefix.
   out = out.replace(
-    /(?:https?:\/\/[^\s/]+)?(\/ar)?\/projects\/([A-Za-z0-9-]{8,})(?:\/?(?:[?#][^\s]*)?)?/g,
+    /(?:https?:\/\/[^\s/]+)?(\/ar)?\/projects\/([A-Za-z0-9-]{8,})(?:\/?(?:[?#][^\s]*)?)?/gi,
     (match, ar, id) => {
       const title = titleFor(titlesById, id);
       const langPrefix = ar ? ' (AR)' : '';

@@ -31,6 +31,7 @@ const formatWhen = (value) => {
   if (!date || Number.isNaN(date.getTime())) return '';
   return new Intl.DateTimeFormat('en-GB', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    timeZone: 'Africa/Cairo', // buckets are Cairo days; times must agree
   }).format(date);
 };
 
@@ -43,7 +44,11 @@ const formatDuration = (ms, samples) => {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
 };
 
-const num = (value) => (typeof value === 'number' ? value.toLocaleString('en-GB') : value);
+const num = (value) => (typeof value === 'number' && Number.isFinite(value)
+  ? value.toLocaleString('en-GB') : String(value ?? ''));
+const safeCount = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
+const safeItems = (items) => (Array.isArray(items) ? items : [])
+  .map((item) => ({ ...item, label: String(item?.label ?? ''), count: safeCount(item?.count) }));
 
 // Every data list paginates (owner rule): panels show 5 rows, recent
 // activity 15, so no card stretches the page as data grows. Page resets
@@ -54,6 +59,9 @@ function usePagination(items, pageSize = PANEL_PAGE_SIZE, resetKey = '') {
   useEffect(() => { setPage(1); }, [resetKey]);
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const current = Math.min(page, totalPages);
+  // Clamp the stored page too, or regrowing data jumps back to a
+  // stale page the user never chose for this dataset.
+  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
   const start = (current - 1) * pageSize;
   return { page: current, setPage, totalPages, start, pageItems: items.slice(start, start + pageSize) };
 }
@@ -116,7 +124,8 @@ const Tile = ({ label, value, hint, delta }) => (
   </div>
 );
 
-const BarList = ({ title, items = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
+const BarList = ({ title, items: rawItems = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
+  const items = safeItems(rawItems);
   const max = Math.max(1, ...items.map((i) => i.count));
   const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
@@ -157,7 +166,8 @@ const shareInitials = (label) => String(label || '?')
   .join('') || '?';
 const DEVICE_GLYPHS = { mobile: '▯', tablet: '▭', desktop: '▢' };
 
-const ShareList = ({ title, items = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
+const ShareList = ({ title, items: rawItems = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
+  const items = safeItems(rawItems);
   const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
@@ -195,7 +205,8 @@ const ShareList = ({ title, items = [], empty = 'Nothing yet', unit = 'visitors'
 };
 
 // Compact label/count rows (traffic sources, mini clicked/referrers).
-const MiniList = ({ items = [], empty = 'Nothing yet', label, resetKey = '' }) => {
+const MiniList = ({ items: rawItems = [], empty = 'Nothing yet', label, resetKey = '' }) => {
+  const items = safeItems(rawItems);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, PANEL_PAGE_SIZE, resetKey);
   if (items.length === 0) return <p className="an-tile-hint">{empty}</p>;
   return (
@@ -529,7 +540,7 @@ const AnalyticsManager = () => {
           try {
             const { data, error: titlesError } = await supabase
               .from('projects').select('id,title,title_ar');
-            if (!titlesError && Array.isArray(data) && data.length) {
+            if (!titlesError && Array.isArray(data)) {
               return new Map(data.map((p) => [p.id, p.title || p.title_ar || '']));
             }
           } catch { /* retry below */ }
@@ -537,7 +548,10 @@ const AnalyticsManager = () => {
         }
         return null;
       };
-      const titlesPromise = loadTitles();
+      const titlesPromise = Promise.race([
+        loadTitles(),
+        new Promise((resolve) => { setTimeout(() => resolve(null), 2500); }),
+      ]);
       // Current and previous periods fetched separately (Cairo
       // boundaries, matching the aggregate buckets): one combined
       // newest-first cap silently ate the previous period first and
@@ -621,9 +635,9 @@ const AnalyticsManager = () => {
         </div>
       </div>
 
-      {error ? (
+      {error && !loadedAt ? (
         <AdminEmpty title="Analytics not available yet" description={error} />
-      ) : loading ? (
+      ) : loading && !loadedAt ? (
         <p className="a-mono">Loading…</p>
       ) : (
         <>
@@ -793,14 +807,14 @@ const AnalyticsManager = () => {
                   .map((row, i) => (
                     <div key={`${row.created_at}-${i}`} className="an-recent-row">
                       <span className="a-mono" style={{ whiteSpace: 'nowrap', opacity: 0.7 }}>{formatWhen(row.created_at)}</span>
-                      <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : row.event_type}</strong>
+                      <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : String(row.event_type || '')}</strong>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {recentDetail(row, titlesById)}
                       </span>
                       <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
-                        {row.lang} · {row.device?.type || ''}
+                        {String(row.lang || '')} · {String(row.device?.type || '')}
                         {row.device?.city || row.device?.country_name || row.device?.country
-                          ? ` · ${row.device.city || row.device.country_name || row.device.country}` : ''}
+                          ? ` · ${String(row.device.city || row.device.country_name || row.device.country)}` : ''}
                       </span>
                     </div>
                   ))}

@@ -89,6 +89,8 @@ export function cvUtm(request) {
     for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
       const value = (params.get(key) || '')
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        .replace(/[<>"'`\\]/g, '')
+        .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
         .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (value) utm[key] = value;
     }

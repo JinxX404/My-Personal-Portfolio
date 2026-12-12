@@ -433,12 +433,12 @@ test('contact actions are wired to analytics at every link site', async () => {
   const section = await readFile(new URL('../components/style-d/ContactSection.jsx', import.meta.url), 'utf8');
   const home = await readFile(new URL('../pages/homepage/index.jsx', import.meta.url), 'utf8');
   const view = await readFile(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
-  assert.ok(panel.includes("trackEvent('generate_lead', { method: 'contact_form', language: lang })"), 'a lead counts only after the server confirms the send');
+  assert.ok(panel.includes("trackEvent('generate_lead', { method: 'contact_form', language: lang, location: 'contact_form' })"), 'a lead counts only after the server confirms the send');
   assert.ok(panel.indexOf('result.success') < panel.indexOf("trackEvent('generate_lead'"), 'the lead fires after success, not on click');
   assert.ok(section.includes("trackContactRow(row.key, { location: 'contact', language: lang, href: row.href })"), 'contact section rows track');
   assert.ok(home.includes("trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })"), 'home sidebar links track');
-  assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo' })"), 'repo clicks track');
-  assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo' })"), 'demo clicks track');
+  assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' })"), 'repo clicks track');
+  assert.ok(view.includes("trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo', language: lang, location: 'case_study' })"), 'demo clicks track');
 });
 
 test('/cv redirects to the current CV file and keeps working after a replacement', async () => {

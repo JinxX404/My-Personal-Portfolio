@@ -45,6 +45,12 @@ import { collectCustomEvent } from './collector.js';
 export function createPageViewTracker(initialRoute, { startedExcluded = false } = {}) {
   let coveredRoute = startedExcluded ? null : initialRoute;
   return {
+    // A navigation away from the initial route before the gate/tag
+    // arrives means returning to it later is an SPA view enhanced
+    // measurement never covered: the one-shot skip no longer applies.
+    noteRoute(route) {
+      if (coveredRoute !== null && route !== coveredRoute) coveredRoute = null;
+    },
     shouldSend(route) {
       if (coveredRoute !== null) {
         const covered = coveredRoute;
@@ -133,9 +139,11 @@ export function flushPendingGaEvents() {
   const pending = pendingGaEvents;
   pendingGaEvents = [];
   for (const { name, params, pagePath } of pending) {
-    window.gtag('event', name, pagePath && !params.page_path
-      ? { ...params, page_path: pagePath }
-      : params);
+    try {
+      window.gtag('event', name, pagePath && !params.page_path
+        ? { ...params, page_path: pagePath }
+        : params);
+    } catch { /* one bad event must not lose the rest */ }
   }
   return pending.length;
 }
