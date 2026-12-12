@@ -13,7 +13,7 @@
     <style>
       html { background: #EDEBE5; }
       html.dark { background: #0F0F0E; }
-      #crawler-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+      #crawler-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; font-family: Archivo, Alexandria, sans-serif; }
     </style>
     <!-- Default link preview. The link-preview edge function replaces everything
          between these markers per page; the app's Helmet takes the tags over. -->
@@ -36,7 +36,16 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Alexandria:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=optional" />
+    <!-- Critical fonts only, trimmed to what the public pages actually use
+         above the fold: Archivo (EN body/headings; width axis is only ever
+         set to 62/70/100 and weights run 400-850), Alexandria as one
+         variable file (AR body/headings, 400-800), JetBrains Mono 500
+         (every mono label). Inter, IBM Plex Sans Arabic and JetBrains
+         Mono 400 serve the admin, toasts, error pages and share-image
+         generation, so theme-init.js loads them after first paint instead
+         of blocking it. -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..100,400..850&family=Alexandria:wght@400..800&family=JetBrains+Mono:wght@500&display=optional" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" /></noscript>
     <script src="/theme-init.js"></script>
   </head>
   <body>

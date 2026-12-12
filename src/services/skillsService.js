@@ -1,6 +1,7 @@
 // src/services/skillsService.js
 import {
-  supabase,
+  getSupabase,
+  readRows,
   formatSupabaseResponse,
   isSupabaseConfigured,
 } from "../lib/supabase";
@@ -18,10 +19,10 @@ export const fetchSkillCategories = async () => {
   }
 
   try {
-    const { data, error } = await supabase
-      .from("skill_categories")
-      .select("*")
-      .order("order_index", { ascending: true });
+    const { data, error } = await readRows("skill_categories", {
+      select: "*",
+      order: "order_index.asc",
+    });
 
     return formatSupabaseResponse(data, error);
   } catch (error) {
@@ -36,22 +37,26 @@ export const fetchSkillCategoryWithSkills = async (categoryKey) => {
 
   try {
     // First get the category
-    const { data: category, error: categoryError } = await supabase
-      .from("skill_categories")
-      .select("*")
-      .eq("key", categoryKey)
-      .single();
+    const { data: categories, error: categoryError } = await readRows("skill_categories", {
+      select: "*",
+      key: `eq.${categoryKey}`,
+      limit: "1",
+    });
+    const category = categories?.[0] ?? null;
 
-    if (categoryError) {
-      return formatSupabaseResponse(null, categoryError);
+    if (categoryError || !category) {
+      return formatSupabaseResponse(null, categoryError || {
+        message: "Category not found",
+        code: "PGRST116",
+      });
     }
 
     // Then get its skills
-    const { data: skills, error: skillsError } = await supabase
-      .from("skills")
-      .select("*")
-      .eq("category_id", category.id)
-      .order("order_index", { ascending: true });
+    const { data: skills, error: skillsError } = await readRows("skills", {
+      select: "*",
+      category_id: `eq.${category.id}`,
+      order: "order_index.asc",
+    });
 
     if (skillsError) {
       return formatSupabaseResponse(null, skillsError);
@@ -75,6 +80,7 @@ export const createSkillCategory = async (categoryData) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const result = await writeWithArabicFallback(categoryData, (row) =>
       supabase.from("skill_categories").insert([row]).select().single()
     );
@@ -91,6 +97,7 @@ export const updateSkillCategory = async (categoryId, updates) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const result = await writeWithArabicFallback(updates, (row) =>
       supabase.from("skill_categories").update(row).eq("id", categoryId).select().single()
     );
@@ -107,6 +114,7 @@ export const deleteSkillCategory = async (categoryId) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const { error } = await supabase
       .from("skill_categories")
       .delete()
@@ -126,16 +134,10 @@ export const fetchSkills = async (categoryId = null) => {
   }
 
   try {
-    let query = supabase
-      .from("skills")
-      .select("*")
-      .order("order_index", { ascending: true });
+    const params = { select: "*", order: "order_index.asc" };
+    if (categoryId) params.category_id = `eq.${categoryId}`;
 
-    if (categoryId) {
-      query = query.eq("category_id", categoryId);
-    }
-
-    const { data, error } = await query;
+    const { data, error } = await readRows("skills", params);
     return formatSupabaseResponse(data, error);
   } catch (error) {
     return { success: false, error: error.message };
@@ -148,6 +150,7 @@ export const createSkill = async (skillData) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const result = await writeWithArabicFallback(skillData, (row) =>
       supabase.from("skills").insert([row]).select().single()
     );
@@ -164,6 +167,7 @@ export const updateSkill = async (skillId, updates) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const result = await writeWithArabicFallback(updates, (row) =>
       supabase.from("skills").update(row).eq("id", skillId).select().single()
     );
@@ -180,6 +184,7 @@ export const deleteSkill = async (skillId) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const { error } = await supabase.from("skills").delete().eq("id", skillId);
 
     return formatSupabaseResponse({ deleted: true }, error);

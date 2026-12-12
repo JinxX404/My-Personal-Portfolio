@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from 'components/AppIcon';
 import { useToast } from 'context/ToastContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
-import { supabase } from 'lib/supabase';
+import { getSupabase } from 'lib/supabase';
 import { firstImageUrl } from 'lib/projectMedia';
 import { SHARE_IMAGE_EXT, canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
 import { bucketPathFromUrl, deleteImage, uploadBlob } from 'services/storageService';
@@ -81,6 +81,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
         if (!result.success) throw new Error(result.error || 'Upload failed');
         urls[lang] = result.data;
       }
+      const supabase = await getSupabase();
       const { error } = await supabase
         .from('projects')
         .update({ share_image: urls.en, share_image_ar: urls.ar })

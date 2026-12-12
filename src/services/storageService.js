@@ -1,4 +1,4 @@
-import { supabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
+import { getSupabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
 
 const BUCKET_NAME = 'project-images';
 
@@ -11,6 +11,7 @@ export const uploadImage = async (file, projectId, folder) => {
     const fileExt = file.name.split('.').pop();
     const fileName = `${folder}/${projectId || 'draft'}/${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`;
 
+    const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
       .upload(fileName, file, {
@@ -36,6 +37,7 @@ export const deleteImage = async (filePath) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const { error } = await supabase.storage
       .from(BUCKET_NAME)
       .remove([filePath]);
@@ -52,6 +54,7 @@ export const uploadBlob = async (blob, path, contentType = 'image/png') => {
     return { success: false, error: 'Supabase not configured' };
   }
   try {
+    const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
       .upload(path, blob, { cacheControl: '31536000', contentType, upsert: false });
