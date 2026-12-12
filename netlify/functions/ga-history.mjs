@@ -59,7 +59,12 @@ export function parseServiceAccount(raw) {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed?.client_email || !parsed?.private_key) return null;
+    // Types matter: a numeric/object email or key would only explode
+    // later inside JWT signing as an opaque 502.
+    if (typeof parsed?.client_email !== 'string' || !parsed.client_email.includes('@')
+      || typeof parsed?.private_key !== 'string' || !parsed.private_key.includes('PRIVATE KEY')) {
+      return null;
+    }
     return { client_email: parsed.client_email, private_key: parsed.private_key };
   } catch {
     return null;
@@ -296,8 +301,12 @@ export function createHandler({
 
     const propertyId = (env('GA_PROPERTY_ID') || DEFAULT_PROPERTY_ID).replace(/[^\d]/g, '')
       || DEFAULT_PROPERTY_ID;
+    // The dashboard's Refresh button passes ?refresh=1: without a
+    // bypass it re-served the hour-old cache and looked broken.
+    let refresh = false;
+    try { refresh = new URL(req.url).searchParams.get('refresh') === '1'; } catch { /* no url */ }
     const cached = cache.get(propertyId);
-    if (cached && now() - cached.at < CACHE_TTL_MS) {
+    if (!refresh && cached && now() - cached.at < CACHE_TTL_MS) {
       return jsonResponse(200, cached.body);
     }
 
@@ -321,7 +330,13 @@ export function createHandler({
       try {
         events = await run(queries.events);
       } catch {
-        events = await run(queries.eventsFallback);
+        try {
+          events = await run(queries.eventsFallback);
+        } catch {
+          // Events are one panel: their failure must not 502 the whole
+          // section and throw away the summaries already fetched.
+          events = {};
+        }
       }
       const body = {
         configured: true,

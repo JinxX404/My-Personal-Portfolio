@@ -48,8 +48,24 @@ function clean(value, max) {
   return trimmed;
 }
 
-function cleanHref(value) {
+/** URL path safe to store. NOT clean(): its phone stripping mangles
+ * uuid project paths (/projects/<uuid> collapsed to /projects/ in the
+ * dashboard, found by round-5 browser profiles). Only email-shaped
+ * segments, whitespace and markup characters are removed. */
+function cleanUrlPath(value, max = 300) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')
+    .replace(/[\s<>"'`\\]/g, '')
+    .slice(0, max);
+}
+
+export function cleanHref(value) {
   if (typeof value !== 'string' || !value) return '';
+  // In-page anchors keep their fragment (see collector sanitizeHref).
+  if (value.startsWith('#')) {
+    return value.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
+  }
   if (value.startsWith('mailto:')) return 'mailto:';
   if (value.startsWith('tel:')) return 'tel:';
   // Only http(s)/same-site paths survive; query+hash are dropped so
@@ -66,9 +82,9 @@ function cleanHref(value) {
       return url.origin;
     }
     if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
-      return clean(url.pathname, 300);
+      return cleanUrlPath(url.pathname, 300);
     }
-    return clean(`${url.origin}${url.pathname}`, 300);
+    return cleanUrlPath(`${url.origin}${url.pathname}`, 300);
   } catch {
     return '';
   }
@@ -83,6 +99,7 @@ function cleanHref(value) {
  */
 function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
   const numericKeys = new Set(options.numericKeys || []);
+  const idKeys = new Set(options.idKeys || []);
   const numericCaps = options.numericCaps || {};
   const textCaps = options.textCaps || {};
   const out = {};
@@ -95,6 +112,15 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
         const cap = numericCaps[key] ?? 100000;
         out[key] = Math.min(cap, Math.max(0, Math.round(num)));
       }
+    } else if (idKeys.has(key)) {
+      // uuid-shaped ids: clean()'s phone stripping would mangle them.
+      const id = cleanId(raw);
+      if (id) out[key] = id;
+    } else if (key === 'file_name') {
+      const name = typeof raw === 'string'
+        ? raw.replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
+        : '';
+      if (name) out[key] = name;
     } else if (key === 'href') {
       const href = cleanHref(raw);
       if (href) out[key] = href;
@@ -104,6 +130,25 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
     }
   }
   return out;
+}
+
+/** Device/browser/OS from a user-agent string (server-side rows, e.g.
+ * /cv, where no client collector ran). Mirrors collector deviceInfo. */
+export function deviceFromUserAgent(userAgent = '') {
+  const ua = String(userAgent || '');
+  return {
+    type: /ipad|tablet/i.test(ua) ? 'tablet' : /mobi|android|iphone/i.test(ua) ? 'mobile' : 'desktop',
+    browser: /edg\//i.test(ua) ? 'Edge'
+      : /opr\/|opera/i.test(ua) ? 'Opera'
+        : /firefox\//i.test(ua) ? 'Firefox'
+          : /chrome\/|crios/i.test(ua) ? 'Chrome'
+            : /safari\//i.test(ua) ? 'Safari' : 'Other',
+    os: /windows/i.test(ua) ? 'Windows'
+      : /android/i.test(ua) ? 'Android'
+        : /iphone|ipad|ios/i.test(ua) ? 'iOS'
+          : /mac os/i.test(ua) ? 'macOS'
+            : /linux/i.test(ua) ? 'Linux' : 'Other',
+  };
 }
 
 // --- Geo -----------------------------------------------------------------
@@ -364,22 +409,34 @@ const rateLimiter = createRateLimiter();
 
 /** Normalize a client path; '' when it is not a same-site path at all. */
 function cleanPath(value) {
-  const raw = String(value || '').split(/[?#]/)[0].trim();
+  if (typeof value !== 'string') return '';
+  const raw = value.split(/[?#]/)[0].trim();
   if (!raw || raw.includes('://') || raw.startsWith('//')) return '';
   const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
-  return clean(withSlash.replace(/\/{2,}/g, '/'), 300);
+  // /projects/ is /projects; one page must not split into two rows.
+  return cleanUrlPath(withSlash, 300).replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
 }
 
+const EXCLUDED_PREFIXES = [
+  'admin', 'login', 'forgot-password', 'admin-dashboard', 'projects-manager',
+  'project-manager', 'messages-manager', 'skills-manager', 'services-manager',
+  'settings-manager',
+];
+
 function isExcludedPath(path) {
-  // Decode %61dmin-style escapes before matching so encoded or
-  // slash-less admin paths cannot slip past the exclusion.
+  // Decode %61dmin-style escapes, collapse slashes and fold case before
+  // matching: the router renders admin for /ADMIN and //admin too, and
+  // the legacy *-manager aliases are admin pages. Client predicate
+  // (pageMeta isAnalyticsExcludedPath) must stay in step with this list.
   let decoded = path;
   try {
     decoded = decodeURIComponent(path);
   } catch {
-    // Keep the raw path; the regex below still applies.
+    // Keep the raw path; the matching below still applies.
   }
-  return /^\/(ar\/)?(admin|login|forgot-password)(\/|$)/.test(decoded);
+  const normalized = decoded.replace(/\/{2,}/g, '/').toLowerCase().replace(/\/+$/, '');
+  const base = normalized.startsWith('/ar/') ? normalized.slice(3) : normalized;
+  return EXCLUDED_PREFIXES.some((prefix) => base === `/${prefix}` || base.startsWith(`/${prefix}/`));
 }
 
 /**
@@ -417,9 +474,16 @@ export function sanitizeEvents(payload, geo = {}) {
       delete device[key];
     }
     Object.assign(device, cleanGeoFields(clientGeo), serverGeo);
+    // Name is derived from type for views/clicks and identifier-shaped
+    // for customs: a click row spoofing event_name 'generate_lead' (or
+    // 'page_engagement') must not count as a lead/engagement sample.
+    const rawName = clean(item.event_name, 80);
+    const eventName = eventType !== 'custom'
+      ? eventType
+      : (/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(rawName) ? rawName : 'custom');
     rows.push({
       event_type: eventType,
-      event_name: clean(item.event_name, 80) || eventType,
+      event_name: eventName,
       path,
       lang: item.lang === 'ar' ? 'ar' : 'en',
       session_id: cleanId(item.session_id),
@@ -430,13 +494,18 @@ export function sanitizeEvents(payload, geo = {}) {
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
       meta: cleanJsonObject(
         item.meta,
-        ['title', 'method', 'language', 'network', 'location', 'link_type', 'is_new_visitor', 'scroll_pct', 'engagement_ms'],
+        ['title', 'method', 'language', 'network', 'location', 'link_type', 'file_name', 'view_id', 'project_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
         120,
         {
-          numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms'],
+          numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+          idKeys: ['view_id', 'project_id'],
           // scroll_pct is a percentage; engagement_ms may legitimately
           // exceed the default 100000 cap, so allow up to one hour.
-          numericCaps: { is_new_visitor: 1, scroll_pct: 100, engagement_ms: 3_600_000 },
+          // client_ts is epoch ms, capped at year 2100.
+          numericCaps: {
+            is_new_visitor: 1, scroll_pct: 100, engagement_ms: 3_600_000,
+            client_ts: 4_102_444_800_000,
+          },
         },
       ),
     });

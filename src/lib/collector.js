@@ -65,6 +65,12 @@ export function cleanText(value, max = 80) {
  *  same-site paths except utm params are captured separately. */
 export function sanitizeHref(href) {
   if (typeof href !== 'string' || !href) return '';
+  // In-page anchors (#work, case-study TOC): store the fragment itself.
+  // Resolving it against the site origin would store '/' and make every
+  // section jump look like a home-page click in the dashboard.
+  if (href.startsWith('#')) {
+    return href.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
+  }
   if (href.startsWith('mailto:')) return 'mailto:';
   if (href.startsWith('tel:')) return 'tel:';
   try {
@@ -200,6 +206,7 @@ let queue = []; // materialised, unsent (active only)
 let pendingQueue = []; // descriptors captured before the gate passed
 let identity = null;
 let newVisitorFlagPending = false;
+let newVisitorFlagInQueue = false; // flagged view queued but not yet flushed
 let isExcludedPathFn = null;
 let listenersInstalled = false;
 let flushTimer = null;
@@ -269,7 +276,9 @@ function snapshotContext(pathInput) {
   const raw = String(pathInput || window.location?.pathname || '/');
   // Query strings can carry tokens/emails and fragment top-pages;
   // utm params are captured separately.
-  const path = raw.split(/[?#]/)[0].slice(0, 300) || '/';
+  // Trailing slash is the same page (/projects/ == /projects): normalise
+  // so top-pages does not split one page into two rows.
+  const path = (raw.split(/[?#]/)[0].slice(0, 300) || '/').replace(/(.)\/+$/, '$1');
   const query = raw.includes('?')
     ? raw.slice(raw.indexOf('?')).split('#')[0]
     : (window.location?.search || '');
@@ -292,6 +301,7 @@ function materialize(descriptor) {
   if (descriptor.event_type === 'page_view' && newVisitorFlagPending) {
     event.meta = { ...descriptor.meta, is_new_visitor: 1 };
     newVisitorFlagPending = false;
+    newVisitorFlagInQueue = true;
   }
   return event;
 }
@@ -325,6 +335,7 @@ export function flushCollector() {
     flushBatch(batch);
     sent += batch.length;
   }
+  newVisitorFlagInQueue = false;
   return sent;
 }
 
@@ -338,7 +349,15 @@ function scheduleFlush() {
 
 function enqueue(event) {
   queue.push(event);
-  if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+  if (queue.length > MAX_QUEUE) {
+    const evicted = queue.splice(0, queue.length - MAX_QUEUE);
+    // The flagged first view was evicted unsent: the visitor is still
+    // new, so the next page view must carry the flag instead.
+    if (evicted.some((item) => item.meta?.is_new_visitor)) {
+      newVisitorFlagPending = true;
+      newVisitorFlagInQueue = false;
+    }
+  }
   if (queue.length >= MAX_BATCH) flushCollector();
   else scheduleFlush();
 }
@@ -346,6 +365,13 @@ function enqueue(event) {
 /** Record one descriptor according to the current mode. */
 function record(descriptor) {
   if (mode === 'disabled') return false;
+  // Client event time: rows in one batch share a single server
+  // created_at (one insert transaction), so without this the dashboard
+  // cannot order a fast journey (home -> projects -> project inside one
+  // 1.5s batch) and exit pages/journeys come out scrambled.
+  if (descriptor.meta?.client_ts == null) {
+    descriptor = { ...descriptor, meta: { ...descriptor.meta, client_ts: Date.now() } };
+  }
   if (mode === 'active') {
     enqueue(materialize(descriptor));
     return true;
@@ -385,15 +411,18 @@ function updateScroll(emitMilestones = true) {
       ...pageState.context,
       event_type: 'custom',
       event_name: 'scroll_depth',
-      meta: { scroll_pct: threshold },
+      meta: { scroll_pct: threshold, view_id: pageState.viewId },
     });
   }
 }
 
-function beginPage(routeKey, path) {
+function beginPage(routeKey, path, viewId) {
   pageState = {
     routeKey,
     path,
+    // One id per page-view instance: revisiting / in one session is a
+    // second view, and engagement/scroll samples must not merge the two.
+    viewId: viewId || randomId(),
     context: snapshotContext(routeKey),
     maxScrollPct: 0,
     firedMilestones: new Set(),
@@ -431,7 +460,7 @@ function emitEngagement(pause = false) {
     ...pageState.context,
     event_type: 'custom',
     event_name: 'page_engagement',
-    meta: { engagement_ms: engagementMs, scroll_pct: scrollPct },
+    meta: { engagement_ms: engagementMs, scroll_pct: scrollPct, view_id: pageState.viewId },
   });
 }
 
@@ -477,6 +506,7 @@ export function collectPageView(path, title) {
       // Caller passes the route's title: document.title still holds the
       // previous page's title when the SPA effect runs.
       meta: {
+        view_id: pageState.viewId,
         title: cleanText(
           title || (typeof document !== 'undefined' ? document.title : ''),
           120,
@@ -499,7 +529,13 @@ function elementInfo(target) {
     '';
   return {
     tag: el.tagName.toLowerCase(),
-    text: cleanText(el.innerText || el.value || el.getAttribute('aria-label') || '', 80),
+    // Gallery thumbnails are buttons wrapping an <img>: innerText is
+    // empty, the alt text is the label a human would recognise.
+    text: cleanText(
+      el.innerText || el.value || el.getAttribute('aria-label')
+        || el.querySelector?.('img')?.alt || '',
+      80,
+    ),
     href: sanitizeHref(el.getAttribute('href') || ''),
     section: cleanText(section, 60),
   };
@@ -611,7 +647,9 @@ export function startCollector(isExcludedPath) {
     const routeKey = currentRouteKey();
     const pathname = routeKey.split(/[?#]/)[0] || '/';
     if (suspendedPage.routeKey === routeKey && !isExcludedPathFn?.(pathname)) {
-      beginPage(routeKey, pathname);
+      // Same view instance resumes: keep its view_id so pre/post-revoke
+      // scroll milestones and engagement stay one sample, not two.
+      beginPage(routeKey, pathname, suspendedPage.viewId);
       pageState.resumed = true;
     }
     suspendedPage = null;
@@ -634,8 +672,16 @@ export function startCollector(isExcludedPath) {
 export function setCollectorEnabled(enabled) {
   if (enabled) return startCollector();
   if (mode === 'disabled') return mode;
-  if (pageState) suspendedPage = { routeKey: pageState.routeKey, path: pageState.path };
+  if (pageState) {
+    suspendedPage = { routeKey: pageState.routeKey, path: pageState.path, viewId: pageState.viewId };
+  }
   pageState = null;
+  // A flagged first view dropped unsent by revocation must not turn
+  // this visitor into a "returning" one: restore the flag.
+  if (newVisitorFlagInQueue) {
+    newVisitorFlagPending = true;
+    newVisitorFlagInQueue = false;
+  }
   queue = [];
   pendingQueue = [];
   if (flushTimer && typeof window !== 'undefined') {
@@ -686,6 +732,13 @@ export function collectCustomEvent(name, params = {}) {
       const value = cleanText(String(params?.[key] ?? ''), 60);
       if (value) meta[key] = value;
     }
+    // project_id is a uuid: cleanText's phone stripping would mangle
+    // its digit/hyphen runs, so ids get an id-shaped cleaner instead.
+    const projectId = String(params?.project_id ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    if (projectId) meta.project_id = projectId;
+    const fileName = String(params?.file_name ?? '')
+      .replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100);
+    if (fileName) meta.file_name = fileName;
     if (Number.isFinite(params?.scroll_pct)) {
       meta.scroll_pct = Math.round(Math.min(100, Math.max(0, params.scroll_pct)));
     }

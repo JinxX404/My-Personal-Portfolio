@@ -256,8 +256,10 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     assert.equal(flushed[2].element.href, 'https://wa.me', 'phone number never stored');
     assert.ok(!JSON.stringify(flushed).includes('3378'), 'no phone digits anywhere');
     assert.deepEqual(flushed.slice(4, 6).map((e) => e.meta.scroll_pct), [25, 50]);
-    assert.deepEqual(flushed[6].meta, { engagement_ms: 5000, scroll_pct: 50 },
-      'hidden segment: visible time only, max scroll carried');
+    assert.equal(flushed[6].meta.engagement_ms, 5000, 'hidden segment: visible time only');
+    assert.equal(flushed[6].meta.scroll_pct, 50, 'max scroll carried');
+    assert.ok(flushed[6].meta.view_id, 'segment tied to its page-view instance');
+    assert.equal(typeof flushed[6].meta.client_ts, 'number', 'client event time stamped');
 
     // --- GA pending flush: kept without gtag, sent once with it ---
     assert.equal(flushPendingGaEvents(), 0, 'no gtag: queue kept');
@@ -275,8 +277,8 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     const navEvents = await sentEvents();
     assert.deepEqual(navEvents.map((e) => e.event_name), ['page_engagement', 'page_view']);
     assert.equal(navEvents[0].path, '/', 'engagement belongs to the page left');
-    assert.deepEqual(navEvents[0].meta, { engagement_ms: 3000, scroll_pct: 50 },
-      'second segment sums with the first to total visible time');
+    assert.equal(navEvents[0].meta.engagement_ms, 3000, 'second segment sums with the first');
+    assert.equal(navEvents[0].meta.scroll_pct, 50);
 
     // Milestones reset per page view.
     window.scrollY = 750;
@@ -322,8 +324,8 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
       resumed.map((e) => e.event_name),
       ['scroll_depth', 'scroll_depth', 'scroll_depth', 'scroll_depth', 'page_engagement'],
     );
-    assert.deepEqual(resumed.at(-1).meta, { engagement_ms: 2000, scroll_pct: 90 },
-      'only post-grant visible time counts');
+    assert.equal(resumed.at(-1).meta.engagement_ms, 2000);
+    assert.equal(resumed.at(-1).meta.scroll_pct, 90, 'only post-grant visible time counts');
 
     // --- pagehide/bfcache: frozen time between hide and restore ---
     window.scrollY = 0;

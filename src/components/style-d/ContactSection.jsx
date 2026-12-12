@@ -63,6 +63,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
                     data-mag
                     href={row.href}
                     onClick={() => trackContactRow(row.key, { location: 'contact', language: lang, href: row.href })}
+                    onAuxClick={(event) => { if (event.button === 1) trackContactRow(row.key, { location: 'contact', language: lang, href: row.href }); }}
                     {...(row.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
                   >
                     <span className="clabel">

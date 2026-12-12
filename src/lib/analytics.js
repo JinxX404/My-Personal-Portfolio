@@ -178,14 +178,16 @@ export function trackEvent(name, params = {}) {
 export function trackContactRow(key, { location, language, href } = {}) {
   switch (key) {
     case 'email':
-      return trackEvent('contact_click', { method: 'email', location });
+      return trackEvent('contact_click', { method: 'email', location, language });
     case 'whatsapp':
-      return trackEvent('contact_click', { method: 'whatsapp', location });
+      return trackEvent('contact_click', { method: 'whatsapp', location, language });
     case 'cv':
-      return trackEvent('cv_download', { file_name: fileNameFromUrl(href || ''), language });
+      // location was accepted by this function but silently dropped for
+      // CV rows, so sidebar vs contact-section downloads were identical.
+      return trackEvent('cv_download', { file_name: fileNameFromUrl(href || ''), language, location });
     case 'linkedin':
     case 'github':
-      return trackEvent('social_click', { network: key, location });
+      return trackEvent('social_click', { network: key, location, language });
     default:
       return false;
   }

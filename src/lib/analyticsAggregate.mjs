@@ -42,12 +42,34 @@ function topCounts(rows, keyOf, limit = 10) {
     .slice(0, limit);
 }
 
-// CV button fires custom cv_download (its href is the PDF, not /cv);
-// shared /cv links are plain clicks. Counting both, once each.
-const isCvClick = (row) =>
-  (row.event_type === 'custom' && row.event_name === 'cv_download') ||
-  (row.event_type === 'click' &&
-    (row.element?.href || '').split(/[?#]/)[0].endsWith('/cv'));
+// One count per download, from the custom event alone: the CV button
+// fires it client-side, and the /cv function records it server-side for
+// shared links. Counting the plain click on an in-site /cv anchor too
+// double-counted that download (click row + server row), and tripled
+// it when the CV button's own href was /cv. A click whose /cv request
+// 404s is not a download either.
+const isCvDownload = (row) =>
+  row.event_type === 'custom' && row.event_name === 'cv_download';
+
+// /projects/ and /Projects are the same page the router rendered;
+// group labels so one page is one row even for pre-normalisation rows.
+const normalizePathLabel = (path) => {
+  const raw = String(path || '').split(/[?#]/)[0].toLowerCase();
+  return raw.length > 1 ? raw.replace(/\/+$/, '') : raw;
+};
+
+// Chronological order for journeys/exit pages. The dashboard fetches
+// newest-first, and rows from one insert batch share a server
+// created_at, so client_ts (event time, when present) breaks ties.
+const eventTime = (row) => {
+  const ts = metaNumber(row.meta?.client_ts);
+  return ts !== null && ts > 0 ? ts : null;
+};
+const chronological = (rows) => [...rows].sort((a, b) => {
+  const byCreated = String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  if (byCreated !== 0) return byCreated;
+  return (eventTime(a) ?? 0) - (eventTime(b) ?? 0);
+});
 
 // Geo fields arrive inside device jsonb (country, country_name, region,
 // city) derived server-side from the connection; older rows lack them.
@@ -83,6 +105,79 @@ const isContactClick = (row) => {
   // Custom contact_click events mirror these same anchor clicks, so
   // counting them too would double every WhatsApp/email tap.
 };
+
+
+// --- Traffic source classification ---------------------------------------
+// Where a session came from: AI assistant vs search/SEO vs social vs
+// referral vs direct. Referrer host first, UTM source overrides (a link
+// the owner shares with utm_source=chatgpt classifies exactly even when
+// the app strips the referrer). Limits: AI apps and messengers often
+// send no referrer at all, so those visits land in Direct/unknown.
+const AI_HOSTS = [
+  [/(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/, 'ChatGPT'],
+  [/(^|\.)perplexity\.ai$/, 'Perplexity'],
+  [/(^|\.)gemini\.google\.com$/, 'Gemini'],
+  [/(^|\.)claude\.ai$/, 'Claude'],
+  [/(^|\.)copilot\.microsoft\.com$/, 'Copilot'],
+  [/(^|\.)you\.com$/, 'You.com'],
+  [/(^|\.)poe\.com$/, 'Poe'],
+];
+const SEARCH_HOSTS = [
+  [/(^|\.)google\.[a-z.]+$/, 'Google'],
+  [/(^|\.)bing\.com$/, 'Bing'],
+  [/(^|\.)duckduckgo\.com$/, 'DuckDuckGo'],
+  [/(^|\.)search\.yahoo\.[a-z.]+$/, 'Yahoo'],
+  [/(^|\.)search\.brave\.com$/, 'Brave'],
+  [/(^|\.)ecosia\.org$/, 'Ecosia'],
+  [/(^|\.)yandex\.[a-z.]+$/, 'Yandex'],
+];
+const SOCIAL_HOSTS = [
+  [/(^|\.)linkedin\.com$/, 'LinkedIn'],
+  [/(^|\.)github\.com$/, 'GitHub'],
+  [/(^|\.)(x|twitter)\.com$/, 'X'],
+  [/(^|\.)facebook\.com$|(^|\.)fb\.com$/, 'Facebook'],
+  [/(^|\.)instagram\.com$/, 'Instagram'],
+  [/(^|\.)wa\.me$|(^|\.)whatsapp\.com$/, 'WhatsApp'],
+  [/(^|\.)t\.me$|(^|\.)telegram\.org$/, 'Telegram'],
+];
+const UTM_SOURCE_MAP = {
+  chatgpt: ['AI assistant', 'ChatGPT'], openai: ['AI assistant', 'ChatGPT'],
+  perplexity: ['AI assistant', 'Perplexity'], gemini: ['AI assistant', 'Gemini'],
+  claude: ['AI assistant', 'Claude'], copilot: ['AI assistant', 'Copilot'],
+  google: ['Search', 'Google'], bing: ['Search', 'Bing'],
+  duckduckgo: ['Search', 'DuckDuckGo'], yahoo: ['Search', 'Yahoo'],
+  linkedin: ['Social', 'LinkedIn'], github: ['Social', 'GitHub'],
+  twitter: ['Social', 'X'], x: ['Social', 'X'],
+  facebook: ['Social', 'Facebook'], instagram: ['Social', 'Instagram'],
+  whatsapp: ['Social', 'WhatsApp'], telegram: ['Social', 'Telegram'],
+};
+
+/**
+ * Classify one session's origin from its referrer + UTM. Returns
+ * { channel, source }: channel is 'AI assistant' | 'Search' | 'Social'
+ * | 'Referral' | 'Direct/unknown'; source is the specific name
+ * (ChatGPT, Google, LinkedIn, the referring host, or the UTM source).
+ * Pure.
+ */
+export function classifySource(referrer = '', utm = {}) {
+  const utmSource = String(utm?.utm_source || '').trim().toLowerCase();
+  if (utmSource) {
+    const known = UTM_SOURCE_MAP[utmSource];
+    if (known) return { channel: known[0], source: known[1] };
+    return { channel: 'Referral', source: String(utm.utm_source).trim() };
+  }
+  const ref = String(referrer || '').trim();
+  if (!ref || ref.startsWith('/')) return { channel: 'Direct/unknown', source: '(direct)' };
+  let host = '';
+  try { host = new URL(ref).hostname.toLowerCase(); } catch { return { channel: 'Direct/unknown', source: '(direct)' }; }
+  if (!host || host === 'moatazz.site' || host === 'www.moatazz.site') {
+    return { channel: 'Direct/unknown', source: '(direct)' };
+  }
+  for (const [pattern, name] of AI_HOSTS) if (pattern.test(host)) return { channel: 'AI assistant', source: name };
+  for (const [pattern, name] of SEARCH_HOSTS) if (pattern.test(host)) return { channel: 'Search', source: name };
+  for (const [pattern, name] of SOCIAL_HOSTS) if (pattern.test(host)) return { channel: 'Social', source: name };
+  return { channel: 'Referral', source: host.replace(/^www\./, '') };
+}
 
 /**
  * Aggregate event rows into everything the dashboard renders.
@@ -145,14 +240,28 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
 
   // Session-level quality metrics (GA-comparable definitions).
   const bySession = new Map();
-  for (const row of list) {
+  for (const row of chronological(list)) {
     if (!row.session_id) continue;
-    const s = bySession.get(row.session_id) || { views: 0, clicks: 0, customs: 0, engagementMs: 0, maxScroll: 0, first: row.created_at, last: row.created_at, pages: [], visitor: row.visitor_id || '' };
+    const s = bySession.get(row.session_id) || { views: 0, clicks: 0, customs: 0, engagementMs: 0, maxScroll: 0, first: row.created_at, last: row.created_at, pages: [], visitor: row.visitor_id || '', source: null, leads: 0, contactClicks: 0, cvDownloads: 0 };
     if (row.event_type === 'page_view') { s.views += 1; s.pages.push(row.path); }
     if (row.event_type === 'click') s.clicks += 1;
     if (row.event_type === 'custom' && row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement') s.customs += 1;
-    if (row.event_name === 'page_engagement') s.engagementMs += Number(row.meta?.engagement_ms) || 0;
-    if (row.event_name === 'scroll_depth' || row.event_name === 'page_engagement') s.maxScroll = Math.max(s.maxScroll, Number(row.meta?.scroll_pct) || 0);
+    // Clamp like the samples below: a corrupt/huge meta value must not
+    // make every session "engaged", a negative must not un-engage one.
+    if (row.event_type === 'custom' && row.event_name === 'page_engagement') {
+      const ms = metaNumber(row.meta?.engagement_ms);
+      if (ms !== null) s.engagementMs += Math.min(3_600_000, Math.max(0, ms));
+    }
+    if (row.event_type === 'custom' && (row.event_name === 'scroll_depth' || row.event_name === 'page_engagement')) {
+      const pct = metaNumber(row.meta?.scroll_pct);
+      if (pct !== null) s.maxScroll = Math.max(s.maxScroll, Math.min(100, Math.max(0, pct)));
+    }
+    if (!s.source && (row.utm?.utm_source || (row.referrer && !row.referrer.startsWith('/')))) {
+      s.source = classifySource(row.referrer, row.utm);
+    }
+    if (row.event_type === 'custom' && row.event_name === 'generate_lead') s.leads += 1;
+    if (row.event_type === 'custom' && row.event_name === 'cv_download') s.cvDownloads += 1;
+    if (isContactClick(row)) s.contactClicks += 1;
     if (String(row.created_at) < String(s.first)) s.first = row.created_at;
     if (String(row.created_at) > String(s.last)) s.last = row.created_at;
     bySession.set(row.session_id, s);
@@ -161,8 +270,33 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   const isEngagedSession = (s) => s.views > 1 || s.clicks > 0 || s.customs > 0 || s.engagementMs >= 10000 || s.maxScroll >= 50;
   const bounced = sessionList.filter((s) => !isEngagedSession(s)).length;
   const engaged = sessionList.filter(isEngagedSession).length;
+  for (const s of sessionList) if (!s.source) s.source = classifySource('', {});
+  const channelMap = new Map();
+  for (const s of sessionList) {
+    const entry = channelMap.get(s.source.channel)
+      || { channel: s.source.channel, sessions: 0, leads: 0, contactClicks: 0, cvDownloads: 0 };
+    entry.sessions += 1;
+    entry.leads += s.leads;
+    entry.contactClicks += s.contactClicks;
+    entry.cvDownloads += s.cvDownloads;
+    channelMap.set(s.source.channel, entry);
+  }
+  const trafficChannels = [...channelMap.values()]
+    .sort((a, b) => b.sessions - a.sessions || a.channel.localeCompare(b.channel));
+  const sourceMap = new Map();
+  for (const s of sessionList) {
+    const label = s.source.channel === 'Direct/unknown'
+      ? 'Direct/unknown'
+      : `${s.source.source} · ${s.source.channel}`;
+    sourceMap.set(label, (sourceMap.get(label) || 0) + 1);
+  }
+  const trafficSources = [...sourceMap.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   const newVisitorIds = new Set(list.filter((r) => r.meta?.is_new_visitor).map((r) => r.visitor_id).filter(Boolean));
-  const exitPages = sessionList.map((s) => s.pages[s.pages.length - 1]).filter(Boolean);
+  const exitPages = sessionList
+    .map((s) => normalizePathLabel(s.pages[s.pages.length - 1]))
+    .filter(Boolean);
   const hourly = Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, count: 0 }));
   for (const row of views) { const d = new Date(row.created_at); if (!Number.isNaN(d.getTime())) hourly[d.getHours()].count += 1; }
 
@@ -172,12 +306,16 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   // Values beyond a day are corrupt, not reading time.
   const engagementByView = new Map();
   list.forEach((row, index) => {
-    if (row.event_name !== 'page_engagement') return;
+    if (row.event_type !== 'custom' || row.event_name !== 'page_engagement') return;
     const ms = metaNumber(row.meta?.engagement_ms);
     if (ms === null || ms < 0 || ms > 24 * 60 * 60 * 1000) return;
-    const viewKey = row.session_id || row.visitor_id
-      ? `${row.session_id || row.visitor_id}|${row.path || ''}`
-      : `row-${index}`;
+    // view_id is one page-view instance; session+path merges repeat
+    // visits to the same page into one sample (old rows only).
+    const viewKey = row.meta?.view_id
+      ? `view:${row.meta.view_id}`
+      : row.session_id || row.visitor_id
+        ? `${row.session_id || row.visitor_id}|${row.path || ''}`
+        : `row-${index}`;
     engagementByView.set(viewKey, (engagementByView.get(viewKey) || 0) + ms);
   });
   const engagementValues = [...engagementByView.values()].sort((a, b) => a - b);
@@ -196,13 +334,16 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   // session+page (one page view) before counting who reached each depth.
   const scrollMaxByView = new Map();
   list.forEach((row, index) => {
-    if (row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement') return;
+    if (row.event_type !== 'custom'
+      || (row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement')) return;
     const pct = metaNumber(row.meta?.scroll_pct);
     if (pct === null) return;
     const clamped = Math.min(100, Math.max(0, pct));
-    const viewKey = row.session_id || row.visitor_id
-      ? `${row.session_id || row.visitor_id}|${row.path || ''}`
-      : `row-${index}`;
+    const viewKey = row.meta?.view_id
+      ? `view:${row.meta.view_id}`
+      : row.session_id || row.visitor_id
+        ? `${row.session_id || row.visitor_id}|${row.path || ''}`
+        : `row-${index}`;
     if (clamped > (scrollMaxByView.get(viewKey) ?? -1)) scrollMaxByView.set(viewKey, clamped);
   });
   const scrollMaxes = [...scrollMaxByView.values()];
@@ -227,21 +368,42 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     topSections: topCounts(clicks, (r) => r.element?.section),
     screenSizes: topCountsDistinct(list, (r) => (r.device?.screen ? `${r.device.screen}px` : ''), (r) => r.visitor_id || r.session_id),
     utmMediums: topCountsDistinct(list, (r) => r.utm?.utm_medium, (r) => r.session_id || r.visitor_id),
-    contactMethods: topCounts(list.filter((r) => r.event_name === 'contact_click'), (r) => r.meta?.method || 'unknown'),
+    contactMethods: topCounts(list.filter((r) => r.event_type === 'custom' && r.event_name === 'contact_click'), (r) => r.meta?.method || 'unknown'),
+    contactLocations: topCounts(
+      list.filter((r) => r.event_type === 'custom'
+        && ['contact_click', 'social_click', 'cv_download'].includes(r.event_name)),
+      (r) => r.meta?.location,
+    ),
+    socialNetworks: topCounts(
+      list.filter((r) => r.event_type === 'custom' && r.event_name === 'social_click'),
+      (r) => r.meta?.network,
+    ),
+    projectLinks: topCounts(
+      list.filter((r) => r.event_type === 'custom' && r.event_name === 'project_link_click'),
+      (r) => [r.meta?.link_type, r.meta?.project_id].filter(Boolean).join(' · '),
+    ),
+    trafficChannels,
+    trafficSources,
+    utmTerms: topCountsDistinct(list, (r) => r.utm?.utm_term, (r) => r.session_id || r.visitor_id),
+    utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id),
     recentSessions: sessionList
       .sort((a, b) => String(b.last).localeCompare(String(a.last)))
       .slice(0, 10)
-      .map((s) => ({ first: s.first, last: s.last, views: s.views, clicks: s.clicks, pages: s.pages.slice(0, 6) })),
+      .map((s) => ({
+        first: s.first, last: s.last, views: s.views, clicks: s.clicks,
+        pages: s.pages.slice(0, 6).map(normalizePathLabel),
+        source: s.source,
+      })),
     visitors: visitors.size,
     sessions: sessions.size,
     pageViews: views.length,
     clicks: clicks.length,
-    cvDownloads: list.filter(isCvClick).length,
+    cvDownloads: list.filter(isCvDownload).length,
     contactClicks: list.filter(isContactClick).length,
-    leads: list.filter((r) => r.event_name === 'generate_lead').length,
+    leads: list.filter((r) => r.event_type === 'custom' && r.event_name === 'generate_lead').length,
     perDay,
     langSplit: langCounts,
-    topPages: topCounts(views, (r) => r.path),
+    topPages: topCounts(views, (r) => normalizePathLabel(r.path)),
     topClicks: topCounts(clicks, (r) => {
       const text = (r.element?.text || '').trim();
       const href = (r.element?.href || '').trim();
@@ -263,8 +425,23 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     utmSources: topCountsDistinct(list, (r) => r.utm?.utm_source, (r) => r.session_id || r.visitor_id),
     utmCampaigns: topCountsDistinct(list, (r) => r.utm?.utm_campaign, (r) => r.session_id || r.visitor_id),
     eventNames: topCounts(list, (r) => r.event_name || r.event_type),
-    recent: [...list]
-      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-      .slice(0, 50),
+    recent: chronological(list).reverse().slice(0, 50),
   };
+}
+
+/**
+ * Human label for a stored path: /projects/<uuid> is a project detail
+ * page, so show the project title with the path as secondary text
+ * instead of a meaningless id. Unknown ids fall back to a short id.
+ * `titlesById` is a Map or plain object of id -> title. Pure.
+ */
+export function projectPathLabel(path, titlesById) {
+  const raw = String(path || '');
+  const match = raw.match(/^(\/ar)?\/projects\/([^/]+)\/?$/);
+  if (!match) return { label: raw || '/', sub: '' };
+  const id = match[2];
+  const title = titlesById instanceof Map ? titlesById.get(id) : titlesById?.[id];
+  const langPrefix = match[1] ? ' (AR)' : '';
+  if (title) return { label: `Project: ${title}${langPrefix}`, sub: raw };
+  return { label: `Project ${id.slice(0, 8)}…${langPrefix}`, sub: raw };
 }

@@ -47,22 +47,25 @@ test('track endpoint sanitizes batches and drops admin paths', () => {
 const ROWS = [
   { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', referrer: 'https://www.google.com/', utm: { utm_source: 'linkedin' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' }, element: {}, meta: { title: 'Home' } },
   { created_at: '2026-12-12T10:01:00Z', event_type: 'click', event_name: 'click', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', element: { text: 'Download CV', href: '/cv' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' } },
+  // The /cv function records the download server-side; click + server
+  // row are one download, not two (round 3).
+  { created_at: '2026-12-12T10:01:01Z', event_type: 'custom', event_name: 'cv_download', path: '/cv', lang: 'en', visitor_id: 'cvhash', session_id: 'cvhash', element: {}, meta: { method: 'cv_link' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' } },
   { created_at: '2026-12-12T11:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/ar/projects', lang: 'ar', visitor_id: 'v2', session_id: 's2', referrer: '', device: { type: 'desktop', browser: 'Firefox', os: 'Windows' }, element: {}, meta: {} },
   { created_at: '2026-12-11T09:00:00Z', event_type: 'click', event_name: 'click', path: '/ar/projects', lang: 'ar', visitor_id: 'v2', session_id: 's3', element: { text: 'WhatsApp', href: 'https://wa.me/20100' }, device: { type: 'desktop', browser: 'Firefox', os: 'Windows' } },
 ];
 
 test('aggregation counts visitors, views, clicks, cv and contact', () => {
   const stats = aggregateEvents(ROWS, { days: 2, now: new Date('2026-12-12T12:00:00Z') });
-  assert.equal(stats.visitors, 2);
-  assert.equal(stats.sessions, 3);
+  assert.equal(stats.visitors, 3);
+  assert.equal(stats.sessions, 4);
   assert.equal(stats.pageViews, 2);
   assert.equal(stats.clicks, 2);
-  assert.equal(stats.cvDownloads, 1);
+  assert.equal(stats.cvDownloads, 1); // click + server row = one
   assert.equal(stats.contactClicks, 1);
   assert.deepEqual(stats.langSplit, { en: 1, ar: 1, other: 0 });
   assert.deepEqual(stats.perDay, [
     { day: '2026-12-11', views: 0, clicks: 1, visitors: 1 },
-    { day: '2026-12-12', views: 2, clicks: 1, visitors: 2 },
+    { day: '2026-12-12', views: 2, clicks: 1, visitors: 3 },
   ]);
   assert.equal(stats.topPages[0].count, 1);
   assert.equal(stats.topReferrers.find((r) => r.label === '(direct)').count, 1);

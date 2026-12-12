@@ -220,7 +220,7 @@ test('cv row carries geo + language; handler passes context through', async () =
       headers: { 'user-agent': 'TestBrowser/1.0', 'accept-language': 'ar-EG', 'x-nf-geo': b64(GEO) },
     });
     assert.equal(await recordCvDownload(request, fetchImpl, new Date('2026-12-12T10:00:00Z')), true);
-    assert.deepEqual(inserts[0].body[0].device, EXPECTED);
+    assert.deepEqual(inserts[0].body[0].device, { type: 'desktop', browser: 'Other', os: 'Other', ...EXPECTED });
     assert.equal(inserts[0].body[0].lang, 'ar');
     assert.equal(inserts[0].body[0].meta.method, 'cv_link');
 
@@ -238,7 +238,7 @@ test('cv row carries geo + language; handler passes context through', async () =
       { geo: GEO, ip: '203.0.113.7' },
     );
     assert.equal(hit.status, 302);
-    assert.deepEqual(handlerInserts[0][0].device, EXPECTED);
+    assert.deepEqual(handlerInserts[0][0].device, { type: 'desktop', browser: 'Other', os: 'Other', ...EXPECTED });
     assert.equal(handlerInserts[0][0].lang, 'en');
 
     // HEAD redirects without counting; POST is rejected.
