@@ -8,6 +8,7 @@ import SocialLinksTabDynamic from './settings-tabs/SocialLinksTabDynamic';
 import SiteSettingsTab from './settings-tabs/SiteSettingsTab';
 import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
+import SecuritySettingsTab from './settings-tabs/SecuritySettingsTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
 
 const TABS = [
@@ -23,6 +24,9 @@ const TABS = [
   { id: 'site', label: 'Site Identity', slice: 'site_settings', placement: '/', placementLabel: 'HOME & GLOBAL', bilingual: true },
   { id: 'seo', label: 'SEO', slice: 'seo_settings', placement: '/', placementLabel: 'META & OG', bilingual: true },
   { id: 'career', label: 'Career', slice: 'career_data', placement: '/about-story', placementLabel: 'TIMELINE', bilingual: true },
+  // Account security, not site content: actions go straight to Supabase Auth,
+  // so this tab has no Save/Revert and no settings slice.
+  { id: 'security', label: 'Security', placement: '/login', placementLabel: 'ADMIN SIGN-IN', bilingual: false, account: true },
 ];
 
 const SettingsManager = () => {
@@ -138,6 +142,8 @@ const SettingsManager = () => {
                 ))}
               </div>
             )}
+            {!activeMeta.account && (
+            <>
             <button
               type="button"
               onClick={() => setConfirmResetOpen(true)}
@@ -153,6 +159,8 @@ const SettingsManager = () => {
             >
               {isSaving ? 'Saving…' : `Save ${activeMeta.label}`}
             </button>
+            </>
+            )}
           </>
         }
       />
@@ -196,6 +204,7 @@ const SettingsManager = () => {
       {activeTab === 'career' && (
         <CareerDataTab careerData={careerData} onChange={setCareerData} langMode={langMode} />
       )}
+      {activeTab === 'security' && <SecuritySettingsTab />}
 
       <ConfirmSheet
         isOpen={confirmResetOpen}
