@@ -102,6 +102,27 @@ test('an expired stored token retries once with a refreshed token', async () => 
   assert.equal(result.error, null);
 });
 
+test('a dead stored session degrades to the public view instead of erroring', async () => {
+  const authorizations = [];
+  const { readRows } = createRestReader({
+    url: 'https://proj.supabase.co',
+    anonKey: 'anon-key',
+    fetchImpl: async (url, init) => {
+      authorizations.push(init.headers.Authorization);
+      if (init.headers.Authorization === 'Bearer anon-key') {
+        return jsonResponse(200, [{ id: 3 }]);
+      }
+      return jsonResponse(401, { code: 'PGRST301', message: 'JWT expired' });
+    },
+    getStoredToken: () => 'dead-token',
+    refreshToken: async () => '',
+  });
+  const result = await readRows('projects', { select: '*' });
+  assert.deepEqual(authorizations, ['Bearer dead-token', 'Bearer anon-key']);
+  assert.deepEqual(result.data, [{ id: 3 }]);
+  assert.equal(result.error, null);
+});
+
 test('a visitor 401 is returned as an error, never refreshed', async () => {
   let refreshes = 0;
   const { readRows } = createRestReader({

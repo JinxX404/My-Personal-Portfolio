@@ -8,7 +8,9 @@
 // signed-in user's access token when a session is stored in the browser
 // (the owner browsing the public site, and every admin read, keep seeing
 // drafts). If that stored token has expired, the read retries once with a
-// refreshed token from the real client instead of failing.
+// refreshed token from the real client; if the session is dead and cannot
+// be refreshed, it degrades to the public (anon) view instead of erroring
+// every public read in that browser.
 
 const TOKEN_KEY_PATTERN = /^sb-.+-auth-token$/;
 
@@ -113,10 +115,15 @@ export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refr
   async function readRows(table, params = {}, options = {}) {
     const token = getStoredToken ? getStoredToken() : '';
     let result = await request(table, params, options, token);
-    if (result.status === 401 && token && refreshToken) {
-      const fresh = await refreshToken().catch(() => '');
+    if (result.status === 401 && token) {
+      const fresh = refreshToken ? await refreshToken().catch(() => '') : '';
       if (fresh && fresh !== token) {
         result = await request(table, params, options, fresh);
+      }
+      if (result.status === 401) {
+        // Dead stored session: fall back to the public view rather than
+        // failing the read. Admin still requires a real sign-in.
+        result = await request(table, params, options, '');
       }
     }
     const { status, ...rest } = result;
