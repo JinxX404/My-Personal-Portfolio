@@ -114,6 +114,21 @@ test('the privacy page exists in both languages and is linked for crawlers', asy
   assert.ok(crawlerLinks('ar').some((link) => link.href === '/ar/privacy'), 'the Arabic privacy link exists too');
 });
 
+test('page_view counts once per full load and once per SPA navigation', async () => {
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  // Enhanced measurement "Page loads" owns the initial view; the manual
+  // effect must skip exactly that route or every full load counts twice.
+  assert.ok(layout.includes("window.gtag('config', gaId, { send_page_view: false })"), 'config sends no page view');
+  assert.ok(layout.includes('enhancedCoveredRouteRef.current = routeRef.current'), 'tag init marks the enhanced-measurement route');
+  assert.ok(layout.includes('if (route === coveredRoute) return;'), 'manual effect skips the covered initial route');
+  assert.ok(layout.includes('enhancedCoveredRouteRef.current = null;'), 'the skip is one-shot, later returns to the route still count');
+  // Starting on admin/login: tag loads only after navigating public, an SPA
+  // navigation enhanced measurement does not cover, so manual must send it.
+  assert.ok(layout.includes('const startedExcludedRef = useRef(analyticsOff);'), 'excluded start is remembered');
+  assert.ok(layout.includes('if (!startedExcludedRef.current)'), 'no covered route is marked after an excluded start');
+  assert.ok(layout.includes('page_path: route'), 'SPA views keep page_path');
+});
+
 test('project id from path', () => {
   assert.equal(projectIdFromPath('/projects/abc-123'), 'abc-123');
   assert.equal(projectIdFromPath('/ar/projects/abc-123/'), 'abc-123');

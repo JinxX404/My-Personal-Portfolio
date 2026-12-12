@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
@@ -33,15 +33,32 @@ const Layout = ({ children }) => {
   const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : t(routeMeta.page));
   const pageDescription = pageMeta?.override?.description || t(routeMeta.description);
 
-  // Google Analytics: load gtag once per ID, then one page_view per public route.
-  // Login and admin never load the script and never send a hit, including when
-  // the visitor arrives there from a public page. Config does not send page views.
-  // When the owner requires consent (SEO settings), gtag loads only after the
-  // visitor accepts the banner; until then no analytics request is made.
+  // Google Analytics: load gtag once per ID. Page views are split between
+  // GA enhanced measurement and this layout: enhanced measurement's
+  // "Page loads" view (always on, cannot be disabled) owns every full page
+  // load, and the manual effect below owns SPA route changes only. Sending
+  // a manual view for the initial route as well counted every full load
+  // twice (verified in Realtime 2026-12-12: +2 per load, +1 per SPA nav).
+  // Login and admin never load the script and never send a hit, including
+  // when the visitor arrives there from a public page. Config does not send
+  // page views. When the owner requires consent (SEO settings), gtag loads
+  // only after the visitor accepts the banner; until then no analytics
+  // request is made, and the enhanced-measurement view fires when the tag
+  // finally loads, so the initial route is still covered exactly once.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';
   const analyticsOff = isAnalyticsExcludedPath(location.pathname);
   const consentRequired = seoSettings?.analytics_consent_required === true;
   const [consent, setConsent] = useState(() => readConsent());
+  // Route whose page_view enhanced measurement will send when the tag
+  // loads; the manual effect skips exactly that one view. Set when gtag is
+  // initialised, unless the visit started on an excluded route (admin /
+  // login): then the tag only loads after navigating to a public page,
+  // which is an SPA navigation enhanced measurement does not cover, so the
+  // manual effect must send that first public view itself.
+  const startedExcludedRef = useRef(analyticsOff);
+  const enhancedCoveredRouteRef = useRef(null);
+  const routeRef = useRef('');
+  routeRef.current = location.pathname + location.search;
   const onConsentChoice = (choice) => {
     storeConsent(choice);
     setConsent(choice);
@@ -50,6 +67,9 @@ const Layout = ({ children }) => {
     if (!gaId || analyticsOff || window.__portfolioGaId === gaId) return;
     if (!shouldLoadAnalytics({ consentRequired, consent })) return;
     window.__portfolioGaId = gaId;
+    if (!startedExcludedRef.current) {
+      enhancedCoveredRouteRef.current = routeRef.current;
+    }
     // Queue commands in the stub immediately (page views and click events
     // below/in analytics.js are not lost), but download the tag itself at
     // idle time: it is ~170 KiB of mostly-unused JS and must not compete
@@ -57,8 +77,8 @@ const Layout = ({ children }) => {
     window.dataLayer = window.dataLayer || [];
     window.gtag = function gtag() { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
-    // Page views are sent by the effect below, not by the initial config,
-    // and not by gtag's history listener.
+    // The initial page view comes from enhanced measurement, not config,
+    // and SPA views come from the effect below, not gtag's history listener.
     window.gtag('config', gaId, { send_page_view: false });
     const loadTag = () => {
       const script = document.createElement('script');
@@ -75,8 +95,16 @@ const Layout = ({ children }) => {
 
   useEffect(() => {
     if (!gaId || analyticsOff || typeof window.gtag !== 'function') return;
+    const route = location.pathname + location.search;
+    if (enhancedCoveredRouteRef.current !== null) {
+      const coveredRoute = enhancedCoveredRouteRef.current;
+      // One-shot: clear it whatever happens, so returning to the initial
+      // route later in the session still sends its SPA page_view.
+      enhancedCoveredRouteRef.current = null;
+      if (route === coveredRoute) return;
+    }
     window.gtag('event', 'page_view', {
-      page_path: location.pathname + location.search,
+      page_path: route,
       page_location: window.location.href,
     });
   }, [gaId, analyticsOff, location.pathname, location.search]);
