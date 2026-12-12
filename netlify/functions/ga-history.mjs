@@ -54,21 +54,72 @@ export function signAssertion(serviceAccount, nowSeconds, signImpl = createSign)
   return `${unsigned}.${base64url(signer.sign(serviceAccount.private_key))}`;
 }
 
-/** Parse GA_SERVICE_ACCOUNT_JSON; null when missing/invalid. Never throws. */
+/**
+ * Parse GA_SERVICE_ACCOUNT_JSON; null when missing/invalid. Never throws
+ * and never logs the value.
+ *
+ * Robust to how the value survived env-var entry: Netlify's .env import
+ * strips the outer quotes but can leave the JSON backslash-escaped
+ * ({\"client_email\":...\"private_key\":\"...\\n...\"}), which plain
+ * JSON.parse rejects — that showed as "GA not connected" on the
+ * dashboard despite correct scopes/contexts. Also accepts a
+ * double-stringified JSON string, single-quoted wrapping, and base64.
+ */
 export function parseServiceAccount(raw) {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
+  if (!raw || typeof raw !== 'string') return null;
+
+  const validate = (parsed) => {
     // Types matter: a numeric/object email or key would only explode
     // later inside JWT signing as an opaque 502.
     if (typeof parsed?.client_email !== 'string' || !parsed.client_email.includes('@')
       || typeof parsed?.private_key !== 'string' || !parsed.private_key.includes('PRIVATE KEY')) {
       return null;
     }
-    return { client_email: parsed.client_email, private_key: parsed.private_key };
-  } catch {
-    return null;
+    // Some entry paths leave the PEM newlines as literal \n sequences.
+    const privateKey = parsed.private_key.includes('\\n')
+      ? parsed.private_key.replace(/\\n/g, '\n')
+      : parsed.private_key;
+    return { client_email: parsed.client_email, private_key: privateKey };
+  };
+
+  // Candidate strings to try JSON.parse on, breadth-first so the plain
+  // form wins and each unescaping layer is only a fallback.
+  const seen = new Set();
+  const queue = [raw.trim()];
+  for (let depth = 0; queue.length && depth < 40; depth += 1) {
+    const candidate = queue.shift();
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+
+    try {
+      const parsed = JSON.parse(candidate);
+      const valid = validate(parsed);
+      if (valid) return valid;
+      // Double-stringified: the JSON parsed to another JSON string.
+      if (typeof parsed === 'string') queue.push(parsed.trim());
+    } catch { /* try the transforms below */ }
+
+    // Single-quoted wrapping from .env files.
+    if (candidate.length > 1 && candidate.startsWith("'") && candidate.endsWith("'")) {
+      queue.push(candidate.slice(1, -1));
+    }
+    // Escaped JSON: decoding it as a JSON string literal reverses \"
+    // and \\n in one correct pass.
+    try {
+      const unescaped = JSON.parse(`"${candidate}"`);
+      if (typeof unescaped === 'string' && unescaped !== candidate) queue.push(unescaped);
+    } catch { /* contains raw quotes/newlines; next transform */ }
+    // Quotes escaped but PEM newlines left as single \n for JSON.parse.
+    if (candidate.includes('\\"')) queue.push(candidate.replace(/\\"/g, '"'));
+    // Base64-encoded JSON (some secret managers store it that way).
+    if (/^[A-Za-z0-9+/=_-]+$/.test(candidate) && candidate.length >= 40) {
+      try {
+        const decoded = Buffer.from(candidate, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) queue.push(decoded);
+      } catch { /* not base64 */ }
+    }
   }
+  return null;
 }
 
 const num = (value) => {
