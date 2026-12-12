@@ -72,6 +72,7 @@ const Tile = ({ label, value, hint, delta }) => (
 
 const BarList = ({ title, items = [], empty = 'Nothing yet' }) => {
   const max = Math.max(1, ...items.map((i) => i.count));
+  const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
   return (
     <div className="an-panel">
       <p className="an-panel-title">{title}</p>
@@ -81,13 +82,61 @@ const BarList = ({ title, items = [], empty = 'Nothing yet' }) => {
             <span className="an-bar-label" title={item.label}>
               {item.label}
             </span>
-            <strong>{num(item.count)}</strong>
+            <strong>{num(item.count)}{total > 0 ? <span className="an-bar-pct"> · {Math.round((item.count / total) * 100)}%</span> : null}</strong>
           </div>
           <div className="an-bar-track">
             <div className="an-bar-fill" style={{ width: `${Math.round((item.count / max) * 100)}%` }} />
           </div>
         </div>
       ))}
+    </div>
+  );
+};
+
+// Categorical share panel (devices / browsers / OS / places): initials
+// avatar in a categorical colour, distinct-visitor count, share % and a
+// share-width bar (width = share of total, so lengths compare honestly).
+const SHARE_COLORS = ['#FF6A3D', '#1F8A8A', '#D9A441', '#8A5BA6', '#3D6BFF', '#4C9A52', '#D95D7A', '#7A7568'];
+const shareInitials = (label) => String(label || '?')
+  .replace(/\(in-app\)/i, '')
+  .trim()
+  .split(/\s+/)
+  .slice(0, 2)
+  .map((word) => word[0]?.toUpperCase() || '')
+  .join('') || '?';
+const DEVICE_GLYPHS = { mobile: '▯', tablet: '▭', desktop: '▢' };
+
+const ShareList = ({ title, items = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false }) => {
+  const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
+  return (
+    <div className="an-panel">
+      <p className="an-panel-title">
+        <span>{title}</span>
+        {total > 0 ? <span className="an-chip">{num(total)} {unit}</span> : null}
+      </p>
+      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item, i) => {
+        const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
+        const color = SHARE_COLORS[i % SHARE_COLORS.length];
+        return (
+          <div key={`${item.label}-${i}`} className="an-share-row">
+            <span className="an-share-avatar" style={{ background: color }} aria-hidden="true">
+              {glyphs ? (DEVICE_GLYPHS[String(item.label).toLowerCase()] || shareInitials(item.label)) : shareInitials(item.label)}
+            </span>
+            <div className="an-share-main">
+              <div className="an-bar-head">
+                <span className="an-bar-label" title={item.label}>{item.label}</span>
+                <strong>{num(item.count)} <span className="an-bar-pct">· {pct}%</span></strong>
+              </div>
+              <div
+                className="an-bar-track" role="img"
+                aria-label={`${item.label}: ${item.count} ${unit}, ${pct}%`}
+              >
+                <div className="an-bar-fill" style={{ width: `${pct}%`, background: color }} />
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -323,6 +372,8 @@ const AnalyticsManager = () => {
   const [error, setError] = useState(null);
   const [truncated, setTruncated] = useState(false);
   const [loadedAt, setLoadedAt] = useState(null);
+  const [recentPage, setRecentPage] = useState(1);
+  useEffect(() => { setRecentPage(1); }, [range]);
 
   const activeRange = RANGES.find((r) => r.id === range) || RANGES[1];
   const loadSeqRef = useRef(0);
@@ -602,9 +653,9 @@ const AnalyticsManager = () => {
           <div className="an-grid">
             <BarList title="Top clicked elements" items={labelClicks(stats.topClicks)} />
             <BarList title="Referrers (sessions)" items={labelClicks(stats.topReferrers)} />
-            <BarList title="Devices (visitors)" items={stats.devices} />
-            <BarList title="Browsers" items={stats.browsers} />
-            <BarList title="Operating systems" items={stats.operatingSystems} />
+            <ShareList title="Devices" items={stats.devices} glyphs />
+            <ShareList title="Browsers" items={stats.browsers} />
+            <ShareList title="Operating systems" items={stats.operatingSystems} />
             <BarList title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
             <BarList title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
             <BarList title="Events" items={stats.eventNames} />
@@ -626,34 +677,81 @@ const AnalyticsManager = () => {
             <BarList title="Top exit pages" items={labelItems(stats.topExitPages)} />
             <BarList title="Clicked sections" items={stats.topSections} />
             <BarList title="UTM mediums (sessions)" items={stats.utmMediums} empty="No campaign visits yet" />
-            <BarList title="Screen widths (visitors)" items={stats.screenSizes} />
+            <ShareList title="Screen widths" items={stats.screenSizes} />
             <BarList title="Views by hour" items={stats.hourlyViews.filter((h) => h.count > 0)} />
-            <BarList title="Countries (visitors)" items={stats.topCountries} empty="No location data yet" />
-            <BarList title="Regions (visitors)" items={stats.topRegions} empty="No location data yet" />
-            <BarList title="Cities (visitors)" items={stats.topCities} empty="No location data yet" />
+            <ShareList title="Countries" items={stats.topCountries} empty="No location data yet" />
+            <ShareList title="Regions" items={stats.topRegions} empty="No location data yet" />
+            <ShareList title="Cities" items={stats.topCities} empty="No location data yet" />
             <ScrollDepthList scrollDepth={stats.scrollDepth} samples={stats.scrollSamples} avgScrollPct={stats.avgScrollPct} />
           </div>
 
           <div className="an-panel">
-            <p className="an-panel-title">Recent activity (latest {stats.recent.length})</p>
+            <p className="an-panel-title">
+              <span>Recent activity</span>
+              {stats.recent.length > 0 ? (
+                <span className="an-chip">
+                  Showing {(Math.min(recentPage, Math.max(1, Math.ceil(stats.recent.length / 15))) - 1) * 15 + 1}
+                  –{Math.min(stats.recent.length, Math.min(recentPage, Math.max(1, Math.ceil(stats.recent.length / 15))) * 15)}
+                  {' '}of {stats.recent.length}
+                </span>
+              ) : null}
+            </p>
             {stats.recent.length === 0 ? (
               <p style={{ fontSize: 13, opacity: 0.7 }}>
                 No events in this range yet. Events start arriving after migration 015 is applied and visitors browse the site.
               </p>
-            ) : stats.recent.map((row, i) => (
-              <div key={`${row.created_at}-${i}`} className="an-recent-row">
-                <span className="a-mono" style={{ whiteSpace: 'nowrap', opacity: 0.7 }}>{formatWhen(row.created_at)}</span>
-                <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : row.event_type}</strong>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {recentDetail(row, titlesById)}
-                </span>
-                <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
-                  {row.lang} · {row.device?.type || ''}
-                  {row.device?.city || row.device?.country_name || row.device?.country
-                    ? ` · ${row.device.city || row.device.country_name || row.device.country}` : ''}
-                </span>
-              </div>
-            ))}
+            ) : (
+              <>
+                {stats.recent
+                  .slice(
+                    (Math.min(recentPage, Math.ceil(stats.recent.length / 15)) - 1) * 15,
+                    Math.min(recentPage, Math.ceil(stats.recent.length / 15)) * 15,
+                  )
+                  .map((row, i) => (
+                    <div key={`${row.created_at}-${i}`} className="an-recent-row">
+                      <span className="a-mono" style={{ whiteSpace: 'nowrap', opacity: 0.7 }}>{formatWhen(row.created_at)}</span>
+                      <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : row.event_type}</strong>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {recentDetail(row, titlesById)}
+                      </span>
+                      <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
+                        {row.lang} · {row.device?.type || ''}
+                        {row.device?.city || row.device?.country_name || row.device?.country
+                          ? ` · ${row.device.city || row.device.country_name || row.device.country}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                {stats.recent.length > 15 ? (
+                  <nav className="an-pager" aria-label="Recent activity pages">
+                    <button
+                      type="button" className="an-pager-btn"
+                      disabled={recentPage <= 1}
+                      onClick={() => setRecentPage((page) => Math.max(1, page - 1))}
+                    >
+                      ← Prev
+                    </button>
+                    {Array.from({ length: Math.ceil(stats.recent.length / 15) }, (_, i) => i + 1).map((page) => (
+                      <button
+                        key={page} type="button"
+                        className={`an-pager-btn${page === Math.min(recentPage, Math.ceil(stats.recent.length / 15)) ? ' an-pager-current' : ''}`}
+                        aria-current={page === recentPage ? 'page' : undefined}
+                        aria-label={`Page ${page}`}
+                        onClick={() => setRecentPage(page)}
+                      >
+                        {page}
+                      </button>
+                    ))}
+                    <button
+                      type="button" className="an-pager-btn"
+                      disabled={recentPage >= Math.ceil(stats.recent.length / 15)}
+                      onClick={() => setRecentPage((page) => Math.min(Math.ceil(stats.recent.length / 15), page + 1))}
+                    >
+                      Next →
+                    </button>
+                  </nav>
+                ) : null}
+              </>
+            )}
           </div>
         </>
       )}
