@@ -212,14 +212,14 @@ html[lang="ar"] .d-big { font-size: clamp(64px, 13vw, 240px); line-height: 1.2; 
 
 html.anim .d-site .d-big .ch {
   transform: translateY(112%);
-  animation: d-up .9s cubic-bezier(.2, .75, .1, 1) forwards;
-  animation-delay: calc(var(--i) * 38ms + .12s);
+  animation: d-up .65s cubic-bezier(.2, .75, .1, 1) forwards;
+  animation-delay: calc(var(--i) * 28ms + .05s);
 }
 html.anim .d-site .d-hero-row > * {
   opacity: 0;
   transform: translateY(12px);
-  animation: d-fade .8s cubic-bezier(.2, .7, .1, 1) forwards;
-  animation-delay: calc(.75s + var(--i, 0) * 90ms);
+  animation: d-fade .5s cubic-bezier(.2, .7, .1, 1) forwards;
+  animation-delay: calc(.1s + var(--i, 0) * 60ms);
 }
 
 .d-ticker {
@@ -827,9 +827,9 @@ html.has-cur .d-cur { opacity: 1; }
   }
   html.anim .d-site .d-hero.hero-11 .d-big .ch { animation-duration: .62s; }
   html.anim .d-site .d-hero.hero-11 .w1 .ch { animation-delay: calc(var(--i) * 32ms + .06s); }
-  html.anim .d-site .d-hero.hero-11 .w2 .ch { animation-delay: calc((var(--i) - 6) * 32ms + .78s); }
+  html.anim .d-site .d-hero.hero-11 .w2 .ch { animation-delay: calc((var(--i) - 6) * 32ms + .5s); }
   html[lang="ar"].anim .d-site .d-hero.hero-11 .w1 .ch { animation-delay: .06s; }
-  html[lang="ar"].anim .d-site .d-hero.hero-11 .w2 .ch { animation-delay: .78s; }
+  html[lang="ar"].anim .d-site .d-hero.hero-11 .w2 .ch { animation-delay: .5s; }
 
   .d-hero.hero-11 {
     min-height: 0;

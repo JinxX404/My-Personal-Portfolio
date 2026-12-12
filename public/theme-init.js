@@ -45,6 +45,20 @@
     }
     document.documentElement.lang = isArabic ? 'ar' : 'en';
     document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
+    if (isArabic) {
+      // Arabic pages paint in Alexandria; start those two files now
+      // instead of waiting for React to render Arabic text. English pages
+      // preload Archivo + JetBrains Mono statically in index.html.
+      ['/fonts/alexandria-arabic.woff2', '/fonts/alexandria-latin.woff2'].forEach(function (href) {
+        var link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = 'font';
+        link.type = 'font/woff2';
+        link.crossOrigin = 'anonymous';
+        link.href = href;
+        document.head.appendChild(link);
+      });
+    }
   } catch (err) {
     console.warn('Language initialisation failed', err);
   }
@@ -53,7 +67,7 @@
 // Non-critical fonts (Inter, IBM Plex Sans Arabic, JetBrains Mono 400):
 // they serve the admin, toasts, error pages and share-image generation,
 // not the public first paint, so they load at idle time instead of
-// blocking it. The critical families are the stylesheet in index.html.
+// blocking it. The critical families are declared inline in index.html.
 // Injected from here rather than an inline onload handler because the
 // Content-Security-Policy allows no inline scripts.
 (function () {
@@ -61,7 +75,7 @@
     var load = function () {
       var link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap';
+      link.href = '/fonts-deferred.css';
       document.head.appendChild(link);
     };
     if ('requestIdleCallback' in window) {
