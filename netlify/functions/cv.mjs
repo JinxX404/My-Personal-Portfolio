@@ -3,6 +3,15 @@
 // resolved on every request, so replacing the file keeps /cv working with no
 // code change. A 302 plus no-store keeps browsers and CDNs from caching a
 // stale target after a replacement. Without a CV set, it answers 404.
+//
+// Issue #24: a /cv visit is also counted in GA4 server-side (Measurement
+// Protocol), because the redirect loads no page and client-side gtag never
+// sees it. The ping is best-effort only: it runs solely when
+// GA_MEASUREMENT_ID and GA_API_SECRET are set in Netlify, is bounded by a
+// short timeout, and any failure still returns the redirect. Caveats: bots
+// and crawlers hitting /cv will count as downloads, and the client-side
+// analytics consent switch (currently off, owner decision in #39) cannot be
+// seen from the server, so this ping does not honour it.
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -45,11 +54,69 @@ async function loadCvTarget() {
   }
 }
 
-export default async () => {
+/** Small stable string hash (FNV-1a), returned as an unsigned integer. */
+function hashString(value) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Measurement Protocol payload for one /cv visit. The client_id is an
+ * anonymous daily hash of user-agent + accept-language — no IP address or
+ * other personal data is sent or stored. `now` is injectable for tests.
+ */
+export function cvDownloadPayload(request, now = new Date()) {
+  const headers = request?.headers;
+  const userAgent = headers?.get?.('user-agent') || '';
+  const language = headers?.get?.('accept-language') || '';
+  const day = now.toISOString().slice(0, 10);
+  const clientId = `${hashString(`${userAgent}|${language}|${day}`)}.${hashString(`${day}|${language}|${userAgent}`)}`;
+  return {
+    client_id: clientId,
+    events: [{ name: 'cv_download', params: { method: 'cv_link', engagement_time_msec: 1 } }],
+  };
+}
+
+/**
+ * Best-effort GA4 ping for a /cv visit. Skips silently when the GA env vars
+ * are not set, never throws, and gives up after ~800ms so the redirect is
+ * never held up by tracking. Returns whether the ping was sent.
+ */
+export async function pingCvDownload(request, fetchImpl = fetch) {
+  const measurementId = readEnv('GA_MEASUREMENT_ID');
+  const apiSecret = readEnv('GA_API_SECRET');
+  if (!measurementId || !apiSecret) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 800);
+  try {
+    const url = `https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`;
+    await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(cvDownloadPayload(request)),
+      signal: controller.signal,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export default async (request) => {
   const target = await loadCvTarget();
   if (!target) {
     return new Response('CV not available', { status: 404, headers: { 'content-type': 'text/plain' } });
   }
+  // Awaited only within pingCvDownload's short timeout: Netlify may freeze
+  // the function once the response is returned, so pure fire-and-forget
+  // could lose the event.
+  await pingCvDownload(request);
   return new Response(null, {
     status: 302,
     headers: { Location: target, 'Cache-Control': 'no-store' },
