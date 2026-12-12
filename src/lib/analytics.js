@@ -13,7 +13,7 @@ const looksLikeEmail = (value) => /@/.test(value);
 // A whole value made only of digits, spaces and phone punctuation.
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 
-/** Basename of a URL, for the file_download event. Query strings are dropped. */
+/** Basename of a URL, for the cv_download event. Query strings are dropped. */
 export function fileNameFromUrl(href) {
   try {
     const url = new URL(href, 'https://moatazz.site');
@@ -49,8 +49,11 @@ export function trackEvent(name, params = {}) {
 
 /**
  * One event per contact row (contactRows/sideLinks keys): email and WhatsApp
- * are contact_clicks, CV is a file_download, social profiles are
+ * are contact_clicks, CV is a cv_download, social profiles are
  * social_clicks. Phone rows are not tracked. Returns trackEvent's result.
+ * The CV event is named cv_download, not file_download: GA4 enhanced
+ * measurement auto-fires file_download for the same link, so reusing that
+ * name double-counted every CV click (verified live 2026-12-12).
  */
 export function trackContactRow(key, { location, language, href } = {}) {
   switch (key) {
@@ -59,7 +62,7 @@ export function trackContactRow(key, { location, language, href } = {}) {
     case 'whatsapp':
       return trackEvent('contact_click', { method: 'whatsapp', location });
     case 'cv':
-      return trackEvent('file_download', { file_name: fileNameFromUrl(href || ''), language });
+      return trackEvent('cv_download', { file_name: fileNameFromUrl(href || ''), language });
     case 'linkedin':
     case 'github':
       return trackEvent('social_click', { network: key, location });

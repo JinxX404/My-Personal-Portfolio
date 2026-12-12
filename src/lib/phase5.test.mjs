@@ -6,7 +6,7 @@ import { fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
-import cvHandler, { cvTargetFromProfile } from '../../netlify/functions/cv.mjs';
+import cvHandler, { cvDownloadPayload, cvTargetFromProfile, pingCvDownload } from '../../netlify/functions/cv.mjs';
 
 const SETTINGS = {
   profile: { full_name: 'Test Person', full_name_ar: 'شخص تجريبي', title: 'Developer', title_ar: 'مطور' },
@@ -380,7 +380,7 @@ test('analytics events fire once with context, never on excluded paths, never wi
     assert.deepEqual(calls[0], ['event', 'contact_click', { method: 'whatsapp', location: 'contact' }]);
     calls.length = 0;
     assert.equal(trackContactRow('cv', { location: 'contact', language: 'en', href: 'https://cdn.example.com/cv.pdf' }), true);
-    assert.deepEqual(calls[0], ['event', 'file_download', { file_name: 'cv.pdf', language: 'en' }]);
+    assert.deepEqual(calls[0], ['event', 'cv_download', { file_name: 'cv.pdf', language: 'en' }]);
     assert.equal(trackContactRow('github', { location: 'sidebar' }), true);
     assert.deepEqual(calls[1], ['event', 'social_click', { network: 'github', location: 'sidebar' }]);
     assert.equal(trackContactRow('phone', { location: 'contact' }), false, 'phone rows are not tracked');
@@ -432,6 +432,74 @@ test('/cv redirects to the current CV file and keeps working after a replacement
 
   const config = await readFile(new URL('../../netlify.toml', import.meta.url), 'utf8');
   assert.ok(config.indexOf('from = "/cv"') < config.indexOf('from = "/*"'), 'the /cv redirect sits above the SPA fallback');
+});
+
+test('/cv visits ping GA server-side only when configured, and never block the redirect', async () => {
+  const request = new Request('https://moatazz.site/cv', {
+    headers: { 'user-agent': 'TestBrowser/1.0', 'accept-language': 'ar-EG' },
+  });
+
+  // Payload: anonymous daily client_id, no personal data, cv_link method.
+  const payload = cvDownloadPayload(request, new Date('2026-12-12T10:00:00Z'));
+  assert.match(payload.client_id, /^\d+\.\d+$/);
+  assert.deepEqual(payload.events, [{ name: 'cv_download', params: { method: 'cv_link', engagement_time_msec: 1 } }]);
+  assert.equal(cvDownloadPayload(request, new Date('2026-12-12T23:00:00Z')).client_id, payload.client_id, 'same visitor, same day, same id');
+  assert.notEqual(cvDownloadPayload(request, new Date('2026-12-13T10:00:00Z')).client_id, payload.client_id, 'the id rotates daily');
+  assert.ok(!JSON.stringify(payload).includes('TestBrowser'), 'no raw user-agent in the payload');
+
+  const previousFetch = globalThis.fetch;
+  const previousNetlify = globalThis.Netlify;
+  try {
+    // Env vars missing: ping skipped, redirect untouched.
+    globalThis.Netlify = { env: { get: (name) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' })[name] || '' } };
+    assert.equal(await pingCvDownload(request, async () => { throw new Error('must not be called'); }), false, 'no GA env, no ping');
+
+    // Env vars set: one Measurement Protocol POST, redirect still 302.
+    globalThis.Netlify = { env: { get: (name) => ({
+      VITE_SUPABASE_URL: 'https://proj.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'anon',
+      GA_MEASUREMENT_ID: 'G-TEST123',
+      GA_API_SECRET: 'test-secret',
+    })[name] || '' } };
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url).includes('/rest/v1/portfolio_settings')) {
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
+      }
+      return { ok: true };
+    };
+    const hit = await cvHandler(request);
+    assert.equal(hit.status, 302);
+    const ping = calls.find((call) => call.url.startsWith('https://www.google-analytics.com/mp/collect'));
+    assert.ok(ping, 'the /cv visit pings GA');
+    assert.ok(ping.url.includes('measurement_id=G-TEST123'), 'measurement id comes from env');
+    assert.equal(ping.options.method, 'POST');
+    assert.equal(JSON.parse(ping.options.body).events[0].name, 'cv_download');
+    assert.equal(JSON.parse(ping.options.body).events[0].params.method, 'cv_link');
+
+    // No CV set: 404 and no ping.
+    calls.length = 0;
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      return { ok: true, json: async () => [{ profile: {} }] };
+    };
+    assert.equal((await cvHandler(request)).status, 404);
+    assert.ok(!calls.some((url) => url.includes('mp/collect')), 'no ping when there is no CV to download');
+
+    // Ping failure: redirect still happens.
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/rest/v1/portfolio_settings')) {
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
+      }
+      throw new Error('GA unreachable');
+    };
+    assert.equal((await cvHandler(request)).status, 302, 'a failed ping never breaks the redirect');
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousNetlify === undefined) delete globalThis.Netlify;
+    else globalThis.Netlify = previousNetlify;
+  }
 });
 
 test('the link-preview edge function leaves /cv alone so the redirect can fire', async () => {
