@@ -49,3 +49,27 @@
     console.warn('Language initialisation failed', err);
   }
 })();
+
+// Non-critical fonts (Inter, IBM Plex Sans Arabic, JetBrains Mono 400):
+// they serve the admin, toasts, error pages and share-image generation,
+// not the public first paint, so they load at idle time instead of
+// blocking it. The critical families are the stylesheet in index.html.
+// Injected from here rather than an inline onload handler because the
+// Content-Security-Policy allows no inline scripts.
+(function () {
+  try {
+    var load = function () {
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap';
+      document.head.appendChild(link);
+    };
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(load, { timeout: 2500 });
+    } else {
+      window.setTimeout(load, 1200);
+    }
+  } catch (err) {
+    console.warn('Deferred font loading failed', err);
+  }
+})();

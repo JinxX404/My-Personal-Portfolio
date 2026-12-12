@@ -50,16 +50,27 @@ const Layout = ({ children }) => {
     if (!gaId || analyticsOff || window.__portfolioGaId === gaId) return;
     if (!shouldLoadAnalytics({ consentRequired, consent })) return;
     window.__portfolioGaId = gaId;
-    const script = document.createElement('script');
-    script.async = true;
-    script.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
-    document.head.appendChild(script);
+    // Queue commands in the stub immediately (page views and click events
+    // below/in analytics.js are not lost), but download the tag itself at
+    // idle time: it is ~170 KiB of mostly-unused JS and must not compete
+    // with first paint. gtag.js drains the queue when it arrives.
     window.dataLayer = window.dataLayer || [];
     window.gtag = function gtag() { window.dataLayer.push(arguments); };
     window.gtag('js', new Date());
     // Page views are sent by the effect below, not by the initial config,
     // and not by gtag's history listener.
     window.gtag('config', gaId, { send_page_view: false });
+    const loadTag = () => {
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
+      document.head.appendChild(script);
+    };
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(loadTag, { timeout: 3000 });
+    } else {
+      window.setTimeout(loadTag, 1500);
+    }
   }, [gaId, analyticsOff, consentRequired, consent]);
 
   useEffect(() => {

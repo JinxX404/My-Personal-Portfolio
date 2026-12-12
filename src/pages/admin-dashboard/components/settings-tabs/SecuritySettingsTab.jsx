@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { supabase } from 'lib/supabase';
+import { getSupabase } from 'lib/supabase';
 import {
   enrollmentState,
   enrollTotp,
@@ -32,7 +32,7 @@ const SecuritySettingsTab = () => {
   const [confirmRemove, setConfirmRemove] = useState(null); // verified factor to remove
 
   const load = useCallback(async () => {
-    const result = await listTotpFactors(supabase);
+    const result = await listTotpFactors(await getSupabase());
     if (result.success) {
       setFactors(result.factors);
       setLoadError('');
@@ -58,14 +58,14 @@ const SecuritySettingsTab = () => {
     setBusy('enroll');
     try {
       for (const stale of unverifiedFactors) {
-        const discarded = await unenrollTotp(supabase, stale.id);
+        const discarded = await unenrollTotp(await getSupabase(), stale.id);
         if (!discarded.success) {
           toast.error(t('mfa.enroll.failed'));
           await load();
           return;
         }
       }
-      const result = await enrollTotp(supabase);
+      const result = await enrollTotp(await getSupabase());
       if (!result.success) {
         toast.error(t('mfa.enroll.failed'));
         await load();
@@ -89,7 +89,7 @@ const SecuritySettingsTab = () => {
     setCodeError('');
     setBusy('verify');
     try {
-      const result = await verifyTotpCode(supabase, enrollment.factorId, clean);
+      const result = await verifyTotpCode(await getSupabase(), enrollment.factorId, clean);
       if (result.success) {
         setEnrollment(null);
         setCode('');
@@ -110,7 +110,7 @@ const SecuritySettingsTab = () => {
   const handleCancel = async () => {
     setBusy('discard');
     try {
-      await unenrollTotp(supabase, enrollment.factorId);
+      await unenrollTotp(await getSupabase(), enrollment.factorId);
       setEnrollment(null);
       setCode('');
       setCodeError('');
@@ -124,7 +124,7 @@ const SecuritySettingsTab = () => {
     setBusy('discard');
     try {
       for (const stale of unverifiedFactors) {
-        const result = await unenrollTotp(supabase, stale.id);
+        const result = await unenrollTotp(await getSupabase(), stale.id);
         if (!result.success) {
           toast.error(t('mfa.enroll.failed'));
           await load();
@@ -142,7 +142,7 @@ const SecuritySettingsTab = () => {
     if (!confirmRemove) return;
     setBusy('remove');
     try {
-      const result = await unenrollTotp(supabase, confirmRemove.id);
+      const result = await unenrollTotp(await getSupabase(), confirmRemove.id);
       if (result.success) {
         toast.success(t('mfa.enroll.removed'));
       } else {

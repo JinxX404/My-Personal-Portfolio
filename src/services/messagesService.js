@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 
 // Contact form messages. Admin-only under RLS (see 006_restrict_admin_access.sql):
 // visitors can insert, only admins can read, update, or delete.
@@ -14,6 +14,7 @@ const notifyChanged = () => {
 
 export async function listMessages() {
   if (!isSupabaseConfigured()) return { success: true, data: [] };
+  const supabase = await getSupabase();
   const { data, error } = await supabase
     .from('contact_submissions')
     .select('*')
@@ -24,6 +25,7 @@ export async function listMessages() {
 
 export async function countNewMessages() {
   if (!isSupabaseConfigured()) return 0;
+  const supabase = await getSupabase();
   const { data, error } = await supabase
     .from('contact_submissions')
     .select('id')
@@ -36,6 +38,7 @@ export async function setMessageStatus(id, status) {
   if (!MESSAGE_STATUSES.includes(status)) {
     return { success: false, error: 'Unknown status' };
   }
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from('contact_submissions')
     .update({ status })
@@ -46,6 +49,7 @@ export async function setMessageStatus(id, status) {
 }
 
 export async function deleteMessage(id) {
+  const supabase = await getSupabase();
   const { error } = await supabase.from('contact_submissions').delete().eq('id', id);
   if (error) return { success: false, error: error.message };
   notifyChanged();

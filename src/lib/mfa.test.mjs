@@ -274,9 +274,9 @@ test('the Security tab wires enroll, verify, and unenroll into Settings', async 
     join(root, 'src/pages/admin-dashboard/components/settings-tabs/SecuritySettingsTab.jsx'),
     'utf8',
   );
-  assert.match(tab, /enrollTotp\(supabase\)/);
-  assert.match(tab, /verifyTotpCode\(supabase, enrollment\.factorId, clean\)/);
-  assert.match(tab, /unenrollTotp\(supabase, confirmRemove\.id\)/);
+  assert.match(tab, /enrollTotp\(await getSupabase\(\)\)/);
+  assert.match(tab, /verifyTotpCode\(await getSupabase\(\), enrollment\.factorId, clean\)/);
+  assert.match(tab, /unenrollTotp\(await getSupabase\(\), confirmRemove\.id\)/);
   assert.match(tab, /qrCodeSrc\(enrollment\.qrCode\)/);
   assert.match(tab, /autoComplete="one-time-code"/);
   assert.match(tab, /t\('mfa\.enroll\.setUp'\)/);
