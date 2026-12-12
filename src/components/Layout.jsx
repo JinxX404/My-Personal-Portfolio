@@ -22,12 +22,13 @@ import {
 } from 'lib/pageMeta';
 import { pick } from 'i18n/content.mjs';
 import { createPageViewTracker } from 'lib/analytics.js';
+import { collectPageView, startCollector } from 'lib/collector.js';
 
 const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 
 const Layout = ({ children }) => {
   const location = useLocation();
-  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings } = usePortfolioSettings();
+  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings, isReady: settingsReady } = usePortfolioSettings();
   const pageMeta = usePageMetaOverride();
   const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
@@ -112,6 +113,23 @@ const Layout = ({ children }) => {
     // siteTitle is read from the route-change render; it is not a dep, or
     // a settings load changing the title would re-send the same view.
   }, [gaId, analyticsOff, location.pathname, location.search]);
+
+  // Own collector (issue #91): every page view + click to Supabase for the
+  // admin dashboard, under exactly the GA gates — excluded admin/login
+  // paths never record, and when the owner requires consent nothing is
+  // collected until the visitor accepts. Waits for settings so the
+  // consent switch is known before the first event.
+  const collectedRef = useRef('');
+  useEffect(() => {
+    if (!settingsReady || analyticsOff) return;
+    if (!shouldLoadAnalytics({ consentRequired, consent })) return;
+    startCollector(isAnalyticsExcludedPath);
+    const route = location.pathname + location.search;
+    const key = `${route}|${consent || ''}`;
+    if (collectedRef.current === key) return;
+    collectedRef.current = key;
+    collectPageView(route);
+  }, [settingsReady, analyticsOff, consentRequired, consent, location.pathname, location.search]);
 
   // List of routes where Header and Footer should be hidden
   const hideLayoutRoutes = [

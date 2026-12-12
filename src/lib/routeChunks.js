@@ -16,6 +16,7 @@ export const adminLoaders = {
   skills: () => import('pages/admin-dashboard/components/SkillsManager'),
   services: () => import('pages/admin-dashboard/components/ServicesManager'),
   settings: () => import('pages/admin-dashboard/components/SettingsManager'),
+  analytics: () => import('pages/admin-dashboard/components/AnalyticsManager'),
 };
 
 const started = new Set();

@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { name: 'Messages', path: '/admin/messages', hasBadge: true },
   { name: 'Skills', path: '/admin/skills' },
   { name: 'Services', path: '/admin/services' },
+  { name: 'Analytics', path: '/admin/analytics' },
   { name: 'Settings', path: '/admin/settings' },
 ];
 

@@ -1,0 +1,127 @@
+// Pure aggregation for the admin analytics dashboard (issue #91).
+// Input: analytics_events rows (see migration 015). No DOM, no fetch,
+// so node tests cover every number the dashboard shows.
+
+const dayKey = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+};
+
+function topCounts(rows, keyOf, limit = 10) {
+  const counts = new Map();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (!key) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, limit);
+}
+
+const isCvClick = (row) =>
+  row.event_type === 'click' &&
+  ((row.element?.href || '').split(/[?#]/)[0].endsWith('/cv') ||
+    row.event_name === 'cv_download');
+
+const isContactClick = (row) => {
+  if (row.event_type !== 'click') return false;
+  const href = row.element?.href || '';
+  return (
+    href.startsWith('mailto:') ||
+    href.startsWith('tel:') ||
+    href.includes('wa.me') ||
+    href.includes('whatsapp') ||
+    row.event_name === 'contact_click' ||
+    row.event_name === 'generate_lead'
+  );
+};
+
+/**
+ * Aggregate event rows into everything the dashboard renders.
+ * `now` is injectable for tests; perDay covers the last `days` UTC days
+ * ending today (days=0 means: every day present in the rows).
+ */
+export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  const views = list.filter((r) => r.event_type === 'page_view');
+  const clicks = list.filter((r) => r.event_type === 'click');
+
+  const visitors = new Set(list.map((r) => r.visitor_id).filter(Boolean));
+  const sessions = new Set(list.map((r) => r.session_id).filter(Boolean));
+
+  // Per-day series, oldest first, zero-filled inside the window.
+  const byDay = new Map();
+  for (const row of list) {
+    const key = dayKey(row.created_at);
+    if (!key) continue;
+    const entry = byDay.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() };
+    if (row.event_type === 'page_view') entry.views += 1;
+    if (row.event_type === 'click') entry.clicks += 1;
+    if (row.visitor_id) entry.visitors.add(row.visitor_id);
+    byDay.set(key, entry);
+  }
+  let perDay;
+  if (days > 0) {
+    perDay = [];
+    for (let i = days - 1; i >= 0; i -= 1) {
+      const date = new Date(now.getTime() - i * 86400000);
+      const key = date.toISOString().slice(0, 10);
+      const entry = byDay.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() };
+      perDay.push({ day: key, views: entry.views, clicks: entry.clicks, visitors: entry.visitors.size });
+    }
+  } else {
+    perDay = [...byDay.values()]
+      .sort((a, b) => a.day.localeCompare(b.day))
+      .map((e) => ({ day: e.day, views: e.views, clicks: e.clicks, visitors: e.visitors.size }));
+  }
+
+  const langCounts = { en: 0, ar: 0, other: 0 };
+  for (const row of views) {
+    if (row.lang === 'ar' || (row.path || '').startsWith('/ar')) langCounts.ar += 1;
+    else if (row.lang === 'en' || row.path) langCounts.en += 1;
+    else langCounts.other += 1;
+  }
+
+  const referrerHost = (row) => {
+    const ref = row.referrer || '';
+    if (!ref) return '(direct)';
+    try {
+      const host = new URL(ref).hostname;
+      return host === 'moatazz.site' ? '(internal)' : host;
+    } catch {
+      return ref.slice(0, 60);
+    }
+  };
+
+  return {
+    totalEvents: list.length,
+    visitors: visitors.size,
+    sessions: sessions.size,
+    pageViews: views.length,
+    clicks: clicks.length,
+    cvDownloads: list.filter(isCvClick).length,
+    contactClicks: list.filter(isContactClick).length,
+    leads: list.filter((r) => r.event_name === 'generate_lead').length,
+    perDay,
+    langSplit: langCounts,
+    topPages: topCounts(views, (r) => r.path),
+    topClicks: topCounts(clicks, (r) => {
+      const text = (r.element?.text || '').trim();
+      const href = (r.element?.href || '').trim();
+      return text && href ? `${text} → ${href}` : text || href || r.event_name;
+    }, 15),
+    topReferrers: topCounts(views, referrerHost),
+    devices: topCounts(list, (r) => r.device?.type),
+    browsers: topCounts(list, (r) => r.device?.browser),
+    operatingSystems: topCounts(list, (r) => r.device?.os),
+    utmSources: topCounts(list, (r) => r.utm?.utm_source),
+    utmCampaigns: topCounts(list, (r) => r.utm?.utm_campaign),
+    eventNames: topCounts(list, (r) => r.event_name || r.event_type),
+    recent: [...list]
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+      .slice(0, 50),
+  };
+}
