@@ -485,10 +485,16 @@ test('/cv visits ping GA server-side only when configured, and never block the r
   assert.equal(payload.events[0].name, 'cv_download');
   assert.equal(payload.events[0].params.method, 'cv_link');
   assert.equal(payload.events[0].params.debug_mode, undefined, 'no debug_mode: production events count in standard reports');
-  assert.equal(payload.events[0].params.engagement_time_msec, 1);
-  // session_id: a number, or GA4 Realtime does not surface the event.
-  assert.equal(typeof payload.events[0].params.session_id, 'number', 'session_id is numeric');
-  assert.ok(Number.isInteger(payload.events[0].params.session_id), 'session_id is an integer');
+  assert.equal(payload.events[0].params.engagement_time_msec, 1000, 'engagement clears session thresholds');
+  assert.equal(payload.events[0].params.page_location, 'https://moatazz.site/cv');
+  assert.equal(payload.events[0].params.page_title, 'CV download');
+  // Consent state granted (owner decision #39: no banner, analytics on), or
+  // consent-mode filtering can silently drop the event.
+  assert.deepEqual(payload.consent, { ad_user_data: 'GRANTED', ad_personalization: 'GRANTED' });
+  // session_id: a string, per the GA docs type, or session attribution (and
+  // Realtime surfacing) can silently ignore it.
+  assert.equal(typeof payload.events[0].params.session_id, 'string', 'session_id is a string');
+  assert.match(payload.events[0].params.session_id, /^\d+$/, 'session_id is epoch-seconds shaped');
   assert.equal(
     cvDownloadPayload(request, new Date('2026-12-12T23:00:00Z')).events[0].params.session_id,
     payload.events[0].params.session_id,
@@ -535,7 +541,8 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     assert.equal(ping.options.method, 'POST');
     assert.equal(JSON.parse(ping.options.body).events[0].name, 'cv_download');
     assert.equal(JSON.parse(ping.options.body).events[0].params.method, 'cv_link');
-    assert.equal(typeof JSON.parse(ping.options.body).events[0].params.session_id, 'number', 'ping carries a numeric session_id');
+    assert.equal(typeof JSON.parse(ping.options.body).events[0].params.session_id, 'string', 'ping carries a string session_id');
+    assert.deepEqual(JSON.parse(ping.options.body).consent, { ad_user_data: 'GRANTED', ad_personalization: 'GRANTED' }, 'ping carries granted consent');
     assert.equal(calls.filter((call) => call.url.includes('mp/collect')).length, 1, 'exactly one GA ping per /cv visit');
 
     // No CV set: 404 and no ping.

@@ -84,9 +84,23 @@ export function cvDownloadPayload(request, now = new Date()) {
   return {
     client_id: clientId,
     timestamp_micros: now.getTime() * 1000,
+    // Consent-mode filtering can silently drop Measurement Protocol events
+    // that carry no consent state. The owner decided against a consent
+    // banner and analytics is on (#39), so state granted explicitly.
+    consent: { ad_user_data: 'GRANTED', ad_personalization: 'GRANTED' },
     events: [{
       name: 'cv_download',
-      params: { method: 'cv_link', session_id: sessionId, engagement_time_msec: 1 },
+      params: {
+        method: 'cv_link',
+        // session_id is typed as a string in the GA docs; a numeric value
+        // can be ignored for session attribution, hiding the event from
+        // Realtime. engagement_time_msec needs to clear session/engagement
+        // thresholds, so send a full second rather than 1ms.
+        session_id: String(sessionId),
+        engagement_time_msec: 1000,
+        page_location: 'https://moatazz.site/cv',
+        page_title: 'CV download',
+      },
     }],
   };
 }
