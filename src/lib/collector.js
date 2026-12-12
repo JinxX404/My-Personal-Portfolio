@@ -55,7 +55,7 @@ export function cleanText(value, max = 80) {
   // a WhatsApp button's visible text contains the number itself.
   const stripped = value
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
-    .replace(/\+?\d[\d\s().-]{6,}\d/g, ' ');
+    .replace(/(?:\+\d[\d\s().-]{6,}\d|\b\d{10,}\b)/g, ' ');
   const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
@@ -92,7 +92,13 @@ export function parseUtm(search = '') {
   try {
     const params = new URLSearchParams(search);
     for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
-      const value = cleanText(params.get(key) || '', 100);
+      // UTM tags are identifiers, not prose: cleanText's phone
+      // stripping mangled dated tags (live-verify-20261212 became
+      // live-verify-). Strip emails/markup only, keep digits/dashes.
+      const value = String(params.get(key) || '')
+        .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        .replace(/[<>"'`\\]/g, '')
+        .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (value) utm[key] = value;
     }
   } catch {
@@ -292,8 +298,14 @@ function rotateSessionIfIdle(id) {
     const storage = window.localStorage;
     const now = Date.now();
     const lastSeen = Number(storage?.getItem(SESSION_SEEN_KEY)) || 0;
+    const storedSession = storage?.getItem(SESSION_KEY);
     if (now - lastSeen > SESSION_IDLE_MS) {
       id.session_id = currentSessionId();
+    } else if (storedSession && storedSession !== id.session_id) {
+      // Another tab rotated the shared session; adopt it instead of
+      // diverging into a second concurrent session for one visitor.
+      id.session_id = String(storedSession).slice(0, 64);
+      storage?.setItem(SESSION_SEEN_KEY, String(now));
     } else {
       storage?.setItem(SESSION_SEEN_KEY, String(now));
     }

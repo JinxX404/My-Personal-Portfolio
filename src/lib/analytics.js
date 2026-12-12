@@ -170,7 +170,8 @@ export function trackEvent(name, params = {}) {
 /**
  * One event per contact row (contactRows/sideLinks keys): email and WhatsApp
  * are contact_clicks, CV is a cv_download, social profiles are
- * social_clicks. Phone rows are not tracked. Returns trackEvent's result.
+ * social_clicks, phone rows are contact_clicks with method phone
+ * (the dashboard funnel counts tel: clicks, so methods must too).
  * The CV event is named cv_download, not file_download: GA4 enhanced
  * measurement auto-fires file_download for the same link, so reusing that
  * name double-counted every CV click (verified live 2026-12-12).
@@ -181,6 +182,8 @@ export function trackContactRow(key, { location, language, href } = {}) {
       return trackEvent('contact_click', { method: 'email', location, language });
     case 'whatsapp':
       return trackEvent('contact_click', { method: 'whatsapp', location, language });
+    case 'phone':
+      return trackEvent('contact_click', { method: 'phone', location, language });
     case 'cv':
       // location was accepted by this function but silently dropped for
       // CV rows, so sidebar vs contact-section downloads were identical.

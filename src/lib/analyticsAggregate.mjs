@@ -2,19 +2,46 @@
 // Input: analytics_events rows (see migration 015). No DOM, no fetch,
 // so node tests cover every number the dashboard shows.
 
-// Local calendar day (owner reads the dashboard in Egypt time; UTC
-// bucketing shifted late-evening activity into the next day).
+// Egypt calendar day/hour, always: the GA property timezone is
+// Africa/Cairo, and bucketing by the dashboard browser's timezone
+// shifted numbers whenever the owner travelled or used a VPN exit
+// abroad. UTC bucketing shifted late-evening activity a day late.
+const cairoParts = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+const partsOf = (date) => Object.fromEntries(
+  cairoParts.formatToParts(date).map((part) => [part.type, part.value]),
+);
 const dayKey = (value) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const parts = partsOf(date);
+  return `${parts.year}-${parts.month}-${parts.day}`;
 };
+const cairoHour = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? -1 : Number(partsOf(date).hour) % 24;
+};
+/** UTC ms of Africa/Cairo midnight `daysAgo` Cairo days before `now`. */
+export function cairoDayStartMs(now = new Date(), daysAgo = 0) {
+  const parts = partsOf(now);
+  const target = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) - daysAgo);
+  // Offset between Cairo wall time and UTC at the target date.
+  let guess = target;
+  for (let i = 0; i < 3; i += 1) {
+    const p = partsOf(new Date(guess));
+    const wallAsUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day),
+      Number(p.hour) % 24, Number(p.minute), Number(p.second));
+    guess += target - wallAsUtc;
+  }
+  return guess;
+}
 
 // Referrer/utm/device repeat on every event of a session; counting
 // events would let one active visitor outweigh twenty quiet ones.
 // These breakdowns count distinct sessions (or visitors) instead.
-function topCountsDistinct(rows, keyOf, distinctOf, limit = 50) {
+function topCountsDistinct(rows, keyOf, distinctOf, limit = 250) {
   const seen = new Map();
   for (const row of rows) {
     const key = keyOf(row);
@@ -29,7 +56,7 @@ function topCountsDistinct(rows, keyOf, distinctOf, limit = 50) {
     .slice(0, limit);
 }
 
-function topCounts(rows, keyOf, limit = 50) {
+function topCounts(rows, keyOf, limit = 250) {
   const counts = new Map();
   for (const row of rows) {
     const key = keyOf(row);
@@ -99,8 +126,12 @@ const isContactClick = (row) => {
   return (
     href.startsWith('mailto:') ||
     href.startsWith('tel:') ||
-    href.includes('wa.me') ||
-    href.includes('whatsapp')
+    href === 'https://wa.me' ||
+    href.startsWith('https://wa.me/') ||
+    href === 'https://api.whatsapp.com' ||
+    href.startsWith('https://api.whatsapp.com/') ||
+    href === 'https://whatsapp.com' ||
+    href.startsWith('https://whatsapp.com/')
   );
   // Custom contact_click events mirror these same anchor clicks, so
   // counting them too would double every WhatsApp/email tap.
@@ -207,15 +238,24 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   if (days > 0) {
     perDay = [];
     for (let i = days - 1; i >= 0; i -= 1) {
-      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      const key = dayKey(date);
+      const key = dayKey(new Date(cairoDayStartMs(now, i) + 12 * 3600000));
+      const entry = byDay.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() };
+      perDay.push({ day: key, views: entry.views, clicks: entry.clicks, visitors: entry.visitors.size });
+    }
+  } else if (byDay.size) {
+    // Zero-fill gaps: sparse days otherwise compress the chart's time
+    // axis and inflate the daily average.
+    const keys = [...byDay.keys()].sort();
+    perDay = [];
+    const start = Date.parse(`${keys[0]}T12:00:00Z`);
+    const end = Date.parse(`${keys[keys.length - 1]}T12:00:00Z`);
+    for (let t = start; t <= end; t += 86400000) {
+      const key = new Date(t).toISOString().slice(0, 10);
       const entry = byDay.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() };
       perDay.push({ day: key, views: entry.views, clicks: entry.clicks, visitors: entry.visitors.size });
     }
   } else {
-    perDay = [...byDay.values()]
-      .sort((a, b) => a.day.localeCompare(b.day))
-      .map((e) => ({ day: e.day, views: e.views, clicks: e.clicks, visitors: e.visitors.size }));
+    perDay = [];
   }
 
   const langCounts = { en: 0, ar: 0, other: 0 };
@@ -227,7 +267,9 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
 
   const referrerHost = (row) => {
     const ref = row.referrer || '';
-    if (!ref) return '(direct)';
+    // A UTM-tagged arrival with no referrer is not "direct": label it
+    // by its tag so this list agrees with the channel classification.
+    if (!ref) return row.utm?.utm_source ? `utm: ${row.utm.utm_source}` : '(direct)';
     // Same-site referrers are stored as paths by sanitizeHref.
     if (ref.startsWith('/')) return '(internal)';
     try {
@@ -298,7 +340,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     .map((s) => normalizePathLabel(s.pages[s.pages.length - 1]))
     .filter(Boolean);
   const hourly = Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, count: 0 }));
-  for (const row of views) { const d = new Date(row.created_at); if (!Number.isNaN(d.getTime())) hourly[d.getHours()].count += 1; }
+  for (const row of views) { const hour = cairoHour(row.created_at); if (hour >= 0) hourly[hour].count += 1; }
 
   // Engagement: page_engagement fires per visible segment (hide/show/
   // leave), so sum segments per session+page first — averaging rows
@@ -388,10 +430,11 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id),
     recentSessions: sessionList
       .sort((a, b) => String(b.last).localeCompare(String(a.last)))
-      .slice(0, 30)
+      .slice(0, 100)
       .map((s) => ({
         first: s.first, last: s.last, views: s.views, clicks: s.clicks,
         pages: s.pages.slice(0, 6).map(normalizePathLabel),
+        pagesTotal: s.pages.length,
         source: s.source,
       })),
     visitors: visitors.size,
@@ -425,7 +468,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     utmSources: topCountsDistinct(list, (r) => r.utm?.utm_source, (r) => r.session_id || r.visitor_id),
     utmCampaigns: topCountsDistinct(list, (r) => r.utm?.utm_campaign, (r) => r.session_id || r.visitor_id),
     eventNames: topCounts(list, (r) => r.event_name || r.event_type),
-    recent: chronological(list).reverse().slice(0, 150),
+    recent: chronological(list).reverse().slice(0, 500),
   };
 }
 
@@ -438,7 +481,14 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
  * object of id -> title. Pure.
  */
 const titleFor = (titlesById, id) => {
-  const title = titlesById instanceof Map ? titlesById.get(id) : titlesById?.[id];
+  // Paths are lowercased by normalizePathLabel while DB ids keep their
+  // case; match either so a title never falls back to plain "Project".
+  let title = titlesById instanceof Map ? titlesById.get(id) : titlesById?.[id];
+  if (!title && titlesById instanceof Map) {
+    for (const [key, value] of titlesById) {
+      if (String(key).toLowerCase() === String(id).toLowerCase()) { title = value; break; }
+    }
+  }
   return typeof title === 'string' && title.trim() ? title.trim() : '';
 };
 

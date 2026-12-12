@@ -96,7 +96,8 @@ test('report parsing and summary shaping', () => {
     events: report([[['cv_download', 'cv_link'], [2]], [['page_view', ''], [61]]]),
   });
   assert.deepEqual(summary.summaries.last28Days, { users: 8, sessions: 10, views: 61, events: 132 });
-  assert.deepEqual(summary.daily, [{ date: '2026-12-12', users: 3, sessions: 3, views: 6, events: 12 }]);
+  assert.equal(summary.daily.length, 28, 'daily zero-filled to the full window');
+  assert.deepEqual(summary.daily.find((d) => d.date === '2026-12-12'), { date: '2026-12-12', users: 3, sessions: 3, views: 6, events: 12 });
   assert.deepEqual(summary.topPages, [{ label: '/', count: 40, users: 6 }]);
   assert.deepEqual(summary.events, [
     { label: 'cv_download', method: 'cv_link', count: 2 },
@@ -214,7 +215,8 @@ test('handler fetches GA reports, falls back on method dimension, caches 1h', as
   assert.equal(body.configured, true);
   assert.equal(body.propertyId, '569084014');
   assert.equal(body.summaries.last28Days.users, 7);
-  assert.equal(body.daily[0].date, '2026-12-12');
+  assert.equal(body.daily.length, 28, 'daily zero-filled');
+  assert.ok(body.daily.some((d) => d.date === '2026-12-12'));
   assert.equal(body.events[0].label, 'x');
   const gaCalls = calls.filter((c) => c.url.includes('analyticsdata')).length;
   assert.equal(gaCalls, 10); // 8 reports + events + events fallback

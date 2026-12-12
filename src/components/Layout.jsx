@@ -269,7 +269,9 @@ const Layout = ({ children }) => {
     gaCountedRef.current = route;
     if (!shouldSend) return;
     window.gtag('event', 'page_view', {
-      page_path: route,
+      // Path only: query variants split one page into many GA rows;
+      // page_location below still carries UTM for attribution.
+      page_path: location.pathname,
       page_location: window.location.href,
       // Explicit title for this route: document.title can still hold the
       // previous page's title when this effect runs after SPA navigation,

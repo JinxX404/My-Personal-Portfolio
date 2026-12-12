@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
 import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
-import { aggregateEvents, projectPathLabel, scrubProjectIds } from 'lib/analyticsAggregate.mjs';
+import { aggregateEvents, cairoDayStartMs, projectPathLabel, scrubProjectIds } from 'lib/analyticsAggregate.mjs';
 
 // Admin analytics (issue #91): phase 1 is everything the own collector
 // recorded — visits, views, every click, sources, devices — aggregated
@@ -250,6 +250,7 @@ const Journeys = ({ sessions = [], titlesById, resetKey = '' }) => {
             </p>
             <p className="an-journey-path">
               {s.pages.map((path) => projectPathLabel(path, titlesById).label).join(' → ') || '(no page view)'}
+              {s.pagesTotal > s.pages.length ? ` → +${s.pagesTotal - s.pages.length} more` : ''}
             </p>
             <p className="an-tile-hint">{num(s.views)} views · {num(s.clicks)} clicks</p>
           </div>
@@ -356,18 +357,22 @@ const HourlyHeatmap = ({ hourlyViews = [] }) => {
   );
 };
 
-const SplitTile = ({ label, aLabel, aValue, bLabel, bValue }) => {
-  const total = Math.max(1, aValue + bValue);
-  const aPct = Math.round((aValue / total) * 100);
+const SplitTile = ({ label, aLabel, aValue, bLabel, bValue, otherValue = 0 }) => {
+  const total = aValue + bValue + otherValue;
+  const aPct = total > 0 ? Math.round((aValue / total) * 100) : 0;
+  const bPct = total > 0 ? Math.round((bValue / total) * 100) : 0;
   return (
     <div className="an-tile">
       <p className="an-tile-label">{label}</p>
-      <div className="an-tile-value">{aPct}%</div>
-      <div className="an-split" role="img" aria-label={`${aLabel} ${aPct}%, ${bLabel} ${100 - aPct}%`}>
-        <div className="an-split-a" style={{ width: `${aPct}%` }} />
-        <div className="an-split-b" style={{ width: `${100 - aPct}%` }} />
+      <div className="an-tile-value">{total > 0 ? `${aPct}%` : '—'}</div>
+      <div className="an-split" role="img" aria-label={total > 0 ? `${aLabel} ${aPct}%, ${bLabel} ${bPct}%` : 'No data yet'}>
+        <div className="an-split-a" style={{ width: `${total > 0 ? aPct : 50}%` }} />
+        <div className="an-split-b" style={{ width: `${total > 0 ? 100 - aPct : 50}%` }} />
       </div>
-      <p className="an-tile-hint">{aLabel} {num(aValue)} · {bLabel} {num(bValue)}</p>
+      <p className="an-tile-hint">
+        {aLabel} {num(aValue)} · {bLabel} {num(bValue)}
+        {otherValue > 0 ? ` · Other ${num(otherValue)}` : ''}
+      </p>
     </div>
   );
 };
@@ -533,40 +538,38 @@ const AnalyticsManager = () => {
         return null;
       };
       const titlesPromise = loadTitles();
-      let query = supabase
-        .from('analytics_events')
-        .select('created_at,event_type,event_name,path,lang,session_id,visitor_id,referrer,utm,device,element,meta')
-        .order('created_at', { ascending: false })
-        .limit(MAX_ROWS + 1);
-      let currentStart = null;
+      // Current and previous periods fetched separately (Cairo
+      // boundaries, matching the aggregate buckets): one combined
+      // newest-first cap silently ate the previous period first and
+      // killed every delta once total volume passed MAX_ROWS.
+      const select = 'created_at,event_type,event_name,path,lang,session_id,visitor_id,referrer,utm,device,element,meta';
+      const baseQuery = () => supabase
+        .from('analytics_events').select(select)
+        .order('created_at', { ascending: false }).limit(MAX_ROWS + 1);
+      let currentQuery = baseQuery();
+      let prevQuery = null;
       if (activeRange.days > 0) {
-        currentStart = new Date();
-        currentStart.setHours(0, 0, 0, 0);
-        currentStart.setDate(currentStart.getDate() - (activeRange.days - 1));
-        // Fetch the previous period too, for the funnel/bento deltas.
-        const fetchStart = new Date(currentStart);
-        fetchStart.setDate(fetchStart.getDate() - activeRange.days);
-        query = query.gte('created_at', fetchStart.toISOString());
+        const currentStartMs = cairoDayStartMs(new Date(), activeRange.days - 1);
+        const fetchStartMs = cairoDayStartMs(new Date(), activeRange.days * 2 - 1);
+        currentQuery = currentQuery.gte('created_at', new Date(currentStartMs).toISOString());
+        prevQuery = baseQuery()
+          .gte('created_at', new Date(fetchStartMs).toISOString())
+          .lt('created_at', new Date(currentStartMs).toISOString());
       }
-      const [{ data, error: queryError }, titles] = await Promise.all([query, titlesPromise]);
-      if (queryError) throw queryError;
+      const [currentResult, prevResult, titles] = await Promise.all([
+        currentQuery, prevQuery || Promise.resolve({ data: null, error: null }), titlesPromise,
+      ]);
+      if (currentResult.error) throw currentResult.error;
+      if (prevResult?.error) throw prevResult.error;
       if (seq !== loadSeqRef.current) return;
       if (titles) setTitlesById(titles);
-      const fetched = data || [];
-      const isTruncated = fetched.length > MAX_ROWS;
-      setTruncated(isTruncated);
-      const capped = fetched.slice(0, MAX_ROWS);
-      if (currentStart && !isTruncated) {
-        const startMs = currentStart.getTime();
-        setRows(capped.filter((r) => new Date(r.created_at).getTime() >= startMs));
-        setPrevRows(capped.filter((r) => new Date(r.created_at).getTime() < startMs));
-      } else {
-        // All time, or truncated: no honest previous period, no deltas.
-        setRows(currentStart
-          ? capped.filter((r) => new Date(r.created_at).getTime() >= currentStart.getTime())
-          : capped);
-        setPrevRows(null);
-      }
+      const fetched = currentResult.data || [];
+      const prevFetched = prevResult?.data || null;
+      setTruncated(fetched.length > MAX_ROWS || (prevFetched?.length || 0) > MAX_ROWS);
+      setRows(fetched.slice(0, MAX_ROWS));
+      // A truncated previous period would understate every delta base;
+      // drop deltas rather than show wrong ones.
+      setPrevRows(prevFetched && prevFetched.length <= MAX_ROWS ? prevFetched : null);
       setLoadedAt(new Date());
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
@@ -674,7 +677,7 @@ const AnalyticsManager = () => {
                 ? <Delta current={scroll50?.pct ?? 0} previous={prevScroll50?.pct ?? 0} suffix="pp vs previous" points />
                 : null}
             />
-            <SplitTile label="EN / AR split" aLabel="EN" aValue={stats.langSplit.en} bLabel="AR" bValue={stats.langSplit.ar} />
+            <SplitTile label="EN / AR split" aLabel="EN" aValue={stats.langSplit.en} bLabel="AR" bValue={stats.langSplit.ar} otherValue={stats.langSplit.other} />
             <SplitTile label="New vs returning" aLabel="New" aValue={stats.newVisitors} bLabel="Returning" bValue={stats.returningVisitors} />
           </div>
 
@@ -772,7 +775,7 @@ const AnalyticsManager = () => {
                 <span className="an-chip">
                   Showing {(Math.min(recentPage, Math.max(1, Math.ceil(stats.recent.length / 15))) - 1) * 15 + 1}
                   –{Math.min(stats.recent.length, Math.min(recentPage, Math.max(1, Math.ceil(stats.recent.length / 15))) * 15)}
-                  {' '}of {stats.recent.length}
+                  {' '}of {stats.recent.length}{stats.totalEvents > stats.recent.length ? ` latest · ${num(stats.totalEvents)} in range` : ''}
                 </span>
               ) : null}
             </p>

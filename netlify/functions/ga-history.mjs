@@ -191,21 +191,46 @@ const summaryOf = (report) => {
 };
 
 /** Shape the raw runReport responses into the dashboard payload. Pure. */
-export function summarizeGaReports(reports) {
+const mergePageItems = (items) => {
+  // Query/hash/trailing-slash variants of one page are one row; views
+  // sum, users take the max (distinct users cannot be summed).
+  const merged = new Map();
+  for (const item of items) {
+    const label = String(item.label || '/').split(/[?#]/)[0].replace(/(.)\/+$/, '$1') || '/';
+    const existing = merged.get(label);
+    if (existing) {
+      existing.count += item.count;
+      existing.users = Math.max(existing.users || 0, item.users || 0);
+    } else merged.set(label, { ...item, label });
+  }
+  return [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+};
+
+export function summarizeGaReports(reports, now = new Date()) {
   return {
     summaries: {
       today: summaryOf(reports.today),
       last7Days: summaryOf(reports.last7Days),
       last28Days: summaryOf(reports.last28Days),
     },
-    daily: reportRows(reports.daily).map((row) => ({
-      date: gaDate(row.dims[0]),
-      users: row.metrics[0] || 0,
-      sessions: row.metrics[1] || 0,
-      views: row.metrics[2] || 0,
-      events: row.metrics[3] || 0,
-    })),
-    topPages: barItems(reports.pages),
+    // GA omits days with no data; zero-fill the full 28-day window
+    // (Africa/Cairo, the property timezone) or the chart compresses
+    // gaps and the daily average divides by active days only.
+    daily: (() => {
+      const byDate = new Map(reportRows(reports.daily).map((row) => [gaDate(row.dims[0]), {
+        users: row.metrics[0] || 0, sessions: row.metrics[1] || 0,
+        views: row.metrics[2] || 0, events: row.metrics[3] || 0,
+      }]));
+      const todayKey = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(now);
+      const end = Date.parse(`${todayKey}T12:00:00Z`);
+      return Array.from({ length: 28 }, (_, i) => {
+        const date = new Date(end - (27 - i) * 86400000).toISOString().slice(0, 10);
+        return { date, users: 0, sessions: 0, views: 0, events: 0, ...byDate.get(date) };
+      });
+    })(),
+    topPages: mergePageItems(barItems(reports.pages)),
     topSources: barItems(reports.sources),
     topCountries: barItems(reports.countries),
     devices: barItems(reports.devices),
@@ -233,7 +258,7 @@ export function gaQueries() {
     dimensions: [{ name: dimension }],
     metrics: metrics.map((name) => ({ name })),
     orderBys: [{ metric: { metricName: metrics[0] }, desc: true }],
-    limit: 50,
+    limit: 250,
   });
   return {
     today: summary('today'),
@@ -257,14 +282,14 @@ export function gaQueries() {
       dimensions: [{ name: 'eventName' }, { name: 'customEvent:method' }],
       metrics: [{ name: 'eventCount' }],
       orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
-      limit: 25,
+      limit: 100,
     }),
     eventsFallback: reportRequest({
       dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'eventName' }],
       metrics: [{ name: 'eventCount' }],
       orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
-      limit: 25,
+      limit: 100,
     }),
   };
 }
