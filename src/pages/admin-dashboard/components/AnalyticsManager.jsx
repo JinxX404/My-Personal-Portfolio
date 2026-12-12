@@ -119,7 +119,7 @@ const GaHistorySection = () => {
   useEffect(() => { load(); }, [load]);
 
   const data = state.data;
-  const summary28 = data?.summaries?.last28Days;
+  const summary28 = data?.summaries?.last28Days || { users: 0, sessions: 0, views: 0, events: 0 };
   const eventItems = (data?.events || []).map((item) => ({
     label: item.method ? `${item.label} · ${item.method}` : item.label,
     count: item.count,
@@ -149,8 +149,8 @@ const GaHistorySection = () => {
           <p style={{ fontSize: 13, opacity: 0.7, marginBottom: 12 }}>
             Last 28 days from GA4 property {data.propertyId}
             {data.fetchedAt ? ` · fetched ${formatWhen(data.fetchedAt)}` : ''}
-            {' '}· today: {data.summaries.today.users} users / {data.summaries.today.views} views
-            {' '}· 7 days: {data.summaries.last7Days.users} users / {data.summaries.last7Days.views} views
+            {' '}· today: {data.summaries?.today?.users ?? 0} users / {data.summaries?.today?.views ?? 0} views
+            {' '}· 7 days: {data.summaries?.last7Days?.users ?? 0} users / {data.summaries?.last7Days?.views ?? 0} views
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 12 }}>
             <Kpi label="GA users (28d)" value={summary28.users} />
@@ -270,6 +270,10 @@ const AnalyticsManager = () => {
             <Kpi label="Leads" value={stats.leads} hint="form sends" />
             <Kpi label="EN / AR views" value={`${stats.langSplit.en} / ${stats.langSplit.ar}`}
               hint={`${Math.round((stats.langSplit.ar / langTotal) * 100)}% Arabic`} />
+            <Kpi label="Views / session" value={stats.viewsPerSession} />
+            <Kpi label="Bounce rate" value={`${stats.bounceRate}%`} hint="1 view, no click" />
+            <Kpi label="Engaged sessions" value={stats.engagedSessions} />
+            <Kpi label="New / returning" value={`${stats.newVisitors} / ${stats.returningVisitors}`} hint="visitors" />
           </div>
 
           <DayChart perDay={stats.perDay} />
@@ -284,6 +288,12 @@ const AnalyticsManager = () => {
             <BarList title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
             <BarList title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
             <BarList title="Events" items={stats.eventNames} />
+            <BarList title="Contact methods" items={stats.contactMethods} empty="No contact clicks yet" />
+            <BarList title="Top exit pages" items={stats.topExitPages} />
+            <BarList title="Clicked sections" items={stats.topSections} />
+            <BarList title="UTM mediums (sessions)" items={stats.utmMediums} empty="No campaign visits yet" />
+            <BarList title="Screen widths (visitors)" items={stats.screenSizes} />
+            <BarList title="Views by hour" items={stats.hourlyViews.filter((h) => h.count > 0)} />
           </div>
 
           <div className="a-panel" style={{ padding: '14px 16px', marginTop: 12 }}>
@@ -301,7 +311,9 @@ const AnalyticsManager = () => {
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {row.event_type === 'click'
                     ? `${row.element?.text || row.element?.href || 'click'}${row.element?.href ? ` → ${row.element.href}` : ''} · ${row.path}`
-                    : `${row.path}${row.meta?.title ? ` · ${row.meta.title}` : ''}`}
+                    : row.event_type === 'custom'
+                      ? `${row.event_name}${row.meta?.method ? ` · ${row.meta.method}` : ''} · ${row.path}`
+                      : `${row.path}${row.meta?.title ? ` · ${row.meta.title}` : ''}`}
                 </span>
                 <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
                   {row.lang} · {row.device?.type || ''}
@@ -311,6 +323,17 @@ const AnalyticsManager = () => {
           </div>
         </>
       )}
+      {!loading && !error && stats.recentSessions.length > 0 ? (
+        <div className="a-panel" style={{ padding: '14px 16px', marginTop: 12 }}>
+          <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>Recent sessions (journeys)</p>
+          {stats.recentSessions.map((s, i) => (
+            <div key={`${s.first}-${i}`} style={{ fontSize: 13, padding: '5px 0', borderTop: i ? '1px solid color-mix(in srgb, var(--ink) 10%, transparent)' : 'none' }}>
+              <span className="a-mono" style={{ opacity: 0.7 }}>{formatWhen(s.first)}</span>
+              {' · '}{s.views} views · {s.clicks} clicks · {s.pages.join(' → ') || '(no page view)'}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <GaHistorySection />
     </div>
   );

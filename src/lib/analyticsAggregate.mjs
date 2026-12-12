@@ -111,6 +111,8 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   const referrerHost = (row) => {
     const ref = row.referrer || '';
     if (!ref) return '(direct)';
+    // Same-site referrers are stored as paths by sanitizeHref.
+    if (ref.startsWith('/')) return '(internal)';
     try {
       const host = new URL(ref).hostname;
       return host === 'moatazz.site' ? '(internal)' : host;
@@ -119,8 +121,43 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
   };
 
+  // Session-level quality metrics (GA-comparable definitions).
+  const bySession = new Map();
+  for (const row of list) {
+    if (!row.session_id) continue;
+    const s = bySession.get(row.session_id) || { views: 0, clicks: 0, customs: 0, first: row.created_at, last: row.created_at, pages: [], visitor: row.visitor_id || '' };
+    if (row.event_type === 'page_view') { s.views += 1; s.pages.push(row.path); }
+    if (row.event_type === 'click') s.clicks += 1;
+    if (row.event_type === 'custom') s.customs += 1;
+    if (String(row.created_at) < String(s.first)) s.first = row.created_at;
+    if (String(row.created_at) > String(s.last)) s.last = row.created_at;
+    bySession.set(row.session_id, s);
+  }
+  const sessionList = [...bySession.values()];
+  const bounced = sessionList.filter((s) => s.views <= 1 && s.clicks === 0 && s.customs === 0).length;
+  const engaged = sessionList.filter((s) => s.views > 1 || s.clicks > 0 || s.customs > 0).length;
+  const newVisitorIds = new Set(list.filter((r) => r.meta?.is_new_visitor).map((r) => r.visitor_id).filter(Boolean));
+  const exitPages = sessionList.map((s) => s.pages[s.pages.length - 1]).filter(Boolean);
+  const hourly = Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, count: 0 }));
+  for (const row of views) { const d = new Date(row.created_at); if (!Number.isNaN(d.getTime())) hourly[d.getHours()].count += 1; }
+
   return {
     totalEvents: list.length,
+    viewsPerSession: sessions.size ? Math.round((views.length / sessions.size) * 100) / 100 : 0,
+    bounceRate: sessionList.length ? Math.round((bounced / sessionList.length) * 100) : 0,
+    engagedSessions: engaged,
+    newVisitors: newVisitorIds.size,
+    returningVisitors: Math.max(0, visitors.size - newVisitorIds.size),
+    hourlyViews: hourly,
+    topExitPages: topCounts(exitPages.map((path) => ({ path })), (r) => r.path),
+    topSections: topCounts(clicks, (r) => r.element?.section),
+    screenSizes: topCountsDistinct(list, (r) => (r.device?.screen ? `${r.device.screen}px` : ''), (r) => r.visitor_id || r.session_id),
+    utmMediums: topCountsDistinct(list, (r) => r.utm?.utm_medium, (r) => r.session_id || r.visitor_id),
+    contactMethods: topCounts(list.filter((r) => r.event_name === 'contact_click'), (r) => r.meta?.method || 'unknown'),
+    recentSessions: sessionList
+      .sort((a, b) => String(b.last).localeCompare(String(a.last)))
+      .slice(0, 10)
+      .map((s) => ({ first: s.first, last: s.last, views: s.views, clicks: s.clicks, pages: s.pages.slice(0, 6) })),
     visitors: visitors.size,
     sessions: sessions.size,
     pageViews: views.length,

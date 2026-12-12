@@ -73,7 +73,7 @@ export function trackEvent(name, params = {}) {
   // Own collector (issue #91) gets the same named events so dashboard
   // KPIs (leads, CV) are real; no-op until the collector's consent /
   // excluded-path gates let it start. Independent of gtag loading.
-  collectCustomEvent(name);
+  collectCustomEvent(name, params);
   if (typeof window.gtag !== 'function') return false;
   const clean = {};
   for (const [key, value] of Object.entries(params || {})) {

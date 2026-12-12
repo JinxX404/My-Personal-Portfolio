@@ -137,6 +137,49 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
   return true;
 }
 
+/**
+ * Count the /cv visit in the own collector too (issue #91 audit):
+ * without this, dashboard CV downloads missed every shared /cv link —
+ * only CV-button clicks were recorded. Best-effort, no IP/PII; the
+ * anonymous daily hash doubles as visitor/session id. Bots count,
+ * same caveat as the GA ping.
+ */
+export async function recordCvDownload(request, fetchImpl = fetch, now = new Date()) {
+  const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
+  const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  if (!supabaseUrl || !insertKey) return false;
+  const payload = cvDownloadPayload(request, now);
+  const row = {
+    event_type: 'custom',
+    event_name: 'cv_download',
+    path: '/cv',
+    lang: 'en',
+    session_id: payload.events[0].params.session_id,
+    visitor_id: payload.client_id,
+    referrer: '',
+    utm: {},
+    device: {},
+    element: {},
+    meta: { method: 'cv_link' },
+  };
+  try {
+    const response = await fetchImpl(`${supabaseUrl}/rest/v1/analytics_events`, {
+      method: 'POST',
+      headers: {
+        apikey: insertKey,
+        Authorization: `Bearer ${insertKey}`,
+        'content-type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify([row]),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(1500) : undefined,
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export default async (request) => {
   const target = await loadCvTarget();
   if (!target) {
@@ -145,7 +188,7 @@ export default async (request) => {
   // Awaited only within pingCvDownload's short timeout: Netlify may freeze
   // the function once the response is returned, so pure fire-and-forget
   // could lose the event.
-  await pingCvDownload(request);
+  await Promise.allSettled([pingCvDownload(request), recordCvDownload(request)]);
   return new Response(null, {
     status: 302,
     headers: { Location: target, 'Cache-Control': 'no-store' },

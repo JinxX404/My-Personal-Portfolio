@@ -34,7 +34,10 @@ function cleanId(value) {
 
 function clean(value, max) {
   if (typeof value !== 'string') return '';
-  const trimmed = value.replace(/\s+/g, ' ').trim().slice(0, max);
+  const stripped = value
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, ' ');
+  const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
 }
@@ -98,7 +101,7 @@ export function sanitizeEvents(payload) {
       utm: cleanJsonObject(item.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'], 100),
       device: cleanJsonObject(item.device, ['type', 'browser', 'os', 'screen'], 40),
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
-      meta: cleanJsonObject(item.meta, ['title'], 120),
+      meta: cleanJsonObject(item.meta, ['title', 'method', 'language', 'network', 'location', 'link_type', 'is_new_visitor'], 120),
     });
   }
   return rows;

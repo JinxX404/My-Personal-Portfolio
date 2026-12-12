@@ -85,7 +85,7 @@ test('report parsing and summary shaping', () => {
 test('ga queries cover summaries, daily, breakdowns and method events', () => {
   const queries = gaQueries();
   assert.equal(queries.today.dateRanges[0].startDate, 'today');
-  assert.equal(queries.last28Days.dateRanges[0].startDate, '28daysAgo');
+  assert.equal(queries.last28Days.dateRanges[0].startDate, '27daysAgo');
   assert.deepEqual(queries.daily.dimensions, [{ name: 'date' }]);
   assert.deepEqual(queries.pages.dimensions, [{ name: 'pagePath' }]);
   assert.deepEqual(queries.sources.dimensions, [{ name: 'sessionSourceMedium' }]);

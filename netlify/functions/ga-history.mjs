@@ -137,7 +137,7 @@ export function gaQueries() {
     metrics: SUMMARY_METRICS.map((name) => ({ name })),
   });
   const breakdown = (dimension, metrics) => reportRequest({
-    dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+    dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
     dimensions: [{ name: dimension }],
     metrics: metrics.map((name) => ({ name })),
     orderBys: [{ metric: { metricName: metrics[0] }, desc: true }],
@@ -145,10 +145,12 @@ export function gaQueries() {
   });
   return {
     today: summary('today'),
-    last7Days: summary('7daysAgo'),
-    last28Days: summary('28daysAgo'),
+    // GA date ranges are inclusive both ends: 7daysAgo..today spans
+    // 8 calendar days, so a true 7-day window starts 6daysAgo.
+    last7Days: summary('6daysAgo'),
+    last28Days: summary('27daysAgo'),
     daily: reportRequest({
-      dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'date' }],
       metrics: SUMMARY_METRICS.map((name) => ({ name })),
       orderBys: [{ dimension: { dimensionName: 'date' } }],
@@ -159,14 +161,14 @@ export function gaQueries() {
     countries: breakdown('country', ['activeUsers', 'sessions']),
     devices: breakdown('deviceCategory', ['activeUsers', 'sessions']),
     events: reportRequest({
-      dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'eventName' }, { name: 'customEvent:method' }],
       metrics: [{ name: 'eventCount' }],
       orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
       limit: 25,
     }),
     eventsFallback: reportRequest({
-      dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'eventName' }],
       metrics: [{ name: 'eventCount' }],
       orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
