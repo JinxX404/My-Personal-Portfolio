@@ -1,0 +1,234 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
+import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
+import { aggregateEvents } from 'lib/analyticsAggregate.mjs';
+
+// Admin analytics (issue #91, phase 1): everything the own collector
+// recorded — visits, views, every click, sources, devices — aggregated
+// client-side from analytics_events (migration 015). GA history is
+// phase 2. Admin copy is English, matching the rest of the admin CMS.
+
+const RANGES = [
+  { id: 'today', label: 'Today', days: 1 },
+  { id: '7d', label: '7 days', days: 7 },
+  { id: '28d', label: '28 days', days: 28 },
+  { id: 'all', label: 'All time', days: 0 },
+];
+const MAX_ROWS = 10000;
+
+const formatWhen = (value) => {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(date);
+};
+
+const Kpi = ({ label, value, hint }) => (
+  <div className="a-panel" style={{ padding: '14px 16px' }}>
+    <p className="a-mono" style={{ fontSize: 11, opacity: 0.7 }}>{label}</p>
+    <p className="a-cond" style={{ fontSize: 30, lineHeight: 1.1 }}>{value}</p>
+    {hint ? <p style={{ fontSize: 12, opacity: 0.7 }}>{hint}</p> : null}
+  </div>
+);
+
+const BarList = ({ title, items, empty = 'Nothing yet' }) => {
+  const max = Math.max(1, ...items.map((i) => i.count));
+  return (
+    <div className="a-panel" style={{ padding: '14px 16px' }}>
+      <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>{title}</p>
+      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item) => (
+        <div key={item.label} style={{ marginBottom: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.label}>{item.label}</span>
+            <strong>{item.count}</strong>
+          </div>
+          <div style={{ height: 6, background: 'color-mix(in srgb, var(--ink) 12%, transparent)', borderRadius: 3 }}>
+            <div style={{ height: 6, width: `${Math.round((item.count / max) * 100)}%`, background: 'var(--ink)', borderRadius: 3 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const DayChart = ({ perDay }) => {
+  const width = 720;
+  const height = 180;
+  const max = Math.max(1, ...perDay.map((d) => Math.max(d.views, d.clicks)));
+  const step = perDay.length > 1 ? width / (perDay.length - 1) : width;
+  const x = (i) => (perDay.length === 1 ? width / 2 : i * step);
+  const y = (value) => height - (value / max) * (height - 24);
+  const points = (key) => perDay
+    .map((d, i) => `${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`)
+    .join(' ');
+  return (
+    <div className="a-panel" style={{ padding: '14px 16px' }}>
+      <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>
+        Views (solid) + clicks (dashed) per day
+      </p>
+      {perDay.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>Nothing yet</p> : (
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label="Views and clicks per day">
+          <polyline fill="none" stroke="var(--ink)" strokeWidth="2.5" points={points('views')} />
+          <polyline fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.55" points={points('clicks')} />
+          {perDay.map((d, i) => (
+            <g key={`pt-${d.day}`}>
+              <circle cx={x(i)} cy={y(d.views)} r="3" fill="var(--ink)" />
+              <circle cx={x(i)} cy={y(d.clicks)} r="2.5" fill="var(--ink)" opacity="0.55" />
+            </g>
+          ))}
+          {perDay.map((d, i) => (
+            <text key={d.day} x={x(i)} y={height - 4} fontSize="10" fill="currentColor" opacity="0.6" textAnchor="middle">
+              {perDay.length <= 14 || i % Math.ceil(perDay.length / 14) === 0 ? d.day.slice(5) : ''}
+            </text>
+          ))}
+        </svg>
+      )}
+    </div>
+  );
+};
+
+const AnalyticsManager = () => {
+  const [range, setRange] = useState('7d');
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [truncated, setTruncated] = useState(false);
+
+  const activeRange = RANGES.find((r) => r.id === range) || RANGES[1];
+  const loadSeqRef = useRef(0);
+
+  const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setLoading(true);
+    setError(null);
+    if (!isSupabaseConfigured()) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    try {
+      const supabase = await getSupabase();
+      let query = supabase
+        .from('analytics_events')
+        .select('created_at,event_type,event_name,path,lang,session_id,visitor_id,referrer,utm,device,element,meta')
+        .order('created_at', { ascending: false })
+        .limit(MAX_ROWS + 1);
+      if (activeRange.days > 0) {
+        const since = new Date();
+        since.setHours(0, 0, 0, 0);
+        since.setDate(since.getDate() - (activeRange.days - 1));
+        query = query.gte('created_at', since.toISOString());
+      }
+      const { data, error: queryError } = await query;
+      if (queryError) throw queryError;
+      // A slower earlier range query must not overwrite a newer one.
+      if (seq !== loadSeqRef.current) return;
+      const fetched = data || [];
+      setTruncated(fetched.length > MAX_ROWS);
+      setRows(fetched.slice(0, MAX_ROWS));
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      setError(err?.message || 'Could not load analytics. Has migration 015 been applied?');
+      setRows([]);
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
+    }
+  }, [activeRange.days]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const stats = useMemo(
+    () => aggregateEvents(rows, { days: activeRange.days }),
+    [rows, activeRange.days],
+  );
+  const langTotal = Math.max(1, stats.langSplit.en + stats.langSplit.ar);
+
+  return (
+    <div>
+      <SectionHeader
+        title="Analytics"
+        right={(
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {RANGES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={`a-btn ${range === r.id ? 'a-btn-primary' : 'a-btn-ghost'}`}
+                onClick={() => setRange(r.id)}
+              >
+                {r.label}
+              </button>
+            ))}
+            <button type="button" className="a-btn a-btn-secondary" onClick={load}>Refresh</button>
+          </div>
+        )}
+      />
+
+      {error ? (
+        <AdminEmpty title="Analytics not available yet" description={error} />
+      ) : loading ? (
+        <p className="a-mono">Loading…</p>
+      ) : (
+        <>
+          {truncated ? (
+            <p style={{ fontSize: 13, marginBottom: 12 }}>
+              Showing the latest {MAX_ROWS.toLocaleString()} events in this range; older events are not counted here.
+            </p>
+          ) : null}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 12 }}>
+            <Kpi label="Visitors" value={stats.visitors} hint="distinct browsers" />
+            <Kpi label="Sessions" value={stats.sessions} />
+            <Kpi label="Page views" value={stats.pageViews} />
+            <Kpi label="Clicks" value={stats.clicks} hint="every link/button" />
+            <Kpi label="CV downloads" value={stats.cvDownloads} hint="/cv + CV buttons" />
+            <Kpi label="Contact clicks" value={stats.contactClicks} hint="WhatsApp / email / phone" />
+            <Kpi label="Leads" value={stats.leads} hint="form sends" />
+            <Kpi label="EN / AR views" value={`${stats.langSplit.en} / ${stats.langSplit.ar}`}
+              hint={`${Math.round((stats.langSplit.ar / langTotal) * 100)}% Arabic`} />
+          </div>
+
+          <DayChart perDay={stats.perDay} />
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginTop: 12 }}>
+            <BarList title="Top pages" items={stats.topPages} />
+            <BarList title="Top clicked elements" items={stats.topClicks} />
+            <BarList title="Referrers (sessions)" items={stats.topReferrers} />
+            <BarList title="Devices (visitors)" items={stats.devices} />
+            <BarList title="Browsers" items={stats.browsers} />
+            <BarList title="Operating systems" items={stats.operatingSystems} />
+            <BarList title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
+            <BarList title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
+            <BarList title="Events" items={stats.eventNames} />
+          </div>
+
+          <div className="a-panel" style={{ padding: '14px 16px', marginTop: 12 }}>
+            <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>
+              Recent activity (latest {stats.recent.length})
+            </p>
+            {stats.recent.length === 0 ? (
+              <p style={{ fontSize: 13, opacity: 0.7 }}>
+                No events in this range yet. Events start arriving after migration 015 is applied and visitors browse the site.
+              </p>
+            ) : stats.recent.map((row, i) => (
+              <div key={`${row.created_at}-${i}`} style={{ display: 'flex', gap: 12, fontSize: 13, padding: '5px 0', borderTop: i ? '1px solid color-mix(in srgb, var(--ink) 10%, transparent)' : 'none' }}>
+                <span className="a-mono" style={{ whiteSpace: 'nowrap', opacity: 0.7 }}>{formatWhen(row.created_at)}</span>
+                <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : row.event_type}</strong>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {row.event_type === 'click'
+                    ? `${row.element?.text || row.element?.href || 'click'}${row.element?.href ? ` → ${row.element.href}` : ''} · ${row.path}`
+                    : `${row.path}${row.meta?.title ? ` · ${row.meta.title}` : ''}`}
+                </span>
+                <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
+                  {row.lang} · {row.device?.type || ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default AnalyticsManager;

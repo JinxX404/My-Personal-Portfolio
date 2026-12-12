@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { cleanText, deviceInfo, parseUtm, sanitizeHref } from './collector.js';
+import { aggregateEvents } from './analyticsAggregate.mjs';
+import { sanitizeEvents } from '../../netlify/functions/track.mjs';
+
+test('collector strips personal data from text and hrefs', () => {
+  assert.equal(cleanText('  View   project '), 'View project');
+  assert.equal(cleanText('mail me at a@b.com'), '');
+  assert.equal(cleanText('+20 100 123 4567'), '');
+  assert.equal(sanitizeHref('mailto:someone@example.com'), 'mailto:');
+  assert.equal(sanitizeHref('tel:+201001234567'), 'tel:');
+  assert.equal(sanitizeHref('https://moatazz.site/cv?utm_source=x'), '/cv');
+  assert.equal(sanitizeHref('https://github.com/JinxX404?tab=repos'), 'https://github.com/JinxX404');
+});
+
+test('collector parses utm and device info', () => {
+  assert.deepEqual(parseUtm('?utm_source=linkedin&utm_campaign=launch&x=1'), {
+    utm_source: 'linkedin',
+    utm_campaign: 'launch',
+  });
+  assert.deepEqual(deviceInfo('Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile', 412), {
+    type: 'mobile', browser: 'Chrome', os: 'Android', screen: 412,
+  });
+  assert.equal(deviceInfo('Mozilla/5.0 (Windows NT 10.0) Firefox/121', 1920).browser, 'Firefox');
+});
+
+test('track endpoint sanitizes batches and drops admin paths', () => {
+  const rows = sanitizeEvents([
+    { event_type: 'page_view', event_name: 'page_view', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', referrer: 'https://google.com/', device: { type: 'mobile', browser: 'Chrome', os: 'Android', screen: 412, evil: 'x' } },
+    { event_type: 'click', path: '/ar/projects', lang: 'ar', element: { tag: 'a', text: 'WhatsApp', href: 'https://wa.me/201001234567', section: 'footer' } },
+    { event_type: 'click', path: '/admin/analytics', element: { text: 'secret' } },
+    { event_type: 'nope', path: '/' },
+    { event_type: 'click', path: '/', element: { text: 'a@b.com', href: 'mailto:a@b.com' } },
+    'garbage',
+  ]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].device.evil, undefined);
+  assert.equal(rows[1].element.href, 'https://wa.me'); // phone number never stored
+  assert.equal(rows[2].element.text, undefined);
+  assert.equal(rows[2].element.href, 'mailto:');
+  assert.deepEqual(sanitizeEvents('nope'), []);
+  assert.equal(sanitizeEvents(Array.from({ length: 30 }, () => ({ event_type: 'click', path: '/' }))).length, 20);
+});
+
+const ROWS = [
+  { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', referrer: 'https://www.google.com/', utm: { utm_source: 'linkedin' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' }, element: {}, meta: { title: 'Home' } },
+  { created_at: '2026-12-12T10:01:00Z', event_type: 'click', event_name: 'click', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', element: { text: 'Download CV', href: '/cv' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' } },
+  { created_at: '2026-12-12T11:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/ar/projects', lang: 'ar', visitor_id: 'v2', session_id: 's2', referrer: '', device: { type: 'desktop', browser: 'Firefox', os: 'Windows' }, element: {}, meta: {} },
+  { created_at: '2026-12-11T09:00:00Z', event_type: 'click', event_name: 'click', path: '/ar/projects', lang: 'ar', visitor_id: 'v2', session_id: 's3', element: { text: 'WhatsApp', href: 'https://wa.me/20100' }, device: { type: 'desktop', browser: 'Firefox', os: 'Windows' } },
+];
+
+test('aggregation counts visitors, views, clicks, cv and contact', () => {
+  const stats = aggregateEvents(ROWS, { days: 2, now: new Date('2026-12-12T12:00:00Z') });
+  assert.equal(stats.visitors, 2);
+  assert.equal(stats.sessions, 3);
+  assert.equal(stats.pageViews, 2);
+  assert.equal(stats.clicks, 2);
+  assert.equal(stats.cvDownloads, 1);
+  assert.equal(stats.contactClicks, 1);
+  assert.deepEqual(stats.langSplit, { en: 1, ar: 1, other: 0 });
+  assert.deepEqual(stats.perDay, [
+    { day: '2026-12-11', views: 0, clicks: 1, visitors: 1 },
+    { day: '2026-12-12', views: 2, clicks: 1, visitors: 2 },
+  ]);
+  assert.equal(stats.topPages[0].count, 1);
+  assert.equal(stats.topReferrers.find((r) => r.label === '(direct)').count, 1);
+  assert.equal(stats.utmSources[0].label, 'linkedin');
+  assert.equal(stats.recent[0].created_at, '2026-12-12T11:00:00Z');
+});
+
+test('dashboard route, nav and collector gates are wired', async () => {
+  const routes = await readFile(new URL('../Routes.jsx', import.meta.url), 'utf8');
+  const sidebar = await readFile(new URL('../pages/admin-dashboard/components/Sidebar.jsx', import.meta.url), 'utf8');
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../supabase/migrations/015_analytics_events.sql', import.meta.url), 'utf8');
+  assert.ok(routes.includes('path="analytics"'), 'admin analytics route exists');
+  assert.ok(sidebar.includes("path: '/admin/analytics'"), 'sidebar links to analytics');
+  assert.ok(layout.includes('startCollector(isAnalyticsExcludedPath)'), 'collector respects excluded paths');
+  assert.ok(layout.includes('shouldLoadAnalytics({ consentRequired, consent })'), 'collector respects consent switch');
+  assert.ok(migration.includes('public.is_admin()'), 'admin-only read policy');
+  assert.ok(migration.includes('GRANT INSERT ON TABLE public.analytics_events TO anon'), 'anon insert only');
+  assert.ok(!migration.includes('GRANT SELECT ON TABLE public.analytics_events TO anon'), 'anon cannot read');
+});
+
+test('review hardening: dangerous hrefs, query strings, wa.me numbers dropped', () => {
+  assert.equal(sanitizeHref('javascript:alert(1)'), '');
+  assert.equal(sanitizeHref('data:text/html;base64,x'), '');
+  assert.equal(sanitizeHref('https://wa.me/201001234567?text=hi'), 'https://wa.me');
+  assert.equal(sanitizeHref('https://example.com/p?token=secret#x'), 'https://example.com/p');
+  const rows = sanitizeEvents([
+    { event_type: 'page_view', path: '/projects?token=abc#frag', referrer: 'https://google.com/search?q=a@b.com', element: { href: 'javascript:alert(1)' } },
+    { event_type: 'custom', event_name: 'generate_lead', path: '/' },
+  ]);
+  assert.equal(rows[0].path, '/projects');
+  assert.equal(rows[0].referrer, 'https://google.com/search');
+  assert.equal(rows[0].element.href, undefined);
+  assert.equal(rows[1].event_name, 'generate_lead');
+  const stats = aggregateEvents([
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'custom', event_name: 'generate_lead', path: '/', visitor_id: 'v1', session_id: 's1' },
+    { created_at: '2026-12-12T10:01:00Z', event_type: 'custom', event_name: 'cv_download', path: '/', visitor_id: 'v1', session_id: 's1' },
+  ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.equal(stats.leads, 1);
+  assert.equal(stats.cvDownloads, 1);
+});
+
+test('cycle 2: uuid-shaped ids survive track sanitizing', () => {
+  const rows = sanitizeEvents([{
+    event_type: 'page_view', path: '/',
+    visitor_id: '12345678-1234-5678-1234-567812345678',
+    session_id: '87654321-4321-8765-4321-876543218765',
+    device: { type: 'mobile', screen: 1e9 },
+  }]);
+  assert.equal(rows[0].visitor_id, '12345678-1234-5678-1234-567812345678');
+  assert.equal(rows[0].session_id, '87654321-4321-8765-4321-876543218765');
+  assert.equal(rows[0].device.screen, 100000);
+});
+
+test('cycle 2: referrer/utm/device count distinct sessions/visitors', () => {
+  const rows = Array.from({ length: 20 }, () => ({
+    created_at: '2026-12-12T10:00:00Z', event_type: 'click', path: '/',
+    session_id: 's1', visitor_id: 'v1', referrer: 'https://www.google.com/',
+    utm: { utm_source: 'linkedin' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' },
+  }));
+  rows.push({ created_at: '2026-12-12T10:05:00Z', event_type: 'page_view', path: '/', session_id: 's1', visitor_id: 'v1', referrer: 'https://www.google.com/', utm: { utm_source: 'linkedin' }, device: { type: 'mobile' } });
+  const stats = aggregateEvents(rows, { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.deepEqual(stats.utmSources, [{ label: 'linkedin', count: 1 }]);
+  assert.deepEqual(stats.topReferrers, [{ label: 'www.google.com', count: 1 }]);
+  assert.deepEqual(stats.devices, [{ label: 'mobile', count: 1 }]);
+  // /articles is English, not Arabic.
+  const lang = aggregateEvents([
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', path: '/articles/x', lang: '' },
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', path: '/ar', lang: '' },
+  ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.deepEqual(lang.langSplit, { en: 1, ar: 1, other: 0 });
+});
+
+test('cycle 2: collector robustness wiring', async () => {
+  const collector = await readFile(new URL('./collector.js', import.meta.url), 'utf8');
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  assert.ok(collector.includes("storedId('localStorage'"), 'storage access is throw-safe');
+  assert.ok(collector.includes("'auxclick'"), 'middle-click recorded');
+  assert.ok(collector.includes('scheduleFlush'), 'clicks flush on a timer, not only on hide');
+  assert.ok(layout.includes('collectPageView(route, siteTitle)'), 'route title, not stale document.title');
+  assert.ok(layout.includes('settingsError && !hasCachedSettings'), 'no collection when consent switch unknown');
+});

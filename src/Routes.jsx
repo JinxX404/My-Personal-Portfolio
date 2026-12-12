@@ -32,6 +32,7 @@ const ProjectManager = lazy(adminLoaders.projectEditor);
 const SkillsManager = lazy(adminLoaders.skills);
 const ProjectsManager = lazy(adminLoaders.projects);
 const SettingsManager = lazy(adminLoaders.settings);
+const AnalyticsManager = lazy(adminLoaders.analytics);
 
 const MessagesManager = lazy(adminLoaders.messages);
 const ServicesManager = lazy(adminLoaders.services);
@@ -126,6 +127,7 @@ const Routes = () => {
                 <Route path="skills" element={<SkillsManager />} />
                 <Route path="services" element={<ServicesManager />} />
                 <Route path="settings" element={<SettingsManager />} />
+                <Route path="analytics" element={<AnalyticsManager />} />
               </Route>
 
               {/* Legacy admin route aliases */}
