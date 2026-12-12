@@ -380,7 +380,7 @@ test('analytics events fire once with context, never on excluded paths, never wi
     assert.deepEqual(calls[0], ['event', 'contact_click', { method: 'whatsapp', location: 'contact' }]);
     calls.length = 0;
     assert.equal(trackContactRow('cv', { location: 'contact', language: 'en', href: 'https://cdn.example.com/cv.pdf' }), true);
-    assert.deepEqual(calls[0], ['event', 'file_download', { file_name: 'cv.pdf', language: 'en' }]);
+    assert.deepEqual(calls[0], ['event', 'cv_download', { file_name: 'cv.pdf', language: 'en' }]);
     assert.equal(trackContactRow('github', { location: 'sidebar' }), true);
     assert.deepEqual(calls[1], ['event', 'social_click', { network: 'github', location: 'sidebar' }]);
     assert.equal(trackContactRow('phone', { location: 'contact' }), false, 'phone rows are not tracked');
