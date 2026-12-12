@@ -4,7 +4,7 @@ import Icon from 'components/AppIcon';
 import Image from 'components/AppImage';
 import BilingualField from 'components/admin/BilingualField';
 import { uploadImage } from 'services/storageService';
-import { supabase, isSupabaseConfigured } from 'lib/supabase';
+import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { useToast } from 'context/ToastContext';
 
 const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
@@ -35,6 +35,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
     setUploadingCv(true);
     try {
       const fileName = `cv/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+      const supabase = await getSupabase();
       const { error } = await supabase.storage
         .from('portfolio-assets')
         .upload(fileName, file, {

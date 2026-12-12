@@ -1,5 +1,5 @@
 import React, { createContext, useState, useEffect, useContext, useCallback, useMemo } from 'react';
-import { supabase } from '../lib/supabase';
+import { getSupabase, readRows } from '../lib/supabase';
 import { useI18n } from '../i18n/I18nContext';
 import { localize, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../i18n/content.mjs';
 
@@ -101,10 +101,10 @@ export const PortfolioSettingsProvider = ({ children }) => {
   const loadSettings = useCallback(async () => {
     try {
       setIsLoading(true);
-      const { data, error: fetchError } = await supabase
-        .from('portfolio_settings')
-        .select('*')
-        .limit(1);
+      const { data, error: fetchError } = await readRows('portfolio_settings', {
+        select: '*',
+        limit: '1',
+      });
 
       if (fetchError) {
         setError(fetchError.message);
@@ -137,6 +137,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
 
   const updateSettings = useCallback(async (newSettings) => {
     try {
+      const supabase = await getSupabase();
       // Get the existing record
       const { data: existing, error: fetchError } = await supabase
         .from('portfolio_settings')

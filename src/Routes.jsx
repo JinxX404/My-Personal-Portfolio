@@ -2,13 +2,19 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes as RouterRoutes, Route, Navigate, Outlet, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Layout from "components/Layout";
-import AdminLayout from "components/AdminLayout";
 import ScrollToTop from "components/ScrollToTop";
 import ErrorBoundary from "components/ErrorBoundary";
-import RequireAuth from "components/RequireAuth";
 import { adminLoaders, pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
-import { AuthProvider } from "context/AuthContext";
 import { I18nProvider, useI18n } from "i18n/I18nContext";
+
+// Admin shell, auth gate and auth provider are lazy: importing them here
+// used to pull admin-d.css (and the admin sidebar) into the main bundle
+// every public visitor downloads. They only mount on /login and /admin.
+const AdminLayout = lazy(() => import("components/AdminLayout"));
+const RequireAuth = lazy(() => import("components/RequireAuth"));
+const AuthProvider = lazy(() =>
+  import("context/AuthContext").then((module) => ({ default: module.AuthProvider }))
+);
 
 // Lazy-loaded page imports for code splitting
 const Homepage = lazy(pageLoaders.home);

@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 import { turnstileSiteKey } from '../components/TurnstileField';
 
 const toRow = (data) => ({
@@ -12,6 +12,7 @@ const toRow = (data) => ({
 async function insertContact(data) {
   // Do not chain .select(). Anon may INSERT but cannot SELECT the new row,
   // so returning the representation fails the whole request under RLS.
+  const supabase = await getSupabase();
   const { error } = await supabase.from('contact_submissions').insert([toRow(data)]);
 
   if (error) {

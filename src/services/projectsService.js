@@ -1,6 +1,7 @@
 // src/services/projectsService.js
 import {
-  supabase,
+  getSupabase,
+  readRows,
   formatSupabaseResponse,
   isSupabaseConfigured,
 } from "../lib/supabase";
@@ -26,29 +27,16 @@ export const fetchProjects = async (filters = {}) => {
   }
 
   try {
-    let query = supabase
-      .from("projects")
-      .select("*")
-      .order("created_at", { ascending: false });
+    // Plain REST read: a public visitor never downloads supabase-js for
+    // this (see lib/restRead.mjs). Filters map to PostgREST eq. params.
+    const params = { select: "*", order: "created_at.desc" };
+    if (filters.status) params.status = `eq.${filters.status}`;
+    if (filters.category) params.category = `eq.${filters.category}`;
+    if (filters.featured !== undefined) params.featured = `eq.${filters.featured}`;
+    if (filters.publishing_status) params.publishing_status = `eq.${filters.publishing_status}`;
+    if (filters.visibility) params.visibility = `eq.${filters.visibility}`;
 
-    // Apply filters
-    if (filters.status) {
-      query = query.eq("status", filters.status);
-    }
-    if (filters.category) {
-      query = query.eq("category", filters.category);
-    }
-    if (filters.featured !== undefined) {
-      query = query.eq("featured", filters.featured);
-    }
-    if (filters.publishing_status) {
-      query = query.eq("publishing_status", filters.publishing_status);
-    }
-    if (filters.visibility) {
-      query = query.eq("visibility", filters.visibility);
-    }
-
-    const { data, error } = await query;
+    const { data, error } = await readRows("projects", params);
     return formatSupabaseResponse(data, error);
   } catch (error) {
     return { success: false, error: error.message };
@@ -62,16 +50,15 @@ export const fetchPublishedProjects = async (options = {}) => {
   }
 
   try {
-    let query = supabase
-      .from("projects")
-      .select("*", { count: 'exact' })
-      .in("publishing_status", ["published", "in_progress"])
-      .eq("visibility", "public")
-      .order("created_at", { ascending: false });
-
-    if (limit) query = query.range(offset || 0, (offset || 0) + limit - 1);
-
-    const { data, error, count } = await query;
+    const { data, error, count } = await readRows("projects", {
+      select: "*",
+      publishing_status: "in.(published,in_progress)",
+      visibility: "eq.public",
+      order: "created_at.desc",
+    }, {
+      count: true,
+      range: limit ? { from: offset || 0, to: (offset || 0) + limit - 1 } : null,
+    });
     if (error) {
       return { success: false, error: error.message, data: [], count: 0 };
     }
@@ -96,17 +83,17 @@ export const fetchProjectById = async (projectId) => {
   }
 
   try {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    const { data, error } = await readRows("projects", {
+      select: "*",
+      id: `eq.${id}`,
+      limit: "1",
+    });
 
     if (error && (error.code === "22P02" || error.code === "PGRST116")) {
       return { success: true, data: null };
     }
 
-    return formatSupabaseResponse(data, error);
+    return formatSupabaseResponse(data?.[0] ?? null, error);
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -158,6 +145,7 @@ export const createProject = async (projectData) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const result = await writeProjectRow(projectData, (row) =>
       supabase.from("projects").insert([row]).select().single()
     );
@@ -192,6 +180,7 @@ export const updateProject = async (projectId, updates) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const result = await writeProjectRow(updates, (row) =>
       supabase.from("projects").update(row).eq("id", projectId).select().single()
     );
@@ -227,6 +216,7 @@ export const deleteProject = async (projectId) => {
   }
 
   try {
+    const supabase = await getSupabase();
     const { error } = await supabase
       .from("projects")
       .delete()

@@ -2,7 +2,7 @@
 // Services (table from migration 009). Before that migration is applied the
 // reads return an empty list with `missingTable: true`, so the public site
 // simply hides the section.
-import { supabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
+import { getSupabase, readRows, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
 import { isMissingTableError } from '../lib/services.mjs';
 
 const TABLES = new Set(['services']);
@@ -13,9 +13,9 @@ async function list(table, { publishedOnly }) {
   if (!TABLES.has(table)) throw new Error(`Unknown table ${table}`);
   if (!isSupabaseConfigured()) return notConfigured;
   try {
-    let query = supabase.from(table).select('*');
-    if (publishedOnly) query = query.eq('published', true);
-    const { data, error } = await query.order('order_index', { ascending: true });
+    const params = { select: '*', order: 'order_index.asc' };
+    if (publishedOnly) params.published = 'eq.true';
+    const { data, error } = await readRows(table, params);
     if (error && isMissingTableError(error)) return { success: true, data: [], missingTable: true };
     return formatSupabaseResponse(data || [], error);
   } catch (error) {
@@ -27,6 +27,7 @@ async function write(table, action, payload, id) {
   if (!TABLES.has(table)) throw new Error(`Unknown table ${table}`);
   if (!isSupabaseConfigured()) return notConfigured;
   try {
+    const supabase = await getSupabase();
     let query;
     if (action === 'insert') query = supabase.from(table).insert([payload]).select().single();
     else if (action === 'update') query = supabase.from(table).update(payload).eq('id', id).select().single();

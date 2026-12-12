@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import 'styles/admin-d.css';
-import { supabase } from 'lib/supabase';
+import { getSupabase } from 'lib/supabase';
 import { useTheme } from 'context/ThemeContext';
 import { useToast } from 'context/ToastContext';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
@@ -25,6 +25,7 @@ const ForgotPassword = () => {
 
     setIsSubmitting(true);
     try {
+      const supabase = await getSupabase();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/login`,
       });
