@@ -86,7 +86,12 @@ export function cvDownloadPayload(request, now = new Date()) {
     timestamp_micros: now.getTime() * 1000,
     events: [{
       name: 'cv_download',
-      params: { method: 'cv_link', session_id: sessionId, engagement_time_msec: 1 },
+      // TEMP (#24 diagnosis): debug_mode routes this event to GA DebugView
+      // so we can see whether Measurement Protocol hits are accepted at
+      // all — the ping logs HTTP 204 but the event surfaces in neither
+      // Realtime nor the standard Events report. Remove after the
+      // DebugView check; debug events are excluded from standard reports.
+      params: { method: 'cv_link', session_id: sessionId, engagement_time_msec: 1, debug_mode: 1 },
     }],
   };
 }

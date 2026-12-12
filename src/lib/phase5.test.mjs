@@ -461,6 +461,8 @@ test('/cv visits ping GA server-side only when configured, and never block the r
   assert.equal(payload.events.length, 1);
   assert.equal(payload.events[0].name, 'cv_download');
   assert.equal(payload.events[0].params.method, 'cv_link');
+  // TEMP (#24 diagnosis): debug_mode sends the event to GA DebugView.
+  assert.equal(payload.events[0].params.debug_mode, 1);
   assert.equal(payload.events[0].params.engagement_time_msec, 1);
   // session_id: a number, or GA4 Realtime does not surface the event.
   assert.equal(typeof payload.events[0].params.session_id, 'number', 'session_id is numeric');
