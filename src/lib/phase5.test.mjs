@@ -484,8 +484,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
   assert.equal(payload.events.length, 1);
   assert.equal(payload.events[0].name, 'cv_download');
   assert.equal(payload.events[0].params.method, 'cv_link');
-  // TEMP (#24 diagnosis): debug_mode sends the event to GA DebugView.
-  assert.equal(payload.events[0].params.debug_mode, 1);
+  assert.equal(payload.events[0].params.debug_mode, undefined, 'no debug_mode: production events count in standard reports');
   assert.equal(payload.events[0].params.engagement_time_msec, 1);
   // session_id: a number, or GA4 Realtime does not surface the event.
   assert.equal(typeof payload.events[0].params.session_id, 'number', 'session_id is numeric');
@@ -522,20 +521,11 @@ test('/cv visits ping GA server-side only when configured, and never block the r
       if (String(url).includes('/rest/v1/portfolio_settings')) {
         return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
       }
-      if (String(url).includes('/debug/mp/collect')) {
-        return { ok: true, status: 200, json: async () => ({ validationMessages: [{ fieldPath: 'events', description: 'Event is missing required parameter', validationCode: 'NAME_INVALID' }] }) };
-      }
       return { ok: true, status: 204 };
     };
     const hit = await cvHandler(request);
     console.log = previousLog;
     assert.ok(logs.some((line) => line === 'cv: GA ping status 204'), 'ping outcome is logged with status only');
-    // TEMP (#24 diagnosis): the same payload is sent to the debug
-    // validation endpoint and its validationMessages are logged.
-    const validation = calls.find((call) => call.url.startsWith('https://www.google-analytics.com/debug/mp/collect'));
-    assert.ok(validation, 'the payload is also sent to the GA validation endpoint');
-    assert.ok(logs.some((line) => line.startsWith('cv: GA validation [{')), 'validation messages are logged');
-    assert.ok(logs.join(' ').includes('NAME_INVALID'), 'the validation code reaches the logs');
     assert.ok(!logs.join(' ').includes('mp/collect'), 'the ping URL (and secret) is never logged');
     assert.ok(!logs.join(' ').includes('test-secret'), 'the secret is never logged');
     assert.equal(hit.status, 302);
@@ -546,35 +536,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     assert.equal(JSON.parse(ping.options.body).events[0].name, 'cv_download');
     assert.equal(JSON.parse(ping.options.body).events[0].params.method, 'cv_link');
     assert.equal(typeof JSON.parse(ping.options.body).events[0].params.session_id, 'number', 'ping carries a numeric session_id');
-    assert.equal(validation.options.body, ping.options.body, 'validation checks the exact payload that was sent');
-    assert.ok(calls.indexOf(ping) < calls.indexOf(validation), 'collect runs before validation');
-
-    // Validation clean: logged as ok. Validation unreachable: logged by
-    // error name, redirect and ping result unaffected.
-    for (const [validationResponse, expectedLog] of [
-      [{ ok: true, status: 200, json: async () => ({ validationMessages: [] }) }, 'cv: GA validation ok'],
-      [null, 'cv: GA validation failed (Error)'],
-    ]) {
-      const validationLogs = [];
-      const validationErrors = [];
-      const previousConsoleError = console.error;
-      console.log = (...args) => validationLogs.push(args.join(' '));
-      console.error = (...args) => validationErrors.push(args.join(' '));
-      const sent = await pingCvDownload(request, async (url) => {
-        if (String(url).includes('/debug/mp/collect')) {
-          if (!validationResponse) throw new Error('validation unreachable');
-          return validationResponse;
-        }
-        return { ok: true, status: 204 };
-      });
-      console.log = previousLog;
-      console.error = previousConsoleError;
-      assert.equal(sent, true, 'validation outcome never changes the ping result');
-      assert.ok(
-        [...validationLogs, ...validationErrors].some((line) => line === expectedLog),
-        `validation outcome is logged: ${expectedLog}`,
-      );
-    }
+    assert.equal(calls.filter((call) => call.url.includes('mp/collect')).length, 1, 'exactly one GA ping per /cv visit');
 
     // No CV set: 404 and no ping.
     calls.length = 0;

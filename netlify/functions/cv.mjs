@@ -86,12 +86,7 @@ export function cvDownloadPayload(request, now = new Date()) {
     timestamp_micros: now.getTime() * 1000,
     events: [{
       name: 'cv_download',
-      // TEMP (#24 diagnosis): debug_mode routes this event to GA DebugView
-      // so we can see whether Measurement Protocol hits are accepted at
-      // all — the ping logs HTTP 204 but the event surfaces in neither
-      // Realtime nor the standard Events report. Remove after the
-      // DebugView check; debug events are excluded from standard reports.
-      params: { method: 'cv_link', session_id: sessionId, engagement_time_msec: 1, debug_mode: 1 },
+      params: { method: 'cv_link', session_id: sessionId, engagement_time_msec: 1 },
     }],
   };
 }
@@ -124,32 +119,6 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
     return false;
   } finally {
     clearTimeout(timer);
-  }
-  // TEMP (#24 diagnosis): Measurement Protocol returns 204 even when it
-  // silently drops the event (wrong secret, invalid payload), and this
-  // event has surfaced in neither DebugView, Realtime, nor the standard
-  // Events report. The debug validation endpoint answers with the actual
-  // validationMessages for the same payload — log them (never the secret
-  // or full URL) so the drop reason is visible in the function logs.
-  // Remove together with debug_mode once diagnosed.
-  const validationController = new AbortController();
-  const validationTimer = setTimeout(() => validationController.abort(), 1500);
-  try {
-    const validation = await fetchImpl(`https://www.google-analytics.com/debug/mp/collect?${query}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body,
-      signal: validationController.signal,
-    });
-    const result = await validation.json();
-    const messages = Array.isArray(result?.validationMessages) ? result.validationMessages : [];
-    console.log(messages.length
-      ? `cv: GA validation ${JSON.stringify(messages)}`
-      : 'cv: GA validation ok');
-  } catch (error) {
-    console.error(`cv: GA validation failed (${error?.name || 'Error'})`);
-  } finally {
-    clearTimeout(validationTimer);
   }
   return true;
 }
