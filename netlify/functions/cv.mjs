@@ -91,7 +91,7 @@ export function cvUtm(request) {
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
         .replace(/[^\s@]+@[^\s@]*/g, ' ')
         .replace(/[<>"'`\\]/g, '')
-        .replace(/\+?\d[\d\s().-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? ' ' : m))
+        .replace(/\+?\d[\d\s().\/_-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? ' ' : m))
         .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (value) utm[key] = value;
     }

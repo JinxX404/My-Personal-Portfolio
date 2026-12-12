@@ -88,7 +88,6 @@ const Layout = ({ children }) => {
   const gaViewQueueRef = useRef(null);
   if (gaViewQueueRef.current === null) gaViewQueueRef.current = createGaViewQueue();
   const gateRef = useRef({});
-  gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
   // Manual page_view tracker, anchored to the initial document route
   // (first render), which enhanced measurement covers. Anchoring to the
   // route current at gtag init instead lost SPA views when settings/tag
@@ -98,6 +97,7 @@ const Layout = ({ children }) => {
   const siteTitle = routeMeta.isHome && seoTitle
     ? seoTitle
     : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
+  gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
   const onConsentChoice = (choice) => {
     setConsent(storeConsent(choice));
   };

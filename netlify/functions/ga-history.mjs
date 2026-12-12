@@ -461,7 +461,8 @@ export function createHandler({
     let refresh = false;
     try { refresh = new URL(req.url).searchParams.get('refresh') === '1'; } catch { /* no url */ }
     const cached = cache.get(propertyId);
-    if (!refresh && cached && now() - cached.at < CACHE_TTL_MS) {
+    if (cached && now() - cached.at < CACHE_TTL_MS
+      && (!refresh || now() - cached.at < REFRESH_COOLDOWN_MS)) {
       return jsonResponse(200, cached.body);
     }
     if (cache.inFlight?.has(propertyId)) {
@@ -510,7 +511,7 @@ export function createHandler({
           today, last7Days, last28Days, daily, pages, sources, countries, devices, events,
         }),
       };
-      cache.set(propertyId, { at: now(), body });
+      cache.set(propertyId, { at: warnings.length ? now() - CACHE_TTL_MS + 60000 : now(), body });
       return { status: 200, payload: body };
     } catch {
       if (cached && now() - cached.at < MAX_STALE_MS) {

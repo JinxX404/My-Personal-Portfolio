@@ -20,7 +20,8 @@ create policy "Analytics events are insertable by visitors"
     event_type in ('page_view', 'click', 'custom')
     and char_length(path) between 1 and 300
     and path like '/%'
-    and path !~* '^/(ar/)?(admin|login|forgot-password|admin-dashboard|projects-manager)(/|$)'
+    and path !~* '^/(ar/)?(admin|login|forgot-password|admin-dashboard|projects-manager|project-manager|messages-manager|skills-manager|services-manager|settings-manager)(/|$)'
+    and path !~* '%(61|6c|66)'
     and path !~ '[@[:space:]]'
     and char_length(coalesce(event_name, '')) <= 64
     and coalesce(event_name, '') ~ '^[A-Za-z0-9_]*$'
@@ -31,6 +32,9 @@ create policy "Analytics events are insertable by visitors"
     and coalesce(session_id, '') !~ '[@+[:space:]]'
     and char_length(coalesce(referrer, '')) <= 300
     and (coalesce(referrer, '') = '' or referrer ~* '^https?://')
+    and coalesce(referrer, '') !~ '[0-9]{10,}'
+    and coalesce(visitor_id, '') !~ '^[0-9-]{9,}$'
+    and coalesce(session_id, '') !~ '^[0-9-]{9,}$'
     and jsonb_typeof(coalesce(utm, '{}'::jsonb)) = 'object'
     and jsonb_typeof(coalesce(device, '{}'::jsonb)) = 'object'
     and jsonb_typeof(coalesce(element, '{}'::jsonb)) = 'object'
