@@ -21,6 +21,7 @@ import {
   resolveRouteMeta,
 } from 'lib/pageMeta';
 import { pick } from 'i18n/content.mjs';
+import { createPageViewTracker } from 'lib/analytics.js';
 
 const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 
@@ -49,16 +50,22 @@ const Layout = ({ children }) => {
   const analyticsOff = isAnalyticsExcludedPath(location.pathname);
   const consentRequired = seoSettings?.analytics_consent_required === true;
   const [consent, setConsent] = useState(() => readConsent());
-  // Route whose page_view enhanced measurement will send when the tag
-  // loads; the manual effect skips exactly that one view. Set when gtag is
-  // initialised, unless the visit started on an excluded route (admin /
-  // login): then the tag only loads after navigating to a public page,
-  // which is an SPA navigation enhanced measurement does not cover, so the
-  // manual effect must send that first public view itself.
-  const startedExcludedRef = useRef(analyticsOff);
-  const enhancedCoveredRouteRef = useRef(null);
-  const routeRef = useRef('');
-  routeRef.current = location.pathname + location.search;
+  // Manual page_view tracker, anchored to the initial document route
+  // (first render), which enhanced measurement covers. Anchoring to the
+  // route current at gtag init instead lost SPA views when settings/tag
+  // arrived after an early navigation. See createPageViewTracker.
+  const pageViewTrackerRef = useRef(null);
+  if (pageViewTrackerRef.current === null) {
+    pageViewTrackerRef.current = createPageViewTracker(
+      location.pathname + location.search,
+      { startedExcluded: analyticsOff },
+    );
+  }
+  const seoTitle = pick(seoSettings, 'meta_title', lang);
+  const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
+  const siteTitle = routeMeta.isHome && seoTitle
+    ? seoTitle
+    : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
   const onConsentChoice = (choice) => {
     storeConsent(choice);
     setConsent(choice);
@@ -67,9 +74,6 @@ const Layout = ({ children }) => {
     if (!gaId || analyticsOff || window.__portfolioGaId === gaId) return;
     if (!shouldLoadAnalytics({ consentRequired, consent })) return;
     window.__portfolioGaId = gaId;
-    if (!startedExcludedRef.current) {
-      enhancedCoveredRouteRef.current = routeRef.current;
-    }
     // Queue commands in the stub immediately (page views and click events
     // below/in analytics.js are not lost), but download the tag itself at
     // idle time: it is ~170 KiB of mostly-unused JS and must not compete
@@ -96,17 +100,17 @@ const Layout = ({ children }) => {
   useEffect(() => {
     if (!gaId || analyticsOff || typeof window.gtag !== 'function') return;
     const route = location.pathname + location.search;
-    if (enhancedCoveredRouteRef.current !== null) {
-      const coveredRoute = enhancedCoveredRouteRef.current;
-      // One-shot: clear it whatever happens, so returning to the initial
-      // route later in the session still sends its SPA page_view.
-      enhancedCoveredRouteRef.current = null;
-      if (route === coveredRoute) return;
-    }
+    if (!pageViewTrackerRef.current.shouldSend(route)) return;
     window.gtag('event', 'page_view', {
       page_path: route,
       page_location: window.location.href,
+      // Explicit title for this route: document.title can still hold the
+      // previous page's title when this effect runs after SPA navigation,
+      // which misattributes the view in GA's pages report.
+      page_title: siteTitle,
     });
+    // siteTitle is read from the route-change render; it is not a dep, or
+    // a settings load changing the title would re-send the same view.
   }, [gaId, analyticsOff, location.pathname, location.search]);
 
   // List of routes where Header and Footer should be hidden
@@ -125,11 +129,6 @@ const Layout = ({ children }) => {
 
   const shouldHide = hideLayoutRoutes.some(route => location.pathname.startsWith(route));
 
-  const seoTitle = pick(seoSettings, 'meta_title', lang);
-  const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
-  const siteTitle = routeMeta.isHome && seoTitle
-    ? seoTitle
-    : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
   const seoDescription = pick(seoSettings, 'meta_description', lang);
   const siteDescriptionSetting = pick(siteSettings, 'site_description', lang);
   const siteDescription = (routeMeta.isHome ? (seoDescription || siteDescriptionSetting || pageDescription) : (pageDescription || seoDescription || siteDescriptionSetting))
