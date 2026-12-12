@@ -140,6 +140,8 @@ const Layout = ({ children }) => {
   useEffect(() => {
     if (analyticsOff) {
       endPageEngagement();
+      const disableId = gaId || window.__portfolioGaId;
+      if (disableId) window[`ga-disable-${disableId}`] = true;
       if (collectedRef.current.route !== route) collectedRef.current = { route: '', confirmed: false };
       if (gaCountedRef.current !== route) gaCountedRef.current = '';
       if (analyticsAllowed || (!settingsKnown && !settingsSettledUnknown)) return;
@@ -193,6 +195,15 @@ const Layout = ({ children }) => {
         script.async = true;
         script.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
         script.onload = () => {
+          if (gateRef.current.analyticsOff || !gateRef.current.analyticsAllowed) {
+            // Tag finished loading on an excluded/denied route:
+            // ga-disable suppresses enhanced measurement; queued
+            // public views flush when back on a public route.
+            window[`ga-disable-${gaId}`] = true;
+            window.__portfolioGaFlushOnPublic = gaId;
+            gaViewQueueRef.current.markLoadedOnly();
+            return;
+          }
           // Enhanced measurement covers the route current now; send
           // manual views for earlier allowed occurrences only.
           for (const queuedRoute of gaViewQueueRef.current.markLoaded()) {
@@ -277,6 +288,16 @@ const Layout = ({ children }) => {
     if (analyticsOff || !analyticsAllowed || !gaId) {
       if (gaCountedRef.current !== route) gaCountedRef.current = '';
       return;
+    }
+    if (window.__portfolioGaFlushOnPublic === gaId) {
+      delete window.__portfolioGaFlushOnPublic;
+      for (const queuedRoute of gaViewQueueRef.current.drain()) {
+        window.gtag('event', 'page_view', {
+          page_path: queuedRoute.split('?')[0],
+          page_location: `${window.location.origin}${queuedRoute}`,
+          page_title: siteTitle,
+        });
+      }
     }
     if (gaCountedRef.current === route) return;
     if (!gaViewQueueRef.current.loaded) {

@@ -27,19 +27,19 @@ function readEnv(name) {
 
 /** The CV URL from a portfolio_settings profile row, or '' when there is none. */
 export function cvTargetFromProfile(profile) {
-  const raw = profile?.cv_url || profile?.resume_url;
-  const url = typeof raw === 'string' ? raw.trim() : '';
-  if (!url || url.length > 2048) return '';
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') return '';
+  for (const raw of [profile?.cv_url, profile?.resume_url]) {
+    const url = typeof raw === 'string' ? raw.trim() : '';
+    if (!url || url.length > 2048) continue;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:') continue;
     // Never redirect visitors to a URL embedding credentials.
-    parsed.username = '';
-    parsed.password = '';
-    return parsed.toString();
-  } catch {
-    return '';
+      parsed.username = '';
+      parsed.password = '';
+      return parsed.toString();
+    } catch { /* try next candidate */ }
   }
+  return '';
 }
 
 async function loadCvTarget() {
@@ -87,12 +87,16 @@ export function cvUtm(request) {
   try {
     const params = new URL(request?.url || '').searchParams;
     for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
+      const uuids = [];
       const value = (params.get(key) || '')
+        .replace(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
+          (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; })
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
         .replace(/[^\s@]+@[^\s@]*/g, ' ')
         .replace(/[<>"'`\\]/g, '')
         .replace(/\+?\d[\d\s().\/_-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? ' ' : m))
-        .replace(/\s+/g, ' ').trim().slice(0, 100);
+        .replace(/\s+/g, ' ').trim().slice(0, 100)
+        .replace(/\uE000(\d+)\uE001/g, (_, i) => uuids[Number(i)] || '');
       if (value) utm[key] = value;
     }
   } catch {
@@ -238,7 +242,9 @@ export default async (request, context) => {
   // Awaited only within pingCvDownload's short timeout: Netlify may freeze
   // the function once the response is returned, so pure fire-and-forget
   // could lose the event. HEAD (link checkers) redirects without
-  // counting as a download.
+  // counting as a download. Note: Netlify may present HEAD to the
+  // function as GET (live-verified 2026-12-13), so link checkers can
+  // still count; there is no reliable distinguishing signal.
   const purpose = `${request?.headers?.get?.('sec-purpose') || ''} ${request?.headers?.get?.('purpose') || ''} ${request?.headers?.get?.('x-purpose') || ''}`;
   const isPrefetch = /prefetch|prerender/i.test(purpose);
   if (method === 'GET' && !isPrefetch

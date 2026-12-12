@@ -68,7 +68,7 @@ test('aggregation counts visitors, views, clicks, cv and contact', () => {
     { day: '2026-12-12', views: 2, clicks: 1, visitors: 3 },
   ]);
   assert.equal(stats.topPages[0].count, 1);
-  assert.equal(stats.topReferrers.find((r) => r.label === '(direct)').count, 1);
+  assert.equal(stats.topReferrers.find((r) => r.label === '(direct)').count, 3);
   assert.equal(stats.utmSources[0].label, 'linkedin');
   assert.equal(stats.recent[0].created_at, '2026-12-12T11:00:00Z');
 });

@@ -225,6 +225,8 @@ export function createGaViewQueue() {
       queued = [];
       return send;
     },
+    markLoadedOnly() { loaded = true; },
+    drain() { const send = queued; queued = []; return send; },
     reset() { loaded = false; queued = []; },
     get loaded() { return loaded; },
     get pending() { return queued.length; },
