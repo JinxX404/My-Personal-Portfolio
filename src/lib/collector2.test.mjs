@@ -316,14 +316,11 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     assert.equal(setCollectorEnabled(true), 'active');
     assert.equal(beacons.length, 0, 're-grant alone sends no page view');
     window.scrollY = 900;
-    dispatch('window', 'scroll'); // milestones were discarded with revocation
+    dispatch('window', 'scroll'); // milestones already sent pre-revoke must not refire
     now += 2000;
     assert.equal(endPageEngagement(), true);
     const resumed = await sentEvents();
-    assert.deepEqual(
-      resumed.map((e) => e.event_name),
-      ['scroll_depth', 'scroll_depth', 'scroll_depth', 'scroll_depth', 'page_engagement'],
-    );
+    assert.deepEqual(resumed.map((e) => e.event_name), ['page_engagement']);
     assert.equal(resumed.at(-1).meta.engagement_ms, 2000);
     assert.equal(resumed.at(-1).meta.scroll_pct, 90, 'only post-grant visible time counts');
 

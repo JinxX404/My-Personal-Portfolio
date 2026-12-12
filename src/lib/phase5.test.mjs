@@ -119,8 +119,8 @@ test('page_view counts once per full load and once per SPA navigation', async ()
   // Enhanced measurement "Page loads" owns the initial view; the manual
   // effect must skip exactly that route or every full load counts twice.
   assert.ok(layout.includes("window.gtag('config', gaId, { send_page_view: false })"), 'config sends no page view');
-  assert.ok(layout.includes('createPageViewTracker('), 'manual views go through the tracker');
-  assert.ok(layout.includes('pageViewTrackerRef.current.shouldSend(route)'), 'manual effect asks the tracker');
+  assert.ok(layout.includes('createGaViewQueue('), 'manual views queue until tag load');
+  assert.ok(layout.includes('gaViewQueueRef.current.note(route)'), 'manual effect queues pre-load routes');
   assert.ok(layout.includes('page_path: location.pathname'), 'SPA views keep page_path without query variants');
   assert.ok(layout.includes('page_title: siteTitle'), 'SPA views carry this route title, not the previous page title');
 

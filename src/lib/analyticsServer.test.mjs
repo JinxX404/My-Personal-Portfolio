@@ -87,12 +87,12 @@ test('sanitize: server geo lands in device and overrides client geo', () => {
   assert.deepEqual(rows[0].device, {
     type: 'mobile', browser: 'Chrome', screen: 412, ...EXPECTED,
   });
-  // No server geo: client geo is still cleaned/validated.
+  // No server geo: client-claimed geo is dropped (spoofable).
   const clientOnly = sanitizeEvents([{
     event_type: 'page_view', path: '/',
     device: { country: 'eg', country_name: 'Egypt', city: 'Assiut' },
   }]);
-  assert.deepEqual(clientOnly[0].device, { country: 'EG', country_name: 'Egypt', city: 'Assiut' });
+  assert.deepEqual(clientOnly[0].device, {});
   const junk = sanitizeEvents([{
     event_type: 'page_view', path: '/',
     device: { country: 'EGYPT!', city: 'a@b.com' },
@@ -109,8 +109,8 @@ test('sanitize: scroll_pct / engagement_ms caps, numeric typing', () => {
   assert.equal(rows[0].meta.scroll_pct, 88);
   assert.equal(rows[0].meta.engagement_ms, 245_000); // above the old 100000 cap
   assert.equal(rows[0].meta.is_new_visitor, 1);
-  assert.equal(rows[0].device.screen, 100000); // default cap unchanged
-  assert.equal(rows[0].device.type, '123'); // number under a text key stringified
+  assert.equal(rows[0].device.screen, 10000);
+  assert.equal(rows[0].device.type, undefined); // non-enum device type dropped
   const capped = sanitizeEvents([{
     event_type: 'custom', path: '/',
     meta: { scroll_pct: 250, engagement_ms: 99_000_000, is_new_visitor: 7 },

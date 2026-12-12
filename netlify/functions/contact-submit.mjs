@@ -35,14 +35,34 @@ function clean(value, max) {
   return trimmed.slice(0, max);
 }
 
-export default async (req) => {
+const contactHits = new Map();
+export default async (req, context) => {
   if (req.method !== 'POST') {
     return json({ ok: false, error: 'Method not allowed' }, 405);
   }
 
+  const origin = req.headers.get('origin');
+  if (origin) {
+    try {
+      const host = new URL(origin).hostname.replace(/\.+$/, '');
+      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1'].includes(host)) {
+        return json({ ok: false, error: 'Invalid request' }, 403);
+      }
+    } catch { return json({ ok: false, error: 'Invalid request' }, 403); }
+  }
+  const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
+  const nowMs = Date.now();
+  const hits = (contactHits.get(ip) || []).filter((t) => nowMs - t < 60000);
+  if (hits.length >= 10) return json({ ok: false, error: 'Too many requests. Please try again shortly.' }, 429);
+  hits.push(nowMs); contactHits.set(ip, hits);
+  if (contactHits.size > 10000) contactHits.delete(contactHits.keys().next().value);
   let body;
   try {
-    body = await req.json();
+    const text = await req.text();
+    if (new TextEncoder().encode(text).length > 32768) {
+      return json({ ok: false, error: 'Invalid request' }, 413);
+    }
+    body = JSON.parse(text);
   } catch {
     return json({ ok: false, error: 'Invalid request' }, 400);
   }
@@ -70,6 +90,7 @@ export default async (req) => {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: verifyBody,
+        signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
       });
     } catch {
       return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 502);
@@ -108,6 +129,7 @@ export default async (req) => {
         Prefer: 'return=minimal',
       },
       body: JSON.stringify(row),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
     });
   } catch {
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);

@@ -22,7 +22,7 @@ import {
 } from 'lib/pageMeta';
 import { pick } from 'i18n/content.mjs';
 import {
-  createPageViewTracker,
+  createGaViewQueue,
   flushPendingGaEvents,
   setGaEnabled,
 } from 'lib/analytics.js';
@@ -62,7 +62,7 @@ const Layout = ({ children }) => {
   // queue in memory only and flush or drop with the gate decision.
   // Consent revoked mid-session (another tab) disables both again.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';
-  const analyticsOff = isAnalyticsExcludedPath(location.pathname);
+  const analyticsOff = isAnalyticsExcludedPath(location.pathname) || /^\/(homepage|portfolio-gallery|case-study-detail(\/|$))/i.test(location.pathname);
   const consentRequired = seoSettings?.analytics_consent_required === true;
   const [consent, setConsent] = useState(() => readConsent());
   // Settings are "known" once real (cached or fresh) settings are on
@@ -85,17 +85,14 @@ const Layout = ({ children }) => {
   const collectedRef = useRef({ route: '', confirmed: false });
   const gaCountedRef = useRef('');
   const gaConsentRef = useRef('');
+  const gaViewQueueRef = useRef(null);
+  if (gaViewQueueRef.current === null) gaViewQueueRef.current = createGaViewQueue();
+  const gateRef = useRef({});
+  gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
   // Manual page_view tracker, anchored to the initial document route
   // (first render), which enhanced measurement covers. Anchoring to the
   // route current at gtag init instead lost SPA views when settings/tag
   // arrived after an early navigation. See createPageViewTracker.
-  const pageViewTrackerRef = useRef(null);
-  if (pageViewTrackerRef.current === null) {
-    pageViewTrackerRef.current = createPageViewTracker(
-      location.pathname + location.search,
-      { startedExcluded: analyticsOff },
-    );
-  }
   const seoTitle = pick(seoSettings, 'meta_title', lang);
   const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
   const siteTitle = routeMeta.isHome && seoTitle
@@ -186,12 +183,28 @@ const Layout = ({ children }) => {
     if (gaId) {
       window[`ga-disable-${gaId}`] = false;
       const loadTag = () => {
+        const gate = gateRef.current;
+        if (!gate.analyticsAllowed || gate.analyticsOff || gate.gaId !== gaId) {
+          window.__portfolioGaLoadDeferred = gaId;
+          return;
+        }
+        delete window.__portfolioGaLoadDeferred;
         const script = document.createElement('script');
         script.async = true;
         script.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
-        // A blocked/failed tag must not wedge the stub forever, but
-        // retrying must only reload the script: re-queueing js/config
-        // would double the enhanced-measurement page view.
+        script.onload = () => {
+          // Enhanced measurement covers the route current now; send
+          // manual views for earlier allowed occurrences only.
+          for (const queuedRoute of gaViewQueueRef.current.markLoaded()) {
+            const queuedPath = queuedRoute.split('?')[0];
+            window.gtag('event', 'page_view', {
+              page_path: queuedPath,
+              page_location: `${window.location.origin}${queuedRoute}`,
+              page_title: gateRef.current.siteTitle,
+            });
+          }
+          gaCountedRef.current = gateRef.current.route;
+        };
         script.onerror = () => {
           window.__portfolioGaLoadFailed = gaId;
           script.remove();
@@ -199,6 +212,8 @@ const Layout = ({ children }) => {
         document.head.appendChild(script);
       };
       if (window.__portfolioGaId !== gaId) {
+        gaViewQueueRef.current.reset();
+        gaCountedRef.current = '';
         if (window.__portfolioGaId) window[`ga-disable-${window.__portfolioGaId}`] = true;
         window.__portfolioGaId = gaId;
         // Queue commands in the stub immediately (page views and click
@@ -227,7 +242,7 @@ const Layout = ({ children }) => {
           window.gtag('consent', 'update', { analytics_storage: 'granted' });
           gaConsentRef.current = `granted:${gaId}`;
         }
-        if (window.__portfolioGaLoadFailed === gaId) {
+        if (window.__portfolioGaLoadFailed === gaId || window.__portfolioGaLoadDeferred === gaId) {
           delete window.__portfolioGaLoadFailed;
           loadTag();
         }
@@ -259,31 +274,29 @@ const Layout = ({ children }) => {
   // covered by enhanced measurement). A route reached while denied is
   // not marked counted, so granting there sends it exactly once.
   useEffect(() => {
-    if (analyticsOff || !analyticsAllowed) {
-      pageViewTrackerRef.current.noteRoute(route);
+    if (analyticsOff || !analyticsAllowed || !gaId) {
       if (gaCountedRef.current !== route) gaCountedRef.current = '';
       return;
     }
-    if (!gaId || typeof window.gtag !== 'function') {
-      pageViewTrackerRef.current.noteRoute(route);
+    if (gaCountedRef.current === route) return;
+    if (!gaViewQueueRef.current.loaded) {
+      // Hold manual views until gtag.js loads: enhanced measurement
+      // will cover the route current at load (see createGaViewQueue).
+      gaViewQueueRef.current.note(route);
+      gaCountedRef.current = route;
       return;
     }
-    if (gaCountedRef.current === route) return;
-    const shouldSend = pageViewTrackerRef.current.shouldSend(route);
     gaCountedRef.current = route;
-    if (!shouldSend) return;
+    const utm = new URLSearchParams();
+    for (const [key, value] of new URLSearchParams(location.search)) {
+      if (key.startsWith('utm_')) utm.set(key, value);
+    }
+    const utmQuery = utm.toString();
     window.gtag('event', 'page_view', {
-      // Path only: query variants split one page into many GA rows;
-      // page_location below still carries UTM for attribution.
       page_path: location.pathname,
-      page_location: window.location.href,
-      // Explicit title for this route: document.title can still hold the
-      // previous page's title when this effect runs after SPA navigation,
-      // which misattributes the view in GA's pages report.
+      page_location: `${window.location.origin}${location.pathname}${utmQuery ? `?${utmQuery}` : ''}`,
       page_title: siteTitle,
     });
-    // siteTitle is read from the route-change render; it is not a dep, or
-    // a settings load changing the title would re-send the same view.
   }, [gaId, analyticsOff, analyticsAllowed, route]);
 
   // List of routes where Header and Footer should be hidden
