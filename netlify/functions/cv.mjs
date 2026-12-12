@@ -107,24 +107,51 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
   const measurementId = readEnv('GA_MEASUREMENT_ID');
   const apiSecret = readEnv('GA_API_SECRET');
   if (!measurementId || !apiSecret) return false;
+  const body = JSON.stringify(cvDownloadPayload(request));
+  const query = `measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1500);
   try {
-    const url = `https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`;
-    const response = await fetchImpl(url, {
+    const response = await fetchImpl(`https://www.google-analytics.com/mp/collect?${query}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(cvDownloadPayload(request)),
+      body,
       signal: controller.signal,
     });
     console.log(`cv: GA ping status ${response?.status ?? 'unknown'}`);
-    return true;
   } catch (error) {
     console.error(`cv: GA ping failed (${error?.name || 'Error'})`);
     return false;
   } finally {
     clearTimeout(timer);
   }
+  // TEMP (#24 diagnosis): Measurement Protocol returns 204 even when it
+  // silently drops the event (wrong secret, invalid payload), and this
+  // event has surfaced in neither DebugView, Realtime, nor the standard
+  // Events report. The debug validation endpoint answers with the actual
+  // validationMessages for the same payload — log them (never the secret
+  // or full URL) so the drop reason is visible in the function logs.
+  // Remove together with debug_mode once diagnosed.
+  const validationController = new AbortController();
+  const validationTimer = setTimeout(() => validationController.abort(), 1500);
+  try {
+    const validation = await fetchImpl(`https://www.google-analytics.com/debug/mp/collect?${query}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+      signal: validationController.signal,
+    });
+    const result = await validation.json();
+    const messages = Array.isArray(result?.validationMessages) ? result.validationMessages : [];
+    console.log(messages.length
+      ? `cv: GA validation ${JSON.stringify(messages)}`
+      : 'cv: GA validation ok');
+  } catch (error) {
+    console.error(`cv: GA validation failed (${error?.name || 'Error'})`);
+  } finally {
+    clearTimeout(validationTimer);
+  }
+  return true;
 }
 
 export default async (request) => {
