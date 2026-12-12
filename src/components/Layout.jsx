@@ -28,7 +28,7 @@ const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 
 const Layout = ({ children }) => {
   const location = useLocation();
-  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings, isReady: settingsReady } = usePortfolioSettings();
+  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
   const pageMeta = usePageMetaOverride();
   const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
@@ -121,7 +121,11 @@ const Layout = ({ children }) => {
   // consent switch is known before the first event.
   const collectedRef = useRef('');
   useEffect(() => {
-    if (!settingsReady || analyticsOff) return;
+    // Settings failed with no cache to fall back on: the consent
+    // switch is unknown (defaults say off), so collect nothing rather
+    // than guess. GA is naturally off then too (no Measurement ID in
+    // defaults). With cached settings the switch is known; collect.
+    if (!settingsReady || (settingsError && !hasCachedSettings) || analyticsOff) return;
     if (!shouldLoadAnalytics({ consentRequired, consent })) return;
     startCollector(isAnalyticsExcludedPath);
     const route = location.pathname + location.search;
@@ -130,8 +134,9 @@ const Layout = ({ children }) => {
     // above without setting the ref, so accepting still collects once.
     if (collectedRef.current === route) return;
     collectedRef.current = route;
-    collectPageView(route);
-  }, [settingsReady, analyticsOff, consentRequired, consent, location.pathname, location.search]);
+    collectPageView(route, siteTitle);
+  }, [settingsReady, settingsError, hasCachedSettings, analyticsOff, consentRequired, consent, location.pathname, location.search]);
+    // siteTitle read from the route-change render, not a dep (see GA effect).
 
   // List of routes where Header and Footer should be hidden
   const hideLayoutRoutes = [

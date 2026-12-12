@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
 import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { aggregateEvents } from 'lib/analyticsAggregate.mjs';
@@ -57,8 +57,10 @@ const DayChart = ({ perDay }) => {
   const height = 180;
   const max = Math.max(1, ...perDay.map((d) => Math.max(d.views, d.clicks)));
   const step = perDay.length > 1 ? width / (perDay.length - 1) : width;
+  const x = (i) => (perDay.length === 1 ? width / 2 : i * step);
+  const y = (value) => height - (value / max) * (height - 24);
   const points = (key) => perDay
-    .map((d, i) => `${(i * step).toFixed(1)},${(height - (d[key] / max) * (height - 24)).toFixed(1)}`)
+    .map((d, i) => `${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`)
     .join(' ');
   return (
     <div className="a-panel" style={{ padding: '14px 16px' }}>
@@ -70,7 +72,13 @@ const DayChart = ({ perDay }) => {
           <polyline fill="none" stroke="var(--ink)" strokeWidth="2.5" points={points('views')} />
           <polyline fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.55" points={points('clicks')} />
           {perDay.map((d, i) => (
-            <text key={d.day} x={i * step} y={height - 4} fontSize="10" fill="currentColor" opacity="0.6" textAnchor="middle">
+            <g key={`pt-${d.day}`}>
+              <circle cx={x(i)} cy={y(d.views)} r="3" fill="var(--ink)" />
+              <circle cx={x(i)} cy={y(d.clicks)} r="2.5" fill="var(--ink)" opacity="0.55" />
+            </g>
+          ))}
+          {perDay.map((d, i) => (
+            <text key={d.day} x={x(i)} y={height - 4} fontSize="10" fill="currentColor" opacity="0.6" textAnchor="middle">
               {perDay.length <= 14 || i % Math.ceil(perDay.length / 14) === 0 ? d.day.slice(5) : ''}
             </text>
           ))}
@@ -88,8 +96,10 @@ const AnalyticsManager = () => {
   const [truncated, setTruncated] = useState(false);
 
   const activeRange = RANGES.find((r) => r.id === range) || RANGES[1];
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     if (!isSupabaseConfigured()) {
@@ -103,7 +113,7 @@ const AnalyticsManager = () => {
         .from('analytics_events')
         .select('created_at,event_type,event_name,path,lang,session_id,visitor_id,referrer,utm,device,element,meta')
         .order('created_at', { ascending: false })
-        .limit(MAX_ROWS);
+        .limit(MAX_ROWS + 1);
       if (activeRange.days > 0) {
         const since = new Date();
         since.setHours(0, 0, 0, 0);
@@ -112,13 +122,17 @@ const AnalyticsManager = () => {
       }
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
-      setRows(data || []);
-      setTruncated((data || []).length >= MAX_ROWS);
+      // A slower earlier range query must not overwrite a newer one.
+      if (seq !== loadSeqRef.current) return;
+      const fetched = data || [];
+      setTruncated(fetched.length > MAX_ROWS);
+      setRows(fetched.slice(0, MAX_ROWS));
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err?.message || 'Could not load analytics. Has migration 015 been applied?');
       setRows([]);
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [activeRange.days]);
 
@@ -179,11 +193,11 @@ const AnalyticsManager = () => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginTop: 12 }}>
             <BarList title="Top pages" items={stats.topPages} />
             <BarList title="Top clicked elements" items={stats.topClicks} />
-            <BarList title="Referrers" items={stats.topReferrers} />
-            <BarList title="Devices" items={stats.devices} />
+            <BarList title="Referrers (sessions)" items={stats.topReferrers} />
+            <BarList title="Devices (visitors)" items={stats.devices} />
             <BarList title="Browsers" items={stats.browsers} />
             <BarList title="Operating systems" items={stats.operatingSystems} />
-            <BarList title="UTM sources" items={stats.utmSources} empty="No campaign visits yet" />
+            <BarList title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
             <BarList title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
             <BarList title="Events" items={stats.eventNames} />
           </div>

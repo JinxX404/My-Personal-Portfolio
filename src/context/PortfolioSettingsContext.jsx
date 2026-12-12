@@ -121,6 +121,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
           career_data: data[0].career_data || defaultSettings.career_data
         };
         setSettings(next);
+        setError(null);
         writeCachedSettings(next);
       }
     } catch (err) {
@@ -188,6 +189,10 @@ export const PortfolioSettingsProvider = ({ children }) => {
     settings,
     isLoading,
     isReady,
+    // Real settings from a previous visit are on screen, so gates that
+    // depend on settings (analytics consent) can trust them even if
+    // the fresh fetch fails.
+    hasCachedSettings: Boolean(cached),
     error,
     loadSettings,
     updateSettings,
@@ -196,7 +201,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
     siteSettings: settings.site_settings,
     seoSettings: settings.seo_settings,
     careerData: settings.career_data
-  }), [settings, isLoading, isReady, error, loadSettings, updateSettings]);
+  }), [settings, isLoading, isReady, cached, error, loadSettings, updateSettings]);
 
   return (
     <PortfolioSettingsContext.Provider value={value}>

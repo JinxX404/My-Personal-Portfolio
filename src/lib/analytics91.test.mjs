@@ -104,3 +104,44 @@ test('review hardening: dangerous hrefs, query strings, wa.me numbers dropped', 
   assert.equal(stats.leads, 1);
   assert.equal(stats.cvDownloads, 1);
 });
+
+test('cycle 2: uuid-shaped ids survive track sanitizing', () => {
+  const rows = sanitizeEvents([{
+    event_type: 'page_view', path: '/',
+    visitor_id: '12345678-1234-5678-1234-567812345678',
+    session_id: '87654321-4321-8765-4321-876543218765',
+    device: { type: 'mobile', screen: 1e9 },
+  }]);
+  assert.equal(rows[0].visitor_id, '12345678-1234-5678-1234-567812345678');
+  assert.equal(rows[0].session_id, '87654321-4321-8765-4321-876543218765');
+  assert.equal(rows[0].device.screen, 100000);
+});
+
+test('cycle 2: referrer/utm/device count distinct sessions/visitors', () => {
+  const rows = Array.from({ length: 20 }, () => ({
+    created_at: '2026-12-12T10:00:00Z', event_type: 'click', path: '/',
+    session_id: 's1', visitor_id: 'v1', referrer: 'https://www.google.com/',
+    utm: { utm_source: 'linkedin' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' },
+  }));
+  rows.push({ created_at: '2026-12-12T10:05:00Z', event_type: 'page_view', path: '/', session_id: 's1', visitor_id: 'v1', referrer: 'https://www.google.com/', utm: { utm_source: 'linkedin' }, device: { type: 'mobile' } });
+  const stats = aggregateEvents(rows, { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.deepEqual(stats.utmSources, [{ label: 'linkedin', count: 1 }]);
+  assert.deepEqual(stats.topReferrers, [{ label: 'www.google.com', count: 1 }]);
+  assert.deepEqual(stats.devices, [{ label: 'mobile', count: 1 }]);
+  // /articles is English, not Arabic.
+  const lang = aggregateEvents([
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', path: '/articles/x', lang: '' },
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', path: '/ar', lang: '' },
+  ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.deepEqual(lang.langSplit, { en: 1, ar: 1, other: 0 });
+});
+
+test('cycle 2: collector robustness wiring', async () => {
+  const collector = await readFile(new URL('./collector.js', import.meta.url), 'utf8');
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  assert.ok(collector.includes("storedId('localStorage'"), 'storage access is throw-safe');
+  assert.ok(collector.includes("'auxclick'"), 'middle-click recorded');
+  assert.ok(collector.includes('scheduleFlush'), 'clicks flush on a timer, not only on hide');
+  assert.ok(layout.includes('collectPageView(route, siteTitle)'), 'route title, not stale document.title');
+  assert.ok(layout.includes('settingsError && !hasCachedSettings'), 'no collection when consent switch unknown');
+});

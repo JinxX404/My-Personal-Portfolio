@@ -98,14 +98,17 @@ function randomId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function storedId(storage, key) {
+function storedId(storageName, key) {
+  // Accessing window.localStorage itself throws in some sandboxed
+  // contexts; analytics must never break the page over an id.
   try {
+    const storage = window[storageName];
     let value = storage?.getItem(key);
     if (!value) {
       value = randomId();
       storage?.setItem(key, value);
     }
-    return value.slice(0, 64);
+    return String(value).slice(0, 64);
   } catch {
     return randomId().slice(0, 64);
   }
@@ -118,8 +121,8 @@ let identity = null;
 function getIdentity() {
   if (!identity) {
     identity = {
-      visitor_id: storedId(window.localStorage, VISITOR_KEY),
-      session_id: storedId(window.sessionStorage, SESSION_KEY),
+      visitor_id: storedId('localStorage', VISITOR_KEY),
+      session_id: storedId('sessionStorage', SESSION_KEY),
     };
   }
   return identity;
@@ -161,29 +164,43 @@ function flushBatch(batch) {
   }
 }
 
+let flushTimer = null;
+function scheduleFlush() {
+  if (flushTimer) return;
+  // Clicks otherwise sit queued until hide/pagehide, so the dashboard
+  // feed lags a whole visit behind. One short debounce keeps it live
+  // without a request per click.
+  flushTimer = window.setTimeout(() => { flushTimer = null; flushCollector(); }, 1500);
+}
+
 function enqueue(event) {
   queue.push(event);
   if (queue.length >= MAX_BATCH) flushCollector();
+  else scheduleFlush();
 }
 
 /** Record one page view. Caller enforces consent/excluded-path gates. */
-export function collectPageView(path) {
+export function collectPageView(path, title) {
   if (typeof window === 'undefined') return;
-  enqueue({
-    ...baseEvent(),
-    event_type: 'page_view',
-    event_name: 'page_view',
-    // Query strings can carry tokens/emails and fragment top-pages;
-    // utm params are captured separately in baseEvent.
-    path: String(path || window.location.pathname).split(/[?#]/)[0].slice(0, 300),
-    meta: { title: cleanText(document.title, 120) },
-  });
-  // Page views flush soon so the dashboard feed feels live; clicks batch.
-  window.setTimeout(flushCollector, 800);
+  try {
+    enqueue({
+      ...baseEvent(),
+      event_type: 'page_view',
+      event_name: 'page_view',
+      // Query strings can carry tokens/emails and fragment top-pages;
+      // utm params are captured separately in baseEvent.
+      path: String(path || window.location.pathname).split(/[?#]/)[0].slice(0, 300),
+      // Caller passes the route's title: document.title still holds the
+      // previous page's title when the SPA effect runs.
+      meta: { title: cleanText(title || document.title, 120) },
+    });
+  } catch {
+    // Silent: analytics must never break the page.
+  }
 }
 
 function elementInfo(target) {
-  const el = target?.closest?.('a, button, [role="button"]');
+  const el = target?.closest?.('a, button, summary, input[type="submit"], [role="button"], [role="link"], [role="tab"], [role="menuitem"]');
   if (!el) return null;
   const sectionEl = el.closest('[data-section], header, footer, main, nav, section[id]');
   const section =
@@ -193,7 +210,7 @@ function elementInfo(target) {
     '';
   return {
     tag: el.tagName.toLowerCase(),
-    text: cleanText(el.innerText || el.getAttribute('aria-label') || '', 80),
+    text: cleanText(el.innerText || el.value || el.getAttribute('aria-label') || '', 80),
     href: sanitizeHref(el.getAttribute('href') || ''),
     section: cleanText(section, 60),
   };
@@ -207,26 +224,27 @@ function elementInfo(target) {
 export function startCollector(isExcludedPath) {
   if (started || typeof window === 'undefined') return;
   started = true;
-  document.addEventListener(
-    'click',
-    (event) => {
-      try {
-        if (isExcludedPath?.(window.location.pathname)) return;
-        const element = elementInfo(event.target);
-        if (!element) return;
-        enqueue({
-          ...baseEvent(),
-          event_type: 'click',
-          event_name: 'click',
-          element,
-          meta: {},
-        });
-      } catch {
-        // Silent.
-      }
-    },
-    { capture: true, passive: true },
-  );
+  const onClick = (event) => {
+    try {
+      // Middle-click arrives as auxclick (button 1), not click; right
+      // click (button 2) is not a navigation and stays unrecorded.
+      if (event.type === 'auxclick' && event.button !== 1) return;
+      if (isExcludedPath?.(window.location.pathname)) return;
+      const element = elementInfo(event.target);
+      if (!element) return;
+      enqueue({
+        ...baseEvent(),
+        event_type: 'click',
+        event_name: 'click',
+        element,
+        meta: {},
+      });
+    } catch {
+      // Silent.
+    }
+  };
+  document.addEventListener('click', onClick, { capture: true, passive: true });
+  document.addEventListener('auxclick', onClick, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushCollector();
   });
@@ -241,11 +259,14 @@ export function startCollector(isExcludedPath) {
  */
 export function collectCustomEvent(name) {
   if (!started || typeof window === 'undefined') return;
-  enqueue({
-    ...baseEvent(),
-    event_type: 'custom',
-    event_name: cleanText(String(name || ''), 80) || 'custom',
-    meta: {},
-  });
-  window.setTimeout(flushCollector, 800);
+  try {
+    enqueue({
+      ...baseEvent(),
+      event_type: 'custom',
+      event_name: cleanText(String(name || ''), 80) || 'custom',
+      meta: {},
+    });
+  } catch {
+    // Silent: called from click handlers; never break navigation.
+  }
 }

@@ -25,6 +25,13 @@ function readEnv(name) {
 const looksLikeEmail = (value) => /@/.test(value);
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 
+// IDs are uuid-shaped: digits+hyphens can match the phone pattern in
+// clean() and get blanked, silently undercounting visitors/sessions.
+function cleanId(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+}
+
 function clean(value, max) {
   if (typeof value !== 'string') return '';
   const trimmed = value.replace(/\s+/g, ' ').trim().slice(0, max);
@@ -57,7 +64,7 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
   for (const key of allowedKeys) {
     const raw = value[key];
-    if (typeof raw === 'number' && Number.isFinite(raw)) out[key] = raw;
+    if (typeof raw === 'number' && Number.isFinite(raw)) out[key] = Math.min(100000, Math.max(0, Math.round(raw)));
     else if (key === 'href') {
       const href = cleanHref(raw);
       if (href) out[key] = href;
@@ -85,8 +92,8 @@ export function sanitizeEvents(payload) {
       event_name: clean(item.event_name, 80) || eventType,
       path,
       lang: item.lang === 'ar' ? 'ar' : 'en',
-      session_id: clean(item.session_id, 64),
-      visitor_id: clean(item.visitor_id, 64),
+      session_id: cleanId(item.session_id),
+      visitor_id: cleanId(item.visitor_id),
       referrer: cleanHref(item.referrer),
       utm: cleanJsonObject(item.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'], 100),
       device: cleanJsonObject(item.device, ['type', 'browser', 'os', 'screen'], 40),
@@ -143,6 +150,7 @@ export default async (req) => {
         Prefer: 'return=minimal',
       },
       body: JSON.stringify(rows),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
   } catch {
     // Best effort: a lost analytics batch must never affect visitors.
