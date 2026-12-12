@@ -3,10 +3,12 @@ import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
 import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { aggregateEvents } from 'lib/analyticsAggregate.mjs';
 
-// Admin analytics (issue #91, phase 1): everything the own collector
+// Admin analytics (issue #91): phase 1 is everything the own collector
 // recorded — visits, views, every click, sources, devices — aggregated
-// client-side from analytics_events (migration 015). GA history is
-// phase 2. Admin copy is English, matching the rest of the admin CMS.
+// client-side from analytics_events (migration 015). Phase 2 adds the
+// Google Analytics history section below, served admin-only by
+// /.netlify/functions/ga-history. Admin copy is English, matching the
+// rest of the admin CMS.
 
 const RANGES = [
   { id: 'today', label: 'Today', days: 1 },
@@ -52,7 +54,7 @@ const BarList = ({ title, items, empty = 'Nothing yet' }) => {
   );
 };
 
-const DayChart = ({ perDay }) => {
+const DayChart = ({ perDay, title = 'Views (solid) + clicks (dashed) per day', dashedLabel = 'clicks' }) => {
   const width = 720;
   const height = 180;
   const max = Math.max(1, ...perDay.map((d) => Math.max(d.views, d.clicks)));
@@ -65,10 +67,10 @@ const DayChart = ({ perDay }) => {
   return (
     <div className="a-panel" style={{ padding: '14px 16px' }}>
       <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>
-        Views (solid) + clicks (dashed) per day
+        {title}
       </p>
       {perDay.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>Nothing yet</p> : (
-        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label="Views and clicks per day">
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label={`Views and ${dashedLabel} per day`}>
           <polyline fill="none" stroke="var(--ink)" strokeWidth="2.5" points={points('views')} />
           <polyline fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.55" points={points('clicks')} />
           {perDay.map((d, i) => (
@@ -84,6 +86,88 @@ const DayChart = ({ perDay }) => {
           ))}
         </svg>
       )}
+    </div>
+  );
+};
+
+// Phase 2: GA4 history via the admin-only ga-history function. Shows a
+// setup note until GA_SERVICE_ACCOUNT_JSON is set in Netlify.
+const GaHistorySection = () => {
+  const [state, setState] = useState({ status: 'loading', data: null, error: null });
+
+  const load = useCallback(async () => {
+    setState({ status: 'loading', data: null, error: null });
+    try {
+      const supabase = await getSupabase();
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const response = await fetch('/.netlify/functions/ga-history', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Google Analytics history could not be loaded.');
+      if (!body.configured) {
+        setState({ status: 'unconfigured', data: null, error: null });
+        return;
+      }
+      setState({ status: 'ready', data: body, error: null });
+    } catch (err) {
+      setState({ status: 'error', data: null, error: err?.message || 'Google Analytics history could not be loaded.' });
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const data = state.data;
+  const summary28 = data?.summaries?.last28Days;
+  const eventItems = (data?.events || []).map((item) => ({
+    label: item.method ? `${item.label} · ${item.method}` : item.label,
+    count: item.count,
+  }));
+  const perDay = (data?.daily || []).map((d) => ({ day: d.date, views: d.views, clicks: d.events }));
+
+  return (
+    <div style={{ marginTop: 28 }}>
+      <SectionHeader
+        title="Google Analytics history"
+        right={(
+          <button type="button" className="a-btn a-btn-secondary" onClick={load}>Refresh GA</button>
+        )}
+      />
+      {state.status === 'loading' ? <p className="a-mono">Loading Google Analytics…</p> : null}
+      {state.status === 'unconfigured' ? (
+        <AdminEmpty
+          title="Google Analytics history not connected yet"
+          description="Create a Google Cloud service account, add its email as a Viewer on the GA4 property, then set GA_SERVICE_ACCOUNT_JSON in Netlify environment variables (Functions scope) and redeploy. Your own collector numbers above keep working without it."
+        />
+      ) : null}
+      {state.status === 'error' ? (
+        <AdminEmpty title="Google Analytics history unavailable" description={state.error} />
+      ) : null}
+      {state.status === 'ready' && data ? (
+        <>
+          <p style={{ fontSize: 13, opacity: 0.7, marginBottom: 12 }}>
+            Last 28 days from GA4 property {data.propertyId}
+            {data.fetchedAt ? ` · fetched ${formatWhen(data.fetchedAt)}` : ''}
+            {' '}· today: {data.summaries.today.users} users / {data.summaries.today.views} views
+            {' '}· 7 days: {data.summaries.last7Days.users} users / {data.summaries.last7Days.views} views
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 12 }}>
+            <Kpi label="GA users (28d)" value={summary28.users} />
+            <Kpi label="GA sessions (28d)" value={summary28.sessions} />
+            <Kpi label="GA views (28d)" value={summary28.views} />
+            <Kpi label="GA events (28d)" value={summary28.events} />
+          </div>
+          <DayChart perDay={perDay} title="GA views (solid) + events (dashed) per day" dashedLabel="events" />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginTop: 12 }}>
+            <BarList title="GA top pages (views)" items={data.topPages} empty="No GA page data yet" />
+            <BarList title="GA sources (sessions)" items={data.topSources} empty="No GA source data yet" />
+            <BarList title="GA countries (users)" items={data.topCountries} empty="No GA country data yet" />
+            <BarList title="GA devices (users)" items={data.devices} empty="No GA device data yet" />
+            <BarList title="GA events" items={eventItems} empty="No GA events yet" />
+          </div>
+        </>
+      ) : null}
     </div>
   );
 };
@@ -227,6 +311,7 @@ const AnalyticsManager = () => {
           </div>
         </>
       )}
+      <GaHistorySection />
     </div>
   );
 };
