@@ -57,11 +57,18 @@ function withTotal(items, total) {
 function topCountsDistinct(rows, keyOf, distinctOf, limit = 250) {
   // First-touch per distinct entity: one session/visitor counts once,
   // under its first label, so panel totals never exceed the KPI.
+  const sessionVisitor = new Map();
+  for (const row of rows) {
+    if (row.session_id && row.visitor_id) sessionVisitor.set(row.session_id, row.visitor_id);
+  }
   const assigned = new Map();
   for (const row of chronological(rows)) {
     const rawKey = keyOf(row);
     const key = typeof rawKey === 'string' ? rawKey : rawKey == null ? '' : String(rawKey);
-    const distinct = distinctOf(row);
+    let distinct = distinctOf(row);
+    if (distinct && distinct === row.session_id && sessionVisitor.has(row.session_id)) {
+      distinct = sessionVisitor.get(row.session_id);
+    }
     if (!key || !distinct || assigned.has(distinct)) continue;
     assigned.set(distinct, key);
   }
@@ -120,7 +127,19 @@ const effectiveTime = (row) => {
   if (client !== null && (!Number.isFinite(created) || Math.abs(client - created) <= 7 * 86400000)) return client;
   return Number.isFinite(created) ? created : 0;
 };
-const chronological = (rows) => [...rows].sort((a, b) => effectiveTime(a) - effectiveTime(b) || (eventTime(a) ?? 0) - (eventTime(b) ?? 0));
+const chronological = (rows) => {
+  const list = [...rows];
+  // Dashboard fetches newest-first; ties without client_ts keep input
+  // order, so reverse tie order when the input is descending.
+  const descending = list.length > 1
+    && effectiveTime(list[0]) > effectiveTime(list[list.length - 1]);
+  return list
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => effectiveTime(a.row) - effectiveTime(b.row)
+      || (eventTime(a.row) ?? 0) - (eventTime(b.row) ?? 0)
+      || (descending ? b.index - a.index : a.index - b.index))
+    .map(({ row }) => row);
+};
 
 // Geo fields arrive inside device jsonb (country, country_name, region,
 // city) derived server-side from the connection; older rows lack them.
@@ -326,7 +345,37 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
         for (const v of entry.visitors) bucket.visitors.add(v);
         byMonth.set(month, bucket);
       }
-      perDay = [...byMonth.values()].map((b) => ({ day: b.day, views: b.views, clicks: b.clicks, visitors: b.visitors.size }));
+      const months = [...byMonth.keys()].sort();
+      const filled = [];
+      const monthSpan = months.length
+        ? (Number(months[months.length - 1].slice(0, 4)) - Number(months[0].slice(0, 4))) * 12
+          + Number(months[months.length - 1].slice(5)) - Number(months[0].slice(5)) + 1
+        : 0;
+      if (monthSpan > 400) {
+        const byYear = new Map();
+        for (const [month, entry] of byMonth) {
+          const year = month.slice(0, 4);
+          const bucket = byYear.get(year) || { day: year, views: 0, clicks: 0, visitors: new Set() };
+          bucket.views += entry.views; bucket.clicks += entry.clicks;
+          for (const v of entry.visitors) bucket.visitors.add(v);
+          byYear.set(year, bucket);
+        }
+        const years = [...byYear.keys()].sort();
+        for (let y = Number(years[0]); y <= Number(years[years.length - 1]) && filled.length <= 400; y += 1) {
+          filled.push(byYear.get(String(y)) || { day: String(y), views: 0, clicks: 0, visitors: new Set() });
+        }
+      } else {
+      if (months.length) {
+        let [y, m] = months[0].split('-').map(Number);
+        const [endY, endM] = months[months.length - 1].split('-').map(Number);
+        while (y < endY || (y === endY && m <= endM)) {
+          const key = `${y}-${String(m).padStart(2, '0')}`;
+          filled.push(byMonth.get(key) || { day: key, views: 0, clicks: 0, visitors: new Set() });
+          m += 1; if (m > 12) { m = 1; y += 1; }
+        }
+      }
+      }
+      perDay = filled.map((b) => ({ day: b.day, views: b.views, clicks: b.clicks, visitors: b.visitors.size }));
       Object.defineProperty(perDay, 'totalDays', { value: Math.round(spanDays) + 1, enumerable: false });
     } else {
     perDay = [];
@@ -369,7 +418,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   for (const row of chronological(list)) {
     if (!row.session_id) continue;
     const s = bySession.get(row.session_id) || { views: 0, clicks: 0, customs: 0, engagementMs: 0, maxScroll: 0, first: row.created_at, last: row.created_at, pages: [], visitor: row.visitor_id || '', source: null, leads: 0, contactClicks: 0, cvDownloads: 0 };
-    if (row.event_type === 'page_view') { s.views += 1; s.pages.push(row.path); }
+    if (row.event_type === 'page_view') { s.views += 1; s.pages.push(row.path); if (!s.referrerLabel && referrerHost(row) === '(internal)') s.referrerLabel = '(internal)'; }
     if (row.event_type === 'click') s.clicks += 1;
     if (row.event_type === 'custom' && row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement') s.customs += 1;
     // Clamp like the samples below: a corrupt/huge meta value must not
@@ -384,6 +433,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
     if (!s.source && (row.utm?.utm_source || (typeof row.referrer === 'string' && row.referrer && !row.referrer.startsWith('/')))) {
       s.source = classifySource(row.referrer, row.utm);
+      s.referrerLabel = referrerHost(row);
     }
     if (row.event_type === 'custom' && row.event_name === 'generate_lead') s.leads += 1;
     if (row.event_type === 'custom' && row.event_name === 'cv_download') s.cvDownloads += 1;
@@ -438,7 +488,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     // view_id is one page-view instance; session+path merges repeat
     // visits to the same page into one sample (old rows only).
     const viewKey = row.meta?.view_id
-      ? `view:${row.visitor_id || row.session_id || ''}:${row.meta.view_id}`
+      ? `view:${row.visitor_id || row.session_id || `row${list.indexOf(row)}`}:${row.meta.view_id}`
       : row.session_id || row.visitor_id
         ? `${row.session_id || row.visitor_id}|${row.path || ''}`
         : `row-${index}`;
@@ -466,7 +516,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     if (pct === null) return;
     const clamped = Math.min(100, Math.max(0, pct));
     const viewKey = row.meta?.view_id
-      ? `view:${row.visitor_id || row.session_id || ''}:${row.meta.view_id}`
+      ? `view:${row.visitor_id || row.session_id || `row${list.indexOf(row)}`}:${row.meta.view_id}`
       : row.session_id || row.visitor_id
         ? `${row.session_id || row.visitor_id}|${row.path || ''}`
         : `row-${index}`;
@@ -536,7 +586,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       const href = String(r.element?.href || '').trim();
       return text && href ? `${text} → ${href}` : text || href || r.event_name;
     }),
-    topReferrers: topCountsDistinct(views, referrerHost, (r) => r.session_id || r.visitor_id),
+    topReferrers: topCounts(sessionList, (s) => s.referrerLabel || '(direct)'),
     devices: topCountsDistinct(list, (r) => r.device?.type, (r) => r.visitor_id || r.session_id),
     browsers: topCountsDistinct(list, (r) => r.device?.browser, (r) => r.visitor_id || r.session_id),
     operatingSystems: topCountsDistinct(list, (r) => r.device?.os, (r) => r.visitor_id || r.session_id),
@@ -608,6 +658,12 @@ export function scrubProjectIds(text, titlesById) {
   );
   out = out.replace(UUID_RE, (id) => titleFor(titlesById, id) || 'Project');
   out = out.replace(/\b[0-9a-fA-F]{32}\b/g, 'Project');
+  out = out.replace(/https?:\/\/(www\.)?wa\.me\/[^\s]*/gi, 'https://wa.me');
+  out = out.replace(/\+?\d[\d\s().\/_-]{7,}\d/g, (m) => {
+    const digits = m.replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 15 ? 'phone' : m;
+  });
+  out = out.replace(/\/projects\/[A-Za-z0-9_-]{4,}(?=[/\s?#]|$)/g, 'Project');
   out = out.replace(/(?:mailto:|tel:)[^\s]*/gi, (m) => m.split(':')[0].toLowerCase() + ':');
   out = out.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, 'email');
   return out;

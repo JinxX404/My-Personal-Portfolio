@@ -116,7 +116,7 @@ const Delta = ({ current, previous, invert = false, suffix = '% vs previous', po
   if (previous === 0 && !points) return <p className="an-delta an-delta-good">▲ new vs previous</p>;
   // points: percentage-point / second difference, not percent change.
   const rawDelta = points ? current - previous : ((current - previous) / previous) * 100;
-  const delta = Math.round(rawDelta) || (rawDelta === 0 ? 0 : Math.sign(rawDelta));
+  const delta = Math.abs(rawDelta) < 1 && rawDelta !== 0 ? Math.round(rawDelta * 10) / 10 : Math.round(rawDelta);
   if (delta === 0) return <p className="an-delta an-delta-flat">— 0{suffix}</p>;
   const good = invert ? delta < 0 : delta > 0;
   return (
@@ -135,10 +135,10 @@ const Tile = ({ label, value, hint, delta }) => (
   </div>
 );
 
-const BarList = ({ title, items: rawItems = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
+const BarList = ({ title, items: rawItems = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '', total: totalProp }) => {
   const items = safeItems(rawItems);
   const max = Math.max(1, ...items.map((i) => i.count));
-  const total = Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
+  const total = Number.isFinite(totalProp) ? totalProp : Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
     <div className="an-panel">
@@ -179,7 +179,7 @@ const DEVICE_GLYPHS = { mobile: '▯', tablet: '▭', desktop: '▢' };
 
 const ShareList = ({ title, items: rawItems = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
   const items = safeItems(rawItems);
-  const total = Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
+  const total = Number.isFinite(totalProp) ? totalProp : Number.isFinite(rawItems?.total) ? rawItems.total : items.reduce((sum, i) => sum + (i.count || 0), 0);
   const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
     <div className="an-panel">
@@ -490,10 +490,10 @@ const GaHistorySection = ({ titlesById }) => {
           </div>
           <DayChart perDay={perDay} title="GA daily views" dashedLabel="events" />
           <div className="an-grid">
-            <BarList resetKey={data.fetchedAt || ''} title="GA top pages (views)" items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
-            <BarList resetKey={data.fetchedAt || ''} title="GA sources (sessions)" items={(Array.isArray(data.topSources) ? data.topSources : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA source data yet" />
-            <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" items={(Array.isArray(data.topCountries) ? data.topCountries : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA country data yet" />
-            <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" items={(Array.isArray(data.devices) ? data.devices : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA device data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA top pages (views)" total={data.totals?.topPages} items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA sources (sessions)" total={data.totals?.topSources} items={(Array.isArray(data.topSources) ? data.topSources : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA source data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" total={data.totals?.topCountries} items={(Array.isArray(data.topCountries) ? data.topCountries : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA country data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" total={data.totals?.devices} items={(Array.isArray(data.devices) ? data.devices : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA device data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA events" items={eventItems} empty="No GA events yet" />
           </div>
         </div>

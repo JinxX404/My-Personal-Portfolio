@@ -34,7 +34,7 @@ const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 // IDs are uuid-shaped: digits+hyphens can match the phone pattern in
 // clean() and get blanked, silently undercounting visitors/sessions.
 const normalizePii = (value) => {
-  let out = String(value);
+  let out = String(value).replace(/\u0000/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
   for (let i = 0; i < 2; i += 1) {
     try { const decoded = decodeURIComponent(out); if (decoded === out) break; out = decoded; } catch { break; }
   }
@@ -67,7 +67,7 @@ function cleanId(value) {
   if (/[@+\s]/.test(normalized)) return '';
   const digits = normalized.replace(/\D/g, '');
   const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(normalized);
-  if (!isUuid && /^[\d-]+$/.test(normalized) && digits.length >= 9) return '';
+  if (!isUuid && /^[\d.-]+$/.test(normalized) && digits.length >= 9) return '';
   if (/^[\w-]+\.[a-z]{2,}$/i.test(normalized)) return '';
   return normalized.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
@@ -479,6 +479,8 @@ export function createRateLimiter(options = {}) {
       buckets.set(key, bucket);
     } else {
       pruneBucket(bucket, at);
+      buckets.delete(key); // LRU: active buckets are evicted last
+      buckets.set(key, bucket);
     }
     checksSinceSweep += 1;
     if (checksSinceSweep >= 1000) {

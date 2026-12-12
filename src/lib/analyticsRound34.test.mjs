@@ -205,7 +205,7 @@ test('round4: ground-truth multi-visitor multi-day dataset aggregates exactly', 
 
   assert.deepEqual(stats.topReferrers, [
     { label: '(direct)', count: 4 }, { label: 'www.google.com', count: 2 },
-    { label: 'www.linkedin.com', count: 1 },
+    { label: 'utm: linkedin', count: 1 }, { label: 'www.linkedin.com', count: 1 },
   ]);
   assert.deepEqual(stats.utmSources, [{ label: 'linkedin', count: 2 }], 'D session + E /cv session');
   assert.deepEqual(stats.utmMediums, [{ label: 'social', count: 1 }]);
@@ -302,7 +302,7 @@ test('round4: hostile payloads to sanitizeEvents', () => {
     { event_type: 'page_view', path: `/${'a'.repeat(1000)}`, visitor_id: 'v'.repeat(500), session_id: 123 },
   ], { country: 'eg', city: 'Cairo' });
   assert.equal({}.polluted, undefined, 'no prototype pollution');
-  assert.equal(rows.length, 6, 'non-string paths dropped');
+  assert.equal(rows.length, 5, 'non-string paths and NUL-admin dropped');
   assert.equal(rows[1].element.href, undefined, 'javascript: href dropped');
   assert.ok(!JSON.stringify(rows).includes('123 4567'), 'phone stripped');
   assert.equal(rows[2].element.href, undefined, 'data: href dropped');
@@ -316,9 +316,9 @@ test('round4: hostile payloads to sanitizeEvents', () => {
   assert.equal(rows[3].utm.utm_medium, undefined);
   assert.equal(rows[3].device.screen, undefined, 'string screen dropped');
   assert.equal(rows[3].device.country, 'EG', 'server geo wins');
-  assert.ok(rows[5].path.length <= 300);
-  assert.ok(rows[5].visitor_id.length <= 64);
-  assert.equal(rows[5].session_id, '');
+  assert.ok(rows[4].path.length <= 300);
+  assert.ok(rows[4].visitor_id.length <= 64);
+  assert.equal(rows[4].session_id, '');
   assert.deepEqual(sanitizeEvents(null), []);
   assert.deepEqual(sanitizeEvents([null, undefined, 42, 'x', []]), []);
 });

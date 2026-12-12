@@ -49,7 +49,7 @@ const MAX_ENGAGEMENT_MS = 60 * 60 * 1000;
 const looksLikeEmail = (value) => /@/.test(value);
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 
-const normalizeDigits = (value) => String(value)
+const normalizeDigits = (value) => String(value).replace(/\u0000/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
   .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
   .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
   .replace(/[\uff10-\uff19]/g, (d) => String(d.charCodeAt(0) - 0xff10))

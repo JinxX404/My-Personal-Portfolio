@@ -31,7 +31,7 @@ create policy "Analytics events are insertable by visitors"
     and char_length(coalesce(session_id, '')) <= 64
     and coalesce(session_id, '') !~ '[@+[:space:]]'
     and char_length(coalesce(referrer, '')) <= 300
-    and (coalesce(referrer, '') = '' or referrer ~* '^https?://')
+    and (coalesce(referrer, '') = '' or referrer ~* '^https?://' or referrer like '/%')
     and coalesce(referrer, '') !~ '[0-9]{10,}'
     and coalesce(visitor_id, '') !~ '^[0-9-]{9,}$'
     and coalesce(session_id, '') !~ '^[0-9-]{9,}$'
