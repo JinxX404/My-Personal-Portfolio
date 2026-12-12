@@ -272,7 +272,7 @@ const GaHistorySection = ({ titlesById }) => {
       if (seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Google Analytics history could not be loaded.');
       if (!body.configured) {
-        setState({ status: 'unconfigured', data: null, error: null });
+        setState({ status: 'unconfigured', data: null, error: null, diagnostics: body.diagnostics || null });
         return;
       }
       setState({ status: 'ready', data: body, error: null });
@@ -304,7 +304,13 @@ const GaHistorySection = ({ titlesById }) => {
       {state.status === 'unconfigured' ? (
         <AdminEmpty
           title="Google Analytics history not connected yet"
-          description="Create a Google Cloud service account, add its email as a Viewer on the GA4 property, then set GA_SERVICE_ACCOUNT_JSON in Netlify environment variables (Functions scope) and redeploy. Your own collector numbers above keep working without it."
+          description={`Create a Google Cloud service account, add its email as a Viewer on the GA4 property, then set GA_SERVICE_ACCOUNT_JSON in Netlify environment variables (Functions scope) and redeploy. Your own collector numbers above keep working without it.${state.diagnostics ? ` Server diagnostic: ${{
+            missing: 'the variable is empty in Production',
+            too_short: 'the variable value is too short to be a service account key',
+            missing_email: 'no service account email found in the variable',
+            missing_key: 'no private key found in the variable',
+            parse_failed: 'email and key are present but could not be parsed',
+          }[state.diagnostics.reason] || state.diagnostics.reason} (length ${state.diagnostics.lengthBucket}, starts ${state.diagnostics.firstChar}, ends ${state.diagnostics.lastChar}).` : ''}`}
         />
       ) : null}
       {state.status === 'error' ? (

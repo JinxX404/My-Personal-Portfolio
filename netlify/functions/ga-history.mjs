@@ -10,7 +10,7 @@
 // { configured: false } so the dashboard shows setup instructions
 // instead of an error. Responses are cached in memory for 1 hour;
 // GA data is delayed anyway and the Data API has quotas.
-import { createSign } from 'node:crypto';
+import { createPrivateKey, createSign } from 'node:crypto';
 
 const DEFAULT_PROPERTY_ID = '569084014';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -58,68 +58,104 @@ export function signAssertion(serviceAccount, nowSeconds, signImpl = createSign)
  * Parse GA_SERVICE_ACCOUNT_JSON; null when missing/invalid. Never throws
  * and never logs the value.
  *
- * Robust to how the value survived env-var entry: Netlify's .env import
- * strips the outer quotes but can leave the JSON backslash-escaped
- * ({\"client_email\":...\"private_key\":\"...\\n...\"}), which plain
- * JSON.parse rejects — that showed as "GA not connected" on the
- * dashboard despite correct scopes/contexts. Also accepts a
- * double-stringified JSON string, single-quoted wrapping, and base64.
+ * Robust to how the value survived env-var entry: plain JSON,
+ * backslash-escaped JSON (Netlify .env import), double-stringified,
+ * single-quoted, base64 — and, as a last resort, regex extraction of
+ * client_email + private_key from any mangled text, reconstructing the
+ * PEM (literal \n, \\n, or spaces all accepted).
  */
-export function parseServiceAccount(raw) {
-  if (!raw || typeof raw !== 'string') return null;
+function normalizePem(label, body) {
+  const base64 = String(body).replace(/[^A-Za-z0-9+/=]/g, '');
+  if (base64.length < 100) return null;
+  const lines = base64.match(/.{1,64}/g) || [];
+  const pem = `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+  try { createPrivateKey(pem); } catch { return null; }
+  return pem;
+}
 
-  const validate = (parsed) => {
-    // Types matter: a numeric/object email or key would only explode
-    // later inside JWT signing as an opaque 502.
-    if (typeof parsed?.client_email !== 'string' || !parsed.client_email.includes('@')
-      || typeof parsed?.private_key !== 'string' || !parsed.private_key.includes('PRIVATE KEY')) {
-      return null;
-    }
-    // Some entry paths leave the PEM newlines as literal \n sequences.
-    const privateKey = parsed.private_key.includes('\\n')
-      ? parsed.private_key.replace(/\\n/g, '\n')
-      : parsed.private_key;
-    return { client_email: parsed.client_email, private_key: privateKey };
-  };
+function extractServiceAccount(text) {
+  if (!text) return null;
+  const emailMatch = text.match(/client_email\\?["']?\s*[:=]\s*\\?["']?([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/)
+    || text.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*iam\.gserviceaccount\.com)/);
+  // PEM with real newlines, literal \n / \\n, or spaces between chunks.
+  const unescaped = text.replace(/\\\\n/g, '\n').replace(/\\n/g, '\n');
+  const keyMatch = unescaped.match(/-----BEGIN ([A-Z ]*PRIVATE KEY)-----([\s\S]*?)-----END \1-----/);
+  if (!emailMatch || !keyMatch) return null;
+  const pem = normalizePem(keyMatch[1].trim(), keyMatch[2]);
+  if (!pem) return null;
+  return { client_email: emailMatch[1], private_key: pem };
+}
 
-  // Candidate strings to try JSON.parse on, breadth-first so the plain
-  // form wins and each unescaping layer is only a fallback.
-  const seen = new Set();
-  const queue = [raw.trim()];
+function candidateTexts(raw) {
+  const seen = new Set(); const queue = [raw.trim()]; const out = [];
   for (let depth = 0; queue.length && depth < 40; depth += 1) {
     const candidate = queue.shift();
     if (!candidate || seen.has(candidate)) continue;
-    seen.add(candidate);
-
+    seen.add(candidate); out.push(candidate);
     try {
       const parsed = JSON.parse(candidate);
-      const valid = validate(parsed);
-      if (valid) return valid;
-      // Double-stringified: the JSON parsed to another JSON string.
       if (typeof parsed === 'string') queue.push(parsed.trim());
-    } catch { /* try the transforms below */ }
-
-    // Single-quoted wrapping from .env files.
+      else if (parsed && typeof parsed === 'object') {
+        // Re-serialize so regex extraction sees clean fields.
+        if (typeof parsed.client_email === 'string' || typeof parsed.private_key === 'string') {
+          queue.push(JSON.stringify(parsed));
+        }
+      }
+    } catch { /* transforms below */ }
     if (candidate.length > 1 && candidate.startsWith("'") && candidate.endsWith("'")) {
       queue.push(candidate.slice(1, -1));
     }
-    // Escaped JSON: decoding it as a JSON string literal reverses \"
-    // and \\n in one correct pass.
     try {
       const unescaped = JSON.parse(`"${candidate}"`);
       if (typeof unescaped === 'string' && unescaped !== candidate) queue.push(unescaped);
-    } catch { /* contains raw quotes/newlines; next transform */ }
-    // Quotes escaped but PEM newlines left as single \n for JSON.parse.
+    } catch { /* raw quotes/newlines */ }
     if (candidate.includes('\\"')) queue.push(candidate.replace(/\\"/g, '"'));
-    // Base64-encoded JSON (some secret managers store it that way).
     if (/^[A-Za-z0-9+/=_-]+$/.test(candidate) && candidate.length >= 40) {
       try {
         const decoded = Buffer.from(candidate, 'base64').toString('utf8').trim();
-        if (decoded.startsWith('{')) queue.push(decoded);
+        if (decoded) queue.push(decoded);
       } catch { /* not base64 */ }
     }
   }
+  return out;
+}
+
+export function parseServiceAccount(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  for (const text of candidateTexts(raw)) {
+    const account = extractServiceAccount(text);
+    if (account) return account;
+  }
   return null;
+}
+
+const charClass = (ch) => (!ch ? 'other'
+  : ch === '{' || ch === '}' ? 'brace'
+    : ch === '"' || ch === "'" ? 'quote'
+      : ch === '\\' ? 'backslash' : 'other');
+
+/**
+ * Safe diagnostics for a configured:false response: reason enum, length
+ * bucket, first/last character class only — never value content.
+ */
+export function diagnoseServiceAccount(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  const lengthBucket = value.length === 0 ? '0'
+    : value.length < 100 ? '<100'
+      : value.length <= 1000 ? '100-1000' : '>1000';
+  const base = {
+    lengthBucket,
+    firstChar: charClass(value[0]),
+    lastChar: charClass(value[value.length - 1]),
+  };
+  if (!value) return { reason: 'missing', ...base };
+  if (value.length < 100) return { reason: 'too_short', ...base };
+  const texts = candidateTexts(value);
+  const hasEmail = texts.some((t) => /client_email/.test(t) || /iam\.gserviceaccount\.com/.test(t));
+  const hasKey = texts.some((t) => /PRIVATE KEY/.test(t));
+  if (!hasEmail) return { reason: 'missing_email', ...base };
+  if (!hasKey) return { reason: 'missing_key', ...base };
+  return { reason: 'parse_failed', ...base };
 }
 
 const num = (value) => {
@@ -347,8 +383,14 @@ export function createHandler({
     const verified = await verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token });
     if (!verified.ok) return jsonResponse(verified.status, { error: verified.error });
 
-    const serviceAccount = parseServiceAccount(env('GA_SERVICE_ACCOUNT_JSON'));
-    if (!serviceAccount) return jsonResponse(200, { configured: false });
+    const rawServiceAccount = env('GA_SERVICE_ACCOUNT_JSON');
+    const serviceAccount = parseServiceAccount(rawServiceAccount);
+    if (!serviceAccount) {
+      return jsonResponse(200, {
+        configured: false,
+        diagnostics: diagnoseServiceAccount(rawServiceAccount),
+      });
+    }
 
     const propertyId = (env('GA_PROPERTY_ID') || DEFAULT_PROPERTY_ID).replace(/[^\d]/g, '')
       || DEFAULT_PROPERTY_ID;
