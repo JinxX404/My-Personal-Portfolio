@@ -42,7 +42,7 @@ export async function mfaStatus(client) {
   try {
     const { data: factors } = await client.auth.mfa.listFactors();
     const factor = verifiedTotpFactor(factors);
-    const { data: aal } = client.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
     return {
       factor,
       currentLevel: aal?.currentLevel ?? null,
@@ -104,7 +104,7 @@ export async function listTotpFactors(client) {
   try {
     const { data, error } = await client.auth.mfa.listFactors();
     if (error) return { success: false, error: error.message };
-    const { data: aal } = client.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
     return {
       success: true,
       factors: totpFactors(data),
