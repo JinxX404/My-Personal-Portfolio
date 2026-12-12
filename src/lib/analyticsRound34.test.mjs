@@ -272,7 +272,7 @@ test('round4: empty, one-row, huge and corrupt aggregation states', () => {
   assert.equal(big.clicks, 5000);
   assert.equal(big.visitors, 500);
   assert.equal(big.sessions, 1000);
-  assert.equal(big.recent.length, 50, 'recent feed capped');
+  assert.equal(big.recent.length, 150, 'recent feed capped');
 
   const corrupt = aggregateEvents([
     { created_at: 'not-a-date', event_type: 'custom', event_name: 'page_engagement', path: '/',

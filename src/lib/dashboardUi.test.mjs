@@ -11,15 +11,38 @@ test('recent activity paginates 15 per page and resets on range change', () => {
   assert.ok(manager.includes('useEffect(() => { setRecentPage(1); }, [range])'));
   assert.ok(manager.includes('Math.ceil(stats.recent.length / 15)'));
   assert.ok(manager.includes('← Prev') && manager.includes('Next →'));
-  assert.ok(manager.includes('aria-label="Recent activity pages"'));
-  assert.ok(manager.includes('aria-current={page === recentPage'));
+  assert.ok(manager.includes('label="Recent activity pages"'));
+  assert.ok(manager.includes("aria-current={n === page ? 'page' : undefined}"));
 });
 
 test('devices/browsers/OS use share panels with percentages', () => {
   for (const title of ['Devices', 'Browsers', 'Operating systems', 'Countries']) {
-    assert.ok(manager.includes(`<ShareList title="${title}"`), title);
+    assert.ok(manager.includes(`title="${title}"`), title);
   }
   assert.ok(manager.includes('an-share-avatar'));
   assert.ok(manager.includes('share of total') || manager.includes('share-width'));
   assert.ok(css.includes('.an-share-row') && css.includes('.an-pager-btn'));
+});
+
+test('every data list paginates so cards never stretch the page', () => {
+  assert.ok(manager.includes('const PANEL_PAGE_SIZE = 5'));
+  assert.ok(manager.includes('function usePagination(items, pageSize = PANEL_PAGE_SIZE, resetKey'));
+  assert.ok(manager.includes('useEffect(() => { setPage(1); }, [resetKey])'));
+  assert.ok(manager.includes('const current = Math.min(page, totalPages)'));
+  // BarList + ShareList (all own + GA panels) render pageItems + Pager
+  assert.ok((manager.match(/pageItems\.map/g) || []).length >= 4);
+  assert.ok(manager.includes('label={`${title} pages`}'));
+  // channels, sources, mini clicked/referrers, journeys
+  for (const label of ['Traffic channels pages', 'Traffic sources pages', 'Clicked elements pages', 'Referrers pages', 'Recent journeys pages']) {
+    assert.ok(manager.includes(`label="${label}"`) || manager.includes(`label={\`${label}`) || manager.includes(label), label);
+  }
+  assert.ok(manager.includes('usePagination(sessions, 6, resetKey)'));
+  // no unbounded slice caps left in render
+  assert.ok(!manager.includes('.slice(0, 5).map'));
+  assert.ok(!manager.includes('recentSessions.slice(0, 6)'));
+  // reset keys: range for own lists, GA fetch time for GA lists
+  assert.ok(manager.includes('resetKey={range}'));
+  assert.ok(manager.includes("resetKey={data.fetchedAt || ''}"));
+  // pager numbers windowed
+  assert.ok(manager.includes('totalPages <= 7'));
 });

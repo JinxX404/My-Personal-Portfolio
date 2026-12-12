@@ -14,7 +14,7 @@ const dayKey = (value) => {
 // Referrer/utm/device repeat on every event of a session; counting
 // events would let one active visitor outweigh twenty quiet ones.
 // These breakdowns count distinct sessions (or visitors) instead.
-function topCountsDistinct(rows, keyOf, distinctOf, limit = 10) {
+function topCountsDistinct(rows, keyOf, distinctOf, limit = 50) {
   const seen = new Map();
   for (const row of rows) {
     const key = keyOf(row);
@@ -29,7 +29,7 @@ function topCountsDistinct(rows, keyOf, distinctOf, limit = 10) {
     .slice(0, limit);
 }
 
-function topCounts(rows, keyOf, limit = 10) {
+function topCounts(rows, keyOf, limit = 50) {
   const counts = new Map();
   for (const row of rows) {
     const key = keyOf(row);
@@ -388,7 +388,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id),
     recentSessions: sessionList
       .sort((a, b) => String(b.last).localeCompare(String(a.last)))
-      .slice(0, 10)
+      .slice(0, 30)
       .map((s) => ({
         first: s.first, last: s.last, views: s.views, clicks: s.clicks,
         pages: s.pages.slice(0, 6).map(normalizePathLabel),
@@ -408,7 +408,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       const text = (r.element?.text || '').trim();
       const href = (r.element?.href || '').trim();
       return text && href ? `${text} → ${href}` : text || href || r.event_name;
-    }, 15),
+    }),
     topReferrers: topCountsDistinct(views, referrerHost, (r) => r.session_id || r.visitor_id),
     devices: topCountsDistinct(list, (r) => r.device?.type, (r) => r.visitor_id || r.session_id),
     browsers: topCountsDistinct(list, (r) => r.device?.browser, (r) => r.visitor_id || r.session_id),
@@ -425,7 +425,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     utmSources: topCountsDistinct(list, (r) => r.utm?.utm_source, (r) => r.session_id || r.visitor_id),
     utmCampaigns: topCountsDistinct(list, (r) => r.utm?.utm_campaign, (r) => r.session_id || r.visitor_id),
     eventNames: topCounts(list, (r) => r.event_name || r.event_type),
-    recent: chronological(list).reverse().slice(0, 50),
+    recent: chronological(list).reverse().slice(0, 150),
   };
 }
 

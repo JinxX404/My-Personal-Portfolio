@@ -645,6 +645,7 @@ html.dark .a-site select {
 .an-share-main .an-bar-track { height: 8px; border-radius: 4px; }
 .an-share-main .an-bar-fill { height: 8px; border-radius: 4px; min-width: 3px; }
 .an-pager { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+.an-pager-gap { color: var(--mute); font: 600 12px 'JetBrains Mono', monospace; padding: 0 2px; }
 .an-pager-btn { font: 600 12px 'JetBrains Mono', monospace; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .an-pager-btn:hover:not(:disabled) { border-color: var(--an-accent); }
 .an-pager-btn:disabled { opacity: 0.4; cursor: default; }

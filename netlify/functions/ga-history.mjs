@@ -233,7 +233,7 @@ export function gaQueries() {
     dimensions: [{ name: dimension }],
     metrics: metrics.map((name) => ({ name })),
     orderBys: [{ metric: { metricName: metrics[0] }, desc: true }],
-    limit: 10,
+    limit: 50,
   });
   return {
     today: summary('today'),
