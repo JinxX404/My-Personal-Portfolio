@@ -49,6 +49,28 @@ const isCvClick = (row) =>
   (row.event_type === 'click' &&
     (row.element?.href || '').split(/[?#]/)[0].endsWith('/cv'));
 
+// Geo fields arrive inside device jsonb (country, country_name, region,
+// city) derived server-side from the connection; older rows lack them.
+const geoLabel = (value) => (typeof value === 'string' ? value.trim() : '');
+const countryOf = (row) => geoLabel(row.device?.country_name) || geoLabel(row.device?.country);
+// Region/city names repeat across countries, so qualify with the country.
+const placeOf = (row, field) => {
+  const place = geoLabel(row.device?.[field]);
+  if (!place) return '';
+  const country = countryOf(row);
+  return country && country !== place ? `${place}, ${country}` : place;
+};
+
+// meta numbers come from jsonb; accept numeric strings, reject the rest.
+const metaNumber = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+};
+
 const isContactClick = (row) => {
   if (row.event_type !== 'click') return false;
   const href = row.element?.href || '';
@@ -125,21 +147,73 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   const bySession = new Map();
   for (const row of list) {
     if (!row.session_id) continue;
-    const s = bySession.get(row.session_id) || { views: 0, clicks: 0, customs: 0, first: row.created_at, last: row.created_at, pages: [], visitor: row.visitor_id || '' };
+    const s = bySession.get(row.session_id) || { views: 0, clicks: 0, customs: 0, engagementMs: 0, maxScroll: 0, first: row.created_at, last: row.created_at, pages: [], visitor: row.visitor_id || '' };
     if (row.event_type === 'page_view') { s.views += 1; s.pages.push(row.path); }
     if (row.event_type === 'click') s.clicks += 1;
-    if (row.event_type === 'custom') s.customs += 1;
+    if (row.event_type === 'custom' && row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement') s.customs += 1;
+    if (row.event_name === 'page_engagement') s.engagementMs += Number(row.meta?.engagement_ms) || 0;
+    if (row.event_name === 'scroll_depth' || row.event_name === 'page_engagement') s.maxScroll = Math.max(s.maxScroll, Number(row.meta?.scroll_pct) || 0);
     if (String(row.created_at) < String(s.first)) s.first = row.created_at;
     if (String(row.created_at) > String(s.last)) s.last = row.created_at;
     bySession.set(row.session_id, s);
   }
   const sessionList = [...bySession.values()];
-  const bounced = sessionList.filter((s) => s.views <= 1 && s.clicks === 0 && s.customs === 0).length;
-  const engaged = sessionList.filter((s) => s.views > 1 || s.clicks > 0 || s.customs > 0).length;
+  const isEngagedSession = (s) => s.views > 1 || s.clicks > 0 || s.customs > 0 || s.engagementMs >= 10000 || s.maxScroll >= 50;
+  const bounced = sessionList.filter((s) => !isEngagedSession(s)).length;
+  const engaged = sessionList.filter(isEngagedSession).length;
   const newVisitorIds = new Set(list.filter((r) => r.meta?.is_new_visitor).map((r) => r.visitor_id).filter(Boolean));
   const exitPages = sessionList.map((s) => s.pages[s.pages.length - 1]).filter(Boolean);
   const hourly = Array.from({ length: 24 }, (_, hour) => ({ label: `${String(hour).padStart(2, '0')}:00`, count: 0 }));
   for (const row of views) { const d = new Date(row.created_at); if (!Number.isNaN(d.getTime())) hourly[d.getHours()].count += 1; }
+
+  // Engagement: page_engagement fires per visible segment (hide/show/
+  // leave), so sum segments per session+page first — averaging rows
+  // directly would give per-segment, not per-page-view, time.
+  // Values beyond a day are corrupt, not reading time.
+  const engagementByView = new Map();
+  list.forEach((row, index) => {
+    if (row.event_name !== 'page_engagement') return;
+    const ms = metaNumber(row.meta?.engagement_ms);
+    if (ms === null || ms < 0 || ms > 24 * 60 * 60 * 1000) return;
+    const viewKey = row.session_id || row.visitor_id
+      ? `${row.session_id || row.visitor_id}|${row.path || ''}`
+      : `row-${index}`;
+    engagementByView.set(viewKey, (engagementByView.get(viewKey) || 0) + ms);
+  });
+  const engagementValues = [...engagementByView.values()].sort((a, b) => a - b);
+  const engagementSamples = engagementValues.length;
+  const avgEngagementMs = engagementSamples
+    ? Math.round(engagementValues.reduce((sum, ms) => sum + ms, 0) / engagementSamples)
+    : 0;
+  const medianEngagementMs = engagementSamples
+    ? Math.round(engagementSamples % 2
+      ? engagementValues[(engagementSamples - 1) / 2]
+      : (engagementValues[engagementSamples / 2 - 1] + engagementValues[engagementSamples / 2]) / 2)
+    : 0;
+
+  // Scroll depth: scroll_depth fires per threshold crossed and
+  // page_engagement carries the final max, so take the max per
+  // session+page (one page view) before counting who reached each depth.
+  const scrollMaxByView = new Map();
+  list.forEach((row, index) => {
+    if (row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement') return;
+    const pct = metaNumber(row.meta?.scroll_pct);
+    if (pct === null) return;
+    const clamped = Math.min(100, Math.max(0, pct));
+    const viewKey = row.session_id || row.visitor_id
+      ? `${row.session_id || row.visitor_id}|${row.path || ''}`
+      : `row-${index}`;
+    if (clamped > (scrollMaxByView.get(viewKey) ?? -1)) scrollMaxByView.set(viewKey, clamped);
+  });
+  const scrollMaxes = [...scrollMaxByView.values()];
+  const scrollSamples = scrollMaxes.length;
+  const scrollDepth = [25, 50, 75, 90].map((threshold) => {
+    const count = scrollMaxes.filter((pct) => pct >= threshold).length;
+    return { threshold, count, pct: scrollSamples ? Math.round((count / scrollSamples) * 100) : 0 };
+  });
+  const avgScrollPct = scrollSamples
+    ? Math.round((scrollMaxes.reduce((sum, pct) => sum + pct, 0) / scrollSamples) * 10) / 10
+    : 0;
 
   return {
     totalEvents: list.length,
@@ -177,6 +251,15 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     devices: topCountsDistinct(list, (r) => r.device?.type, (r) => r.visitor_id || r.session_id),
     browsers: topCountsDistinct(list, (r) => r.device?.browser, (r) => r.visitor_id || r.session_id),
     operatingSystems: topCountsDistinct(list, (r) => r.device?.os, (r) => r.visitor_id || r.session_id),
+    topCountries: topCountsDistinct(list, countryOf, (r) => r.visitor_id || r.session_id),
+    topRegions: topCountsDistinct(list, (r) => placeOf(r, 'region'), (r) => r.visitor_id || r.session_id),
+    topCities: topCountsDistinct(list, (r) => placeOf(r, 'city'), (r) => r.visitor_id || r.session_id),
+    avgEngagementMs,
+    medianEngagementMs,
+    engagementSamples,
+    scrollDepth,
+    avgScrollPct,
+    scrollSamples,
     utmSources: topCountsDistinct(list, (r) => r.utm?.utm_source, (r) => r.session_id || r.visitor_id),
     utmCampaigns: topCountsDistinct(list, (r) => r.utm?.utm_campaign, (r) => r.session_id || r.visitor_id),
     eventNames: topCounts(list, (r) => r.event_name || r.event_type),

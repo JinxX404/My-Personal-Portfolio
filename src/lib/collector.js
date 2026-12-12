@@ -7,6 +7,32 @@
 // No personal data: no IP is sent, mailto:/tel: hrefs are reduced to the
 // scheme, element text is trimmed and email/phone-looking values dropped
 // again server-side. Never blocks navigation; every failure is silent.
+//
+// Lifecycle (consent revocation + early queue):
+//   idle     — nothing prepared yet; direct collect* calls queue pending.
+//   pending  — prepareCollector() ran before settings/consent are known.
+//              Listeners capture page views, clicks, custom events, scroll
+//              depth and engagement into an in-memory queue (cap 50).
+//              NOTHING is sent and no visitor/session id is written to
+//              storage in this state, so dropping the queue leaves no
+//              trace of the pre-consent activity.
+//   active   — startCollector() ran (gate passed): pending events are
+//              materialised with identity and flushed, new events batch
+//              and flush on a timer / hide / pagehide.
+//   disabled — setCollectorEnabled(false)/stopCollector() (consent
+//              revoked or denied, settings unknown): both queues are
+//              dropped, listeners and collect* become no-ops. Re-enabling
+//              resumes capture for the current route without re-counting
+//              its page view; scroll/engagement accrued before the
+//              revocation is discarded, not carried over.
+//
+// Scroll depth + engagement (per page view, reset by collectPageView):
+// max scroll % is tracked on scroll/resize, milestones 25/50/75/90 fire
+// once each as scroll_depth custom events, and page_engagement fires on
+// route change, pagehide and tab-hide with the visible time accrued
+// since the last segment (hidden time never counts). Segments sum to
+// the page's total visible time; a duplicate segment with no new time
+// and no new scroll depth is suppressed.
 
 const VISITOR_KEY = 'portfolio-analytics:visitor';
 const SESSION_KEY = 'portfolio-analytics:session';
@@ -14,6 +40,11 @@ const SESSION_SEEN_KEY = 'portfolio-analytics:session-seen';
 const SESSION_IDLE_MS = 30 * 60 * 1000; // GA-style 30-minute session timeout
 const ENDPOINT = '/.netlify/functions/track';
 const MAX_BATCH = 20;
+const MAX_QUEUE = 200; // active queue, offline cap
+export const MAX_PENDING_EVENTS = 50; // pre-settings in-memory queue cap
+export const SCROLL_MILESTONES = [25, 50, 75, 90];
+// Matches the track endpoint's numeric cap for engagement_ms.
+const MAX_ENGAGEMENT_MS = 60 * 60 * 1000;
 
 const looksLikeEmail = (value) => /@/.test(value);
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
@@ -96,6 +127,49 @@ export function deviceInfo(userAgent = '', screenWidth = 0) {
   return { type, browser, os, screen: Number(screenWidth) || 0 };
 }
 
+/**
+ * Scroll progress as a percentage of the scrollable distance: 0 at the
+ * top, 100 at the very bottom. A page that fits the viewport (nothing
+ * to scroll) counts as fully seen (100); a missing/zero document height
+ * is 0 rather than a guess.
+ */
+export function scrollPercent(scrollY, viewportHeight, documentHeight) {
+  const doc = Number(documentHeight) || 0;
+  if (doc <= 0) return 0;
+  const scrollable = doc - (Number(viewportHeight) || 0);
+  if (scrollable <= 0) return 100;
+  const pct = ((Number(scrollY) || 0) / scrollable) * 100;
+  return Math.min(100, Math.max(0, pct));
+}
+
+/** Milestones reached at `pct` that have not fired yet (Set or array). */
+export function crossedMilestones(pct, fired) {
+  const already = fired instanceof Set ? fired : new Set(fired || []);
+  return SCROLL_MILESTONES.filter((threshold) => pct >= threshold && !already.has(threshold));
+}
+
+/** Visible engagement for one segment, capped at an hour. Pure. */
+export function visibleEngagementMs(accumulatedMs, visibleSince, now) {
+  const base = Math.max(0, Number(accumulatedMs) || 0);
+  const live = visibleSince == null ? 0 : Math.max(0, (Number(now) || 0) - visibleSince);
+  return Math.min(MAX_ENGAGEMENT_MS, Math.round(base + live));
+}
+
+/**
+ * Push onto the bounded pending queue. When full, the oldest
+ * non-page-view is evicted first so an early page view survives a burst
+ * of clicks; if everything queued is a page view, the oldest goes.
+ * Pure apart from mutating `queue`; returns it.
+ */
+export function enqueuePendingEvent(queue, event, cap = MAX_PENDING_EVENTS) {
+  if (queue.length >= cap) {
+    const evict = queue.findIndex((item) => item?.event_type !== 'page_view');
+    queue.splice(evict === -1 ? 0 : evict, 1);
+  }
+  queue.push(event);
+  return queue;
+}
+
 function randomId() {
   try {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
@@ -121,18 +195,31 @@ function storedId(storageName, key) {
   }
 }
 
-let queue = [];
-let started = false;
+let mode = 'idle'; // idle | pending | active | disabled
+let queue = []; // materialised, unsent (active only)
+let pendingQueue = []; // descriptors captured before the gate passed
 let identity = null;
+let newVisitorFlagPending = false;
+let isExcludedPathFn = null;
+let listenersInstalled = false;
+let flushTimer = null;
+let scrollScheduled = false;
+// Per-page-view scroll/engagement state; suspendedPage remembers only
+// the route across a disable so re-enabling can resume timing for it.
+let pageState = null;
+let suspendedPage = null;
 
-let isNewVisitor = false;
 function getIdentity() {
   if (!identity) {
+    let isNewVisitor = false;
     try { isNewVisitor = !window.localStorage?.getItem(VISITOR_KEY); } catch { isNewVisitor = false; }
     identity = {
       visitor_id: storedId('localStorage', VISITOR_KEY),
       session_id: currentSessionId(),
     };
+    // Only the first materialised page view carries the flag; the
+    // dashboard counts distinct visitors either way.
+    newVisitorFlagPending = isNewVisitor;
   }
   return identity;
 }
@@ -157,9 +244,8 @@ function currentSessionId() {
   }
 }
 
-function baseEvent() {
-  const id = getIdentity();
-  // Keep the session alive while active; rotate after idle gap even
+function rotateSessionIfIdle(id) {
+  // Keep the session alive while active; rotate after an idle gap even
   // within one long-lived tab.
   try {
     const storage = window.localStorage;
@@ -171,27 +257,49 @@ function baseEvent() {
       storage?.setItem(SESSION_SEEN_KEY, String(now));
     }
   } catch { /* silent */ }
+}
+
+/**
+ * Context snapshot for one event, captured when the event happens (a
+ * pending event flushed after an SPA navigation still belongs to the
+ * page it happened on). Deliberately touches no storage: identity is
+ * only added when the event is materialised in active mode.
+ */
+function snapshotContext(pathInput) {
+  const raw = String(pathInput || window.location?.pathname || '/');
+  // Query strings can carry tokens/emails and fragment top-pages;
+  // utm params are captured separately.
+  const path = raw.split(/[?#]/)[0].slice(0, 300) || '/';
+  const query = raw.includes('?')
+    ? raw.slice(raw.indexOf('?')).split('#')[0]
+    : (window.location?.search || '');
   return {
-    ...id,
-    path: window.location.pathname.slice(0, 300),
-    lang: /^\/ar(\/|$)/.test(window.location.pathname) ? 'ar' : 'en',
-    referrer: sanitizeHref(document.referrer || ''),
-    utm: parseUtm(window.location.search),
-    device: deviceInfo(navigator.userAgent, window.screen?.width),
+    path,
+    lang: /^\/ar(\/|$)/.test(path) ? 'ar' : 'en',
+    referrer: sanitizeHref(typeof document !== 'undefined' ? document.referrer || '' : ''),
+    utm: parseUtm(query),
+    device: deviceInfo(
+      typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      window.screen?.width,
+    ),
   };
 }
 
-export function flushCollector() {
-  if (!queue.length || typeof window === 'undefined') return;
-  // Drain every queued batch: pagehide may be the last chance to send.
-  while (queue.length > MAX_BATCH) flushBatch(queue.splice(0, MAX_BATCH));
-  flushBatch(queue.splice(0, MAX_BATCH));
+function materialize(descriptor) {
+  const id = getIdentity();
+  rotateSessionIfIdle(id);
+  const event = { ...id, ...descriptor };
+  if (descriptor.event_type === 'page_view' && newVisitorFlagPending) {
+    event.meta = { ...descriptor.meta, is_new_visitor: 1 };
+    newVisitorFlagPending = false;
+  }
+  return event;
 }
 
 function flushBatch(batch) {
   const body = JSON.stringify(batch);
   try {
-    if (navigator.sendBeacon) {
+    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
       const blob = new Blob([body], { type: 'application/json' });
       if (navigator.sendBeacon(ENDPOINT, blob)) return;
     }
@@ -206,9 +314,22 @@ function flushBatch(batch) {
   }
 }
 
-let flushTimer = null;
+/** Send every queued batch now (active mode only). Returns events sent. */
+export function flushCollector() {
+  if (mode !== 'active' || !queue.length || typeof window === 'undefined') return 0;
+  if (flushTimer) { window.clearTimeout?.(flushTimer); flushTimer = null; }
+  // Drain every queued batch: pagehide may be the last chance to send.
+  let sent = 0;
+  while (queue.length) {
+    const batch = queue.splice(0, MAX_BATCH);
+    flushBatch(batch);
+    sent += batch.length;
+  }
+  return sent;
+}
+
 function scheduleFlush() {
-  if (flushTimer) return;
+  if (flushTimer || typeof window === 'undefined') return;
   // Clicks otherwise sit queued until hide/pagehide, so the dashboard
   // feed lags a whole visit behind. One short debounce keeps it live
   // without a request per click.
@@ -217,28 +338,153 @@ function scheduleFlush() {
 
 function enqueue(event) {
   queue.push(event);
-  if (queue.length > 200) queue.splice(0, queue.length - 200); // offline cap
+  if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
   if (queue.length >= MAX_BATCH) flushCollector();
   else scheduleFlush();
 }
 
-/** Record one page view. Caller enforces consent/excluded-path gates. */
+/** Record one descriptor according to the current mode. */
+function record(descriptor) {
+  if (mode === 'disabled') return false;
+  if (mode === 'active') {
+    enqueue(materialize(descriptor));
+    return true;
+  }
+  // idle/pending: in memory only, nothing sent, no identity written.
+  enqueuePendingEvent(pendingQueue, descriptor);
+  return true;
+}
+
+function isVisible() {
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+}
+
+function currentRouteKey() {
+  return `${window.location?.pathname || '/'}${window.location?.search || ''}`;
+}
+
+function updateScroll(emitMilestones = true) {
+  if (!pageState || mode === 'disabled' || typeof window === 'undefined') return;
+  const pathname = window.location?.pathname || '/';
+  // An SPA navigation whose collectPageView effect has not run yet:
+  // scroll on the new page must not be attributed to the old one.
+  if (pageState.path !== pathname) return;
+  if (isExcludedPathFn?.(pathname)) return;
+  const doc = typeof document !== 'undefined' ? document : null;
+  const pct = scrollPercent(
+    window.scrollY ?? window.pageYOffset ?? 0,
+    window.innerHeight || doc?.documentElement?.clientHeight || 0,
+    Math.max(doc?.documentElement?.scrollHeight || 0, doc?.body?.scrollHeight || 0),
+  );
+  if (pct > pageState.maxScrollPct) pageState.maxScrollPct = pct;
+  if (!emitMilestones) return;
+  pageState.resumed = false;
+  for (const threshold of crossedMilestones(pct, pageState.firedMilestones)) {
+    pageState.firedMilestones.add(threshold);
+    record({
+      ...pageState.context,
+      event_type: 'custom',
+      event_name: 'scroll_depth',
+      meta: { scroll_pct: threshold },
+    });
+  }
+}
+
+function beginPage(routeKey, path) {
+  pageState = {
+    routeKey,
+    path,
+    context: snapshotContext(routeKey),
+    maxScrollPct: 0,
+    firedMilestones: new Set(),
+    accumulatedMs: 0,
+    visibleSince: isVisible() ? Date.now() : null,
+    lastEmittedScrollPct: -1,
+    resumed: false,
+  };
+  // Restored/short pages: record the depth already seen as the max,
+  // but milestones only fire on an actual scroll/resize — the final
+  // page_engagement carries the max either way, so a short page does
+  // not emit four milestone events on load.
+  updateScroll(false);
+}
+
+/**
+ * Emit one page_engagement segment for the current page view and reset
+ * the segment clock. Segments sum to total visible time; a segment
+ * with no new visible time and no new scroll depth (e.g. pagehide
+ * right after tab-hide) is suppressed instead of double-counting.
+ */
+function emitEngagement(pause = false) {
+  if (!pageState || mode === 'disabled') return false;
+  const now = Date.now();
+  const engagementMs = visibleEngagementMs(pageState.accumulatedMs, pageState.visibleSince, now);
+  const scrollPct = Math.round(Math.min(100, Math.max(0, pageState.maxScrollPct)));
+  pageState.accumulatedMs = 0;
+  // pagehide pauses even though visibilityState may still read
+  // 'visible': a back/forward-cache restore must not count frozen time.
+  pageState.visibleSince = !pause && isVisible() ? now : null;
+  if (engagementMs === 0 && scrollPct === pageState.lastEmittedScrollPct) return false;
+  pageState.lastEmittedScrollPct = scrollPct;
+  pageState.resumed = false;
+  return record({
+    ...pageState.context,
+    event_type: 'custom',
+    event_name: 'page_engagement',
+    meta: { engagement_ms: engagementMs, scroll_pct: scrollPct },
+  });
+}
+
+/**
+ * Finish the current page view's engagement (e.g. navigating into an
+ * excluded admin/login route, where no collectPageView follows) and
+ * flush what is queued. Returns whether a segment was emitted.
+ */
+export function endPageEngagement() {
+  if (!pageState) return false;
+  const emitted = emitEngagement();
+  pageState = null;
+  if (mode === 'active') flushCollector();
+  return emitted;
+}
+
+/**
+ * Record one page view and (re)start scroll/engagement tracking for
+ * it, emitting the previous page's engagement segment first. Before
+ * the gate passes the view is queued pending; while disabled it is a
+ * no-op. A duplicate call for the route already being tracked is a
+ * no-op, so consent/settings effect re-runs cannot double-count.
+ * Caller enforces consent gates; excluded paths are dropped here too
+ * once prepare/start has supplied the predicate.
+ */
 export function collectPageView(path, title) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || mode === 'disabled') return false;
   try {
-    enqueue({
-      ...baseEvent(),
+    const routeKey = String(path || currentRouteKey());
+    const pathname = routeKey.split(/[?#]/)[0] || '/';
+    if (isExcludedPathFn?.(pathname)) return false;
+    if (pageState?.routeKey === routeKey && !pageState.resumed) return false;
+    if (pageState && pageState.routeKey !== routeKey) emitEngagement();
+    // Same route re-collected after a disable/re-enable cycle with an
+    // intervening navigation: the resumed segment is artificial (it
+    // started when the gate re-opened, in this same effect), so it is
+    // discarded rather than emitted as a zero-length sample.
+    beginPage(routeKey, pathname);
+    return record({
+      ...pageState.context,
       event_type: 'page_view',
       event_name: 'page_view',
-      // Query strings can carry tokens/emails and fragment top-pages;
-      // utm params are captured separately in baseEvent.
-      path: String(path || window.location.pathname).split(/[?#]/)[0].slice(0, 300),
       // Caller passes the route's title: document.title still holds the
       // previous page's title when the SPA effect runs.
-      meta: { title: cleanText(title || document.title, 120), ...(isNewVisitor ? { is_new_visitor: 1 } : {}) },
+      meta: {
+        title: cleanText(
+          title || (typeof document !== 'undefined' ? document.title : ''),
+          120,
+        ),
+      },
     });
   } catch {
-    // Silent: analytics must never break the page.
+    return false; // Silent: analytics must never break the page.
   }
 }
 
@@ -259,24 +505,20 @@ function elementInfo(target) {
   };
 }
 
-/**
- * Start click capture + flush-on-hide once. Caller enforces the same
- * consent/excluded-path gates as GA before calling; clicks on excluded
- * paths are dropped here too, so navigating into /admin stops recording.
- */
-export function startCollector(isExcludedPath) {
-  if (started || typeof window === 'undefined') return;
-  started = true;
+function installListeners() {
+  if (listenersInstalled || typeof window === 'undefined' || typeof document === 'undefined') return;
+  listenersInstalled = true;
   const onClick = (event) => {
     try {
+      if (mode === 'disabled') return;
       // Middle-click arrives as auxclick (button 1), not click; right
       // click (button 2) is not a navigation and stays unrecorded.
       if (event.type === 'auxclick' && event.button !== 1) return;
-      if (isExcludedPath?.(window.location.pathname)) return;
+      if (isExcludedPathFn?.(window.location.pathname)) return;
       const element = elementInfo(event.target);
       if (!element) return;
-      enqueue({
-        ...baseEvent(),
+      record({
+        ...snapshotContext(window.location.pathname),
         event_type: 'click',
         event_name: 'click',
         element,
@@ -289,20 +531,154 @@ export function startCollector(isExcludedPath) {
   document.addEventListener('click', onClick, { capture: true, passive: true });
   document.addEventListener('auxclick', onClick, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushCollector();
+    try {
+      if (mode === 'disabled') return;
+      if (document.visibilityState === 'hidden') {
+        emitEngagement();
+        flushCollector();
+      } else if (pageState && pageState.visibleSince == null
+        && pageState.path === window.location.pathname) {
+        pageState.visibleSince = Date.now();
+        updateScroll(false);
+      }
+    } catch { /* silent */ }
   });
-  window.addEventListener('pagehide', flushCollector);
+  window.addEventListener('pagehide', () => {
+    try {
+      if (mode === 'disabled') return;
+      emitEngagement(true);
+      flushCollector();
+    } catch { /* silent */ }
+  });
+  window.addEventListener('pageshow', () => {
+    // Back/forward-cache restore: pagehide already emitted a segment;
+    // resume timing without re-counting the page view.
+    try {
+      if (mode === 'disabled' || !pageState) return;
+      if (isVisible() && pageState.visibleSince == null
+        && pageState.path === window.location.pathname) {
+        pageState.visibleSince = Date.now();
+        updateScroll(false);
+      }
+    } catch { /* silent */ }
+  });
+  const onScroll = () => {
+    if (mode === 'disabled' || !pageState || scrollScheduled) return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      scrollScheduled = true;
+      window.requestAnimationFrame(() => {
+        scrollScheduled = false;
+        try { updateScroll(true); } catch { /* silent */ }
+      });
+    } else {
+      try { updateScroll(true); } catch { /* silent */ }
+    }
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+}
+
+/**
+ * Arm capture before settings/consent are known: listeners go on and
+ * events queue in memory (pending), nothing is sent and no identity is
+ * stored. Layout calls this on mount, then startCollector() if the
+ * gate passes or dropPendingCollector() + setCollectorEnabled(false)
+ * if it does not. No-op while disabled — preparing must never undo a
+ * revocation. Returns the current mode.
+ */
+export function prepareCollector(isExcludedPath) {
+  if (typeof window === 'undefined') return mode;
+  if (isExcludedPath) isExcludedPathFn = isExcludedPath;
+  if (mode === 'disabled') return mode;
+  if (mode === 'idle') mode = 'pending';
+  installListeners();
+  return mode;
+}
+
+/**
+ * Activate collection (gate passed): flush the pending queue with
+ * identity attached, resume engagement timing if this re-enables a
+ * revoked session on the same route, and capture from now on. Safe to
+ * call on every route change. Returns the current mode.
+ */
+export function startCollector(isExcludedPath) {
+  if (typeof window === 'undefined') return mode;
+  if (isExcludedPath) isExcludedPathFn = isExcludedPath;
+  installListeners();
+  const wasDisabled = mode === 'disabled';
+  mode = 'active';
+  if (wasDisabled && suspendedPage) {
+    const routeKey = currentRouteKey();
+    const pathname = routeKey.split(/[?#]/)[0] || '/';
+    if (suspendedPage.routeKey === routeKey && !isExcludedPathFn?.(pathname)) {
+      beginPage(routeKey, pathname);
+      pageState.resumed = true;
+    }
+    suspendedPage = null;
+  }
+  if (pendingQueue.length) {
+    const pending = pendingQueue.splice(0, pendingQueue.length);
+    for (const descriptor of pending) enqueue(materialize(descriptor));
+    flushCollector();
+  }
+  return mode;
+}
+
+/**
+ * Consent revocation/grant switch. Disabling drops both queues,
+ * discards scroll/engagement accrued so far, and makes listeners and
+ * collect* no-ops; the current route is remembered so re-enabling on
+ * it resumes timing without a second page view. Enabling is exactly
+ * startCollector(). Returns the current mode.
+ */
+export function setCollectorEnabled(enabled) {
+  if (enabled) return startCollector();
+  if (mode === 'disabled') return mode;
+  if (pageState) suspendedPage = { routeKey: pageState.routeKey, path: pageState.path };
+  pageState = null;
+  queue = [];
+  pendingQueue = [];
+  if (flushTimer && typeof window !== 'undefined') {
+    window.clearTimeout?.(flushTimer);
+    flushTimer = null;
+  }
+  mode = 'disabled';
+  return mode;
+}
+
+/** Stop collection entirely (see setCollectorEnabled(false)). */
+export function stopCollector() {
+  return setCollectorEnabled(false);
+}
+
+/**
+ * Discard events captured before the gate passed (consent denied or
+ * still unchosen once settings are known, settings failed). In
+ * pending/idle mode the in-progress page tracking goes with them, so
+ * a later grant starts the current page cleanly. Active events are
+ * untouched. Returns how many pending events were dropped.
+ */
+export function dropPendingCollector() {
+  const dropped = pendingQueue.length;
+  pendingQueue = [];
+  if (mode === 'pending' || mode === 'idle') {
+    pageState = null;
+    suspendedPage = null;
+  }
+  return dropped;
 }
 
 /**
  * Record a named custom event (generate_lead, cv_download, ...).
- * No-op until startCollector ran, so the consent/excluded gates that
- * guard startCollector guard these too. Params are allowlisted by the
- * track endpoint (meta.title only today); name is length-capped there.
+ * Queued pending before the gate passes, dropped while disabled or on
+ * an excluded path. Context params are allowlisted here and again by
+ * the track endpoint; numeric scroll_pct/engagement_ms are clamped.
  */
 export function collectCustomEvent(name, params = {}) {
-  if (!started || typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || mode === 'disabled') return false;
   try {
+    const pathname = window.location?.pathname || '/';
+    if (isExcludedPathFn?.(pathname)) return false;
     // Allowlisted context params so dashboard can split contact/social/
     // project events by method/network/location like GA does.
     const meta = {};
@@ -310,13 +686,30 @@ export function collectCustomEvent(name, params = {}) {
       const value = cleanText(String(params?.[key] ?? ''), 60);
       if (value) meta[key] = value;
     }
-    enqueue({
-      ...baseEvent(),
+    if (Number.isFinite(params?.scroll_pct)) {
+      meta.scroll_pct = Math.round(Math.min(100, Math.max(0, params.scroll_pct)));
+    }
+    if (Number.isFinite(params?.engagement_ms)) {
+      meta.engagement_ms = Math.round(Math.min(MAX_ENGAGEMENT_MS, Math.max(0, params.engagement_ms)));
+    }
+    return record({
+      ...snapshotContext(pathname),
       event_type: 'custom',
       event_name: cleanText(String(name || ''), 80) || 'custom',
       meta,
     });
   } catch {
-    // Silent: called from click handlers; never break navigation.
+    return false; // Silent: called from click handlers; never break navigation.
   }
+}
+
+/** Diagnostics/tests: current mode and queue depths. */
+export function collectorSnapshot() {
+  return {
+    mode,
+    pending: pendingQueue.length,
+    queued: queue.length,
+    pagePath: pageState?.path || null,
+    maxScrollPct: pageState ? Math.round(pageState.maxScrollPct) : null,
+  };
 }

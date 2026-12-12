@@ -11,7 +11,11 @@
 // short timeout, and any failure still returns the redirect. Caveats: bots
 // and crawlers hitting /cv will count as downloads, and the client-side
 // analytics consent switch (currently off, owner decision in #39) cannot be
-// seen from the server, so this ping does not honour it.
+// seen from the server, so this ping does not honour it. The own-
+// collector row carries the same coarse geo as track.mjs (country/
+// region/city from Netlify's edge; no IP, no coordinates).
+
+import { parseGeo } from './track.mjs';
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -28,7 +32,11 @@ export function cvTargetFromProfile(profile) {
   if (!url) return '';
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' ? parsed.toString() : '';
+    if (parsed.protocol !== 'https:') return '';
+    // Never redirect visitors to a URL embedding credentials.
+    parsed.username = '';
+    parsed.password = '';
+    return parsed.toString();
   } catch {
     return '';
   }
@@ -41,6 +49,8 @@ async function loadCvTarget() {
   try {
     const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile&limit=1`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
+      // Bounded: a hung Supabase must not hang the /cv redirect itself.
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
     if (!response.ok) {
       console.error(`cv: Supabase HTTP ${response.status}`);
@@ -144,21 +154,23 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
  * anonymous daily hash doubles as visitor/session id. Bots count,
  * same caveat as the GA ping.
  */
-export async function recordCvDownload(request, fetchImpl = fetch, now = new Date()) {
+export async function recordCvDownload(request, fetchImpl = fetch, now = new Date(), context) {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
   if (!supabaseUrl || !insertKey) return false;
   const payload = cvDownloadPayload(request, now);
+  const acceptLanguage = request?.headers?.get?.('accept-language') || '';
   const row = {
     event_type: 'custom',
     event_name: 'cv_download',
     path: '/cv',
-    lang: 'en',
+    // First accept-language range decides, matching the site's ar/en split.
+    lang: /^\s*ar\b/i.test(acceptLanguage) ? 'ar' : 'en',
     session_id: payload.events[0].params.session_id,
     visitor_id: payload.client_id,
     referrer: '',
     utm: {},
-    device: {},
+    device: parseGeo(request?.headers, context),
     element: {},
     meta: { method: 'cv_link' },
   };
@@ -180,15 +192,25 @@ export async function recordCvDownload(request, fetchImpl = fetch, now = new Dat
   }
 }
 
-export default async (request) => {
+export default async (request, context) => {
+  const method = request?.method || 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
   const target = await loadCvTarget();
   if (!target) {
-    return new Response('CV not available', { status: 404, headers: { 'content-type': 'text/plain' } });
+    return new Response('CV not available', {
+      status: 404,
+      headers: { 'content-type': 'text/plain', 'Cache-Control': 'no-store' },
+    });
   }
   // Awaited only within pingCvDownload's short timeout: Netlify may freeze
   // the function once the response is returned, so pure fire-and-forget
-  // could lose the event.
-  await Promise.allSettled([pingCvDownload(request), recordCvDownload(request)]);
+  // could lose the event. HEAD (link checkers) redirects without
+  // counting as a download.
+  if (method === 'GET') {
+    await Promise.allSettled([pingCvDownload(request), recordCvDownload(request, fetch, new Date(), context)]);
+  }
   return new Response(null, {
     status: 302,
     headers: { Location: target, 'Cache-Control': 'no-store' },

@@ -26,6 +26,17 @@ const formatWhen = (value) => {
   }).format(date);
 };
 
+// Engagement time: 45s, 2m 05s, 1h 02m. No samples yet reads as a dash,
+// not a misleading 0s average.
+const formatDuration = (ms, samples) => {
+  if (!samples) return '—';
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+};
+
 const Kpi = ({ label, value, hint }) => (
   <div className="a-panel" style={{ padding: '14px 16px' }}>
     <p className="a-mono" style={{ fontSize: 11, opacity: 0.7 }}>{label}</p>
@@ -34,13 +45,13 @@ const Kpi = ({ label, value, hint }) => (
   </div>
 );
 
-const BarList = ({ title, items, empty = 'Nothing yet' }) => {
+const BarList = ({ title, items = [], empty = 'Nothing yet' }) => {
   const max = Math.max(1, ...items.map((i) => i.count));
   return (
     <div className="a-panel" style={{ padding: '14px 16px' }}>
       <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>{title}</p>
-      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item) => (
-        <div key={item.label} style={{ marginBottom: 8 }}>
+      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item, i) => (
+        <div key={`${item.label}-${i}`} style={{ marginBottom: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.label}>{item.label}</span>
             <strong>{item.count}</strong>
@@ -53,6 +64,36 @@ const BarList = ({ title, items, empty = 'Nothing yet' }) => {
     </div>
   );
 };
+
+// Scroll funnel: bar width is the share of measured page views that
+// reached each depth (not scaled to the largest bar like BarList).
+const ScrollDepthList = ({ scrollDepth = [], samples = 0, avgScrollPct = 0 }) => (
+  <div className="a-panel" style={{ padding: '14px 16px' }}>
+    <p className="a-mono" style={{ fontSize: 11, opacity: 0.7, marginBottom: 10 }}>
+      Scroll depth (page views reaching)
+    </p>
+    {samples === 0 ? (
+      <p style={{ fontSize: 13, opacity: 0.7 }}>No scroll data yet</p>
+    ) : (
+      <>
+        {scrollDepth.map((item) => (
+          <div key={item.threshold} style={{ marginBottom: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
+              <span>{item.threshold}% of page</span>
+              <strong>{item.count} · {item.pct}%</strong>
+            </div>
+            <div style={{ height: 6, background: 'color-mix(in srgb, var(--ink) 12%, transparent)', borderRadius: 3 }}>
+              <div style={{ height: 6, width: `${item.pct}%`, background: 'var(--ink)', borderRadius: 3 }} />
+            </div>
+          </div>
+        ))}
+        <p style={{ fontSize: 12, opacity: 0.7 }}>
+          Average deepest scroll {avgScrollPct}% across {samples} measured page view{samples === 1 ? '' : 's'}
+        </p>
+      </>
+    )}
+  </div>
+);
 
 const DayChart = ({ perDay, title = 'Views (solid) + clicks (dashed) per day', dashedLabel = 'clicks' }) => {
   const width = 720;
@@ -80,7 +121,7 @@ const DayChart = ({ perDay, title = 'Views (solid) + clicks (dashed) per day', d
             </g>
           ))}
           {perDay.map((d, i) => (
-            <text key={d.day} x={x(i)} y={height - 4} fontSize="10" fill="currentColor" opacity="0.6" textAnchor="middle">
+            <text key={`${d.day}-${i}`} x={x(i)} y={height - 4} fontSize="10" fill="currentColor" opacity="0.6" textAnchor={i === 0 ? 'start' : i === perDay.length - 1 ? 'end' : 'middle'}>
               {perDay.length <= 14 || i % Math.ceil(perDay.length / 14) === 0 ? d.day.slice(5) : ''}
             </text>
           ))}
@@ -94,8 +135,10 @@ const DayChart = ({ perDay, title = 'Views (solid) + clicks (dashed) per day', d
 // setup note until GA_SERVICE_ACCOUNT_JSON is set in Netlify.
 const GaHistorySection = () => {
   const [state, setState] = useState({ status: 'loading', data: null, error: null });
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setState({ status: 'loading', data: null, error: null });
     try {
       const supabase = await getSupabase();
@@ -105,6 +148,7 @@ const GaHistorySection = () => {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       const body = await response.json().catch(() => ({}));
+      if (seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Google Analytics history could not be loaded.');
       if (!body.configured) {
         setState({ status: 'unconfigured', data: null, error: null });
@@ -112,6 +156,7 @@ const GaHistorySection = () => {
       }
       setState({ status: 'ready', data: body, error: null });
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setState({ status: 'error', data: null, error: err?.message || 'Google Analytics history could not be loaded.' });
     }
   }, []);
@@ -160,16 +205,34 @@ const GaHistorySection = () => {
           </div>
           <DayChart perDay={perDay} title="GA views (solid) + events (dashed) per day" dashedLabel="events" />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginTop: 12 }}>
-            <BarList title="GA top pages (views)" items={data.topPages} empty="No GA page data yet" />
-            <BarList title="GA sources (sessions)" items={data.topSources} empty="No GA source data yet" />
-            <BarList title="GA countries (users)" items={data.topCountries} empty="No GA country data yet" />
-            <BarList title="GA devices (users)" items={data.devices} empty="No GA device data yet" />
+            <BarList title="GA top pages (views)" items={data.topPages || []} empty="No GA page data yet" />
+            <BarList title="GA sources (sessions)" items={data.topSources || []} empty="No GA source data yet" />
+            <BarList title="GA countries (users)" items={data.topCountries || []} empty="No GA country data yet" />
+            <BarList title="GA devices (users)" items={data.devices || []} empty="No GA device data yet" />
             <BarList title="GA events" items={eventItems} empty="No GA events yet" />
           </div>
         </>
       ) : null}
     </div>
   );
+};
+
+// One-line detail for the recent-activity feed.
+const recentDetail = (row) => {
+  if (row.event_type === 'click') {
+    return `${row.element?.text || row.element?.href || 'click'}${row.element?.href ? ` → ${row.element.href}` : ''} · ${row.path}`;
+  }
+  if (row.event_type === 'custom') {
+    const bits = [row.event_name];
+    if (row.meta?.method) bits.push(row.meta.method);
+    if (row.event_name === 'scroll_depth' && row.meta?.scroll_pct != null) bits.push(`${row.meta.scroll_pct}%`);
+    if (row.event_name === 'page_engagement') {
+      if (row.meta?.engagement_ms != null) bits.push(formatDuration(row.meta.engagement_ms, 1));
+      if (row.meta?.scroll_pct != null) bits.push(`scroll ${row.meta.scroll_pct}%`);
+    }
+    return `${bits.join(' · ')} · ${row.path}`;
+  }
+  return `${row.path}${row.meta?.title ? ` · ${row.meta.title}` : ''}`;
 };
 
 const AnalyticsManager = () => {
@@ -188,6 +251,7 @@ const AnalyticsManager = () => {
     setError(null);
     if (!isSupabaseConfigured()) {
       setRows([]);
+      setError('Supabase is not configured, so analytics events cannot be loaded.');
       setLoading(false);
       return;
     }
@@ -226,7 +290,7 @@ const AnalyticsManager = () => {
     () => aggregateEvents(rows, { days: activeRange.days }),
     [rows, activeRange.days],
   );
-  const langTotal = Math.max(1, stats.langSplit.en + stats.langSplit.ar);
+  const langTotal = Math.max(1, stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other);
 
   return (
     <div>
@@ -274,6 +338,12 @@ const AnalyticsManager = () => {
             <Kpi label="Bounce rate" value={`${stats.bounceRate}%`} hint="1 view, no click" />
             <Kpi label="Engaged sessions" value={stats.engagedSessions} />
             <Kpi label="New / returning" value={`${stats.newVisitors} / ${stats.returningVisitors}`} hint="visitors" />
+            <Kpi label="Avg time on page" value={formatDuration(stats.avgEngagementMs, stats.engagementSamples)}
+              hint={stats.engagementSamples ? `${stats.engagementSamples} measured views` : 'no engagement data yet'} />
+            <Kpi label="Median time on page" value={formatDuration(stats.medianEngagementMs, stats.engagementSamples)}
+              hint="half of views stay longer" />
+            <Kpi label="Avg scroll depth" value={stats.scrollSamples ? `${stats.avgScrollPct}%` : '—'}
+              hint={stats.scrollSamples ? `${stats.scrollSamples} measured views` : 'no scroll data yet'} />
           </div>
 
           <DayChart perDay={stats.perDay} />
@@ -294,6 +364,10 @@ const AnalyticsManager = () => {
             <BarList title="UTM mediums (sessions)" items={stats.utmMediums} empty="No campaign visits yet" />
             <BarList title="Screen widths (visitors)" items={stats.screenSizes} />
             <BarList title="Views by hour" items={stats.hourlyViews.filter((h) => h.count > 0)} />
+            <BarList title="Countries (visitors)" items={stats.topCountries} empty="No location data yet" />
+            <BarList title="Regions (visitors)" items={stats.topRegions} empty="No location data yet" />
+            <BarList title="Cities (visitors)" items={stats.topCities} empty="No location data yet" />
+            <ScrollDepthList scrollDepth={stats.scrollDepth} samples={stats.scrollSamples} avgScrollPct={stats.avgScrollPct} />
           </div>
 
           <div className="a-panel" style={{ padding: '14px 16px', marginTop: 12 }}>
@@ -309,14 +383,12 @@ const AnalyticsManager = () => {
                 <span className="a-mono" style={{ whiteSpace: 'nowrap', opacity: 0.7 }}>{formatWhen(row.created_at)}</span>
                 <strong style={{ whiteSpace: 'nowrap' }}>{row.event_type === 'page_view' ? 'view' : row.event_type}</strong>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {row.event_type === 'click'
-                    ? `${row.element?.text || row.element?.href || 'click'}${row.element?.href ? ` → ${row.element.href}` : ''} · ${row.path}`
-                    : row.event_type === 'custom'
-                      ? `${row.event_name}${row.meta?.method ? ` · ${row.meta.method}` : ''} · ${row.path}`
-                      : `${row.path}${row.meta?.title ? ` · ${row.meta.title}` : ''}`}
+                  {recentDetail(row)}
                 </span>
                 <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', opacity: 0.7 }}>
                   {row.lang} · {row.device?.type || ''}
+                  {row.device?.city || row.device?.country_name || row.device?.country
+                    ? ` · ${row.device.city || row.device.country_name || row.device.country}` : ''}
                 </span>
               </div>
             ))}
