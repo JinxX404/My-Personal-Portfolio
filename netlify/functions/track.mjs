@@ -35,7 +35,7 @@ const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 // clean() and get blanked, silently undercounting visitors/sessions.
 const normalizePii = (value) => {
   let out = String(value).replace(/\u0000/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
-  for (let i = 0; i < 2; i += 1) {
+  for (let i = 0; i < 4; i += 1) {
     try { const decoded = decodeURIComponent(out); if (decoded === out) break; out = decoded; } catch { break; }
   }
   return out
@@ -43,6 +43,11 @@ const normalizePii = (value) => {
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
     .replace(/[\uff10-\uff19]/g, (d) => String(d.charCodeAt(0) - 0xff10))
     .replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966))
+    .replace(/[\u09e6-\u09ef]/g, (d) => String(d.charCodeAt(0) - 0x9e6))
+    .replace(/[\u0e50-\u0e59]/g, (d) => String(d.charCodeAt(0) - 0xe50))
+    .replace(/[\u00b9\u00b2\u00b3\u2070\u2074-\u2079]/g, (d) => '1230456789'['\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079'.indexOf(d)] || d)
+    .replace(/[\u2022\u00b7\u30fb]/g, '-')
+    .replace(/[\ufe6b\u24d0]/g, '@')
     .replace(/\uFF20/g, '@')
     .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
     .replace(/[\u2010-\u2015]/g, '-');
@@ -54,7 +59,7 @@ const stripPhones = (value) => {
     (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; },
   );
   return protectedValue
-  .replace(/\(?\+?\d[\d\s().\/_-]{7,}\d\)?/g, (m) => {
+  .replace(/\(?\+?\d[\d\s().\/_,|:\-]{7,}\d\)?/g, (m) => {
     const digits = m.replace(/\D/g, '');
     return digits.length >= 10 && digits.length <= 15 ? ' ' : m;
   })
@@ -67,18 +72,20 @@ function cleanId(value) {
   if (/[@+\s]/.test(normalized)) return '';
   const digits = normalized.replace(/\D/g, '');
   const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(normalized);
-  if (!isUuid && /^[\d.-]+$/.test(normalized) && digits.length >= 9) return '';
+  if (!isUuid && digits.length >= 10 && /^[\d.,|:_-]+[a-z]?$/i.test(normalized)) return '';
   if (/^[\w-]+\.[a-z]{2,}$/i.test(normalized)) return '';
   return normalized.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
 
 function clean(value, max) {
   if (typeof value !== 'string') return '';
+  value = value.slice(0, 2000);
   const stripped = stripPhones(normalizePii(value)
+    .replace(/[\w.+-]+\s*(?:\[at\]|\(at\))\s*[\w-]+\s*(?:\[dot\]|\(dot\)|\.)\s*[\w.]+/gi, ' ')
     .replace(/[<>"'`\\]/g, ' ')
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
     .replace(/[^\s@]+@[^\s@]*/g, ' '));
-  const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
+  const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max).replace(/[\ud800-\udbff]$/, '');
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
 }
@@ -89,19 +96,21 @@ function clean(value, max) {
  * segments, whitespace and markup characters are removed. */
 function cleanUrlPath(value, max = 300) {
   if (typeof value !== 'string') return '';
+  value = value.slice(0, 2000);
   return stripPhones(normalizePii(value)
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')
     .replace(/[^/\s@]+@[^/\s]*/g, ''))
     .replace(/[\s<>"'`\\]/g, '')
-    .slice(0, max);
+    .slice(0, max).replace(/[\ud800-\udbff]$/, '');
 }
 
 export function cleanHref(value) {
   if (typeof value !== 'string' || !value) return '';
+  value = value.slice(0, 2000);
   // In-page anchors keep their fragment (see collector sanitizeHref).
   if (value.startsWith('#')) {
     return stripPhones(normalizePii(value).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ''))
-      .replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
+      .replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100).replace(/[\ud800-\udbff]$/, '');
   }
   if (/^mailto:/i.test(value.trim())) return 'mailto:';
   if (/^tel:/i.test(value.trim())) return 'tel:';
@@ -157,14 +166,14 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
       // Campaign tags are identifiers: phone stripping mangled dated
       // tags (live-verify-20261212 -> live-verify-). Emails/markup only.
       const tag = typeof raw === 'string'
-        ? stripPhones(normalizePii(raw).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        ? stripPhones(normalizePii(raw.slice(0, 2000)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
           .replace(/[^\s@]+@[^\s@]*/g, ' ').replace(/[<>"'`\\]/g, ''))
           .replace(/\s+/g, ' ').trim().slice(0, 100)
         : '';
       if (tag) out[key] = tag;
     } else if (key === 'file_name') {
       const name = typeof raw === 'string'
-        ? stripPhones(normalizePii(raw).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' '))
+        ? stripPhones(normalizePii(raw.slice(0, 2000)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' '))
           .replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
         : '';
       if (name) out[key] = name;
@@ -530,11 +539,21 @@ const rateLimiter = createRateLimiter();
 /** Normalize a client path; '' when it is not a same-site path at all. */
 function cleanPath(value) {
   if (typeof value !== 'string') return '';
-  const raw = value.split(/[?#]/)[0].trim().replace(/\\/g, '/');
+  let decoded = value.slice(0, 2000);
+  for (let i = 0; i < 3; i += 1) {
+    try { const next = decodeURIComponent(decoded); if (next === decoded) break; decoded = next; } catch { break; }
+  }
+  const raw = decoded.split(/[?#]/)[0].trim().replace(/\\/g, '/');
   if (!raw || raw.includes('://') || raw.startsWith('//')) return '';
   const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
   // /projects/ is /projects; one page must not split into two rows.
-  return cleanUrlPath(withSlash, 300).replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
+  let resolved = withSlash.replace(/\/{2,}/g, '/');
+  for (let i = 0; i < 10; i += 1) {
+    const next = resolved.replace(/\/\.\//g, '/').replace(/\/[^/]+\/\.\.(?=\/|$)/g, '');
+    if (next === resolved) break;
+    resolved = next;
+  }
+  return cleanUrlPath(resolved, 300).replace(/\/{2,}/g, '/').replace(/@/g, '').replace(/(.)\/+$/, '$1');
 }
 
 const EXCLUDED_PREFIXES = [
@@ -595,7 +614,7 @@ export function sanitizeEvents(payload, geo = {}) {
     // Name is derived from type for views/clicks and identifier-shaped
     // for customs: a click row spoofing event_name 'generate_lead' (or
     // 'page_engagement') must not count as a lead/engagement sample.
-    const rawName = clean(item.event_name, 80);
+    const rawName = clean(item.event_name, 64);
     const eventName = eventType !== 'custom'
       ? eventType
       : (/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(rawName) ? rawName : 'custom');
@@ -606,7 +625,7 @@ export function sanitizeEvents(payload, geo = {}) {
       lang: /^\/ar(\/|$)/i.test(path) ? 'ar' : 'en',
       session_id: cleanId(item.session_id),
       visitor_id: cleanId(item.visitor_id),
-      referrer: cleanHref(item.referrer),
+      referrer: (() => { const r = cleanHref(item.referrer); return /^(https?:\/\/|\/)/.test(r) && !/[0-9]{10,}/.test(r) ? r : ''; })(),
       utm: cleanJsonObject(item.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'], 100),
       device,
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
@@ -636,7 +655,7 @@ export function sanitizeEvents(payload, geo = {}) {
           .sort((a, b) => b[1].length - a[1].length);
         if (!entries.length) break;
         const [key, value] = entries[0];
-        row[field][key] = value.slice(0, Math.max(10, Math.floor(value.length / 2)));
+        row[field][key] = value.slice(0, Math.max(10, Math.floor(value.length / 2))).replace(/[\ud800-\udbff]$/, '');
       }
     }
   }

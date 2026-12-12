@@ -42,7 +42,13 @@ export function cvTargetFromProfile(profile) {
   return '';
 }
 
+let cvTargetInFlight = null;
 async function loadCvTarget() {
+  if (cvTargetInFlight) return cvTargetInFlight;
+  cvTargetInFlight = loadCvTargetInner().finally(() => { cvTargetInFlight = null; });
+  return cvTargetInFlight;
+}
+async function loadCvTargetInner() {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const anonKey = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
   if (!supabaseUrl || !anonKey) return '';
@@ -88,13 +94,18 @@ export function cvUtm(request) {
     const params = new URL(request?.url || '').searchParams;
     for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
       const uuids = [];
-      const value = (params.get(key) || '')
+      let rawUtm = params.get(key) || '';
+      for (let i = 0; i < 3; i += 1) { try { const n = decodeURIComponent(rawUtm); if (n === rawUtm) break; rawUtm = n; } catch { break; } }
+      const value = rawUtm.slice(0, 500)
+        .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
+        .replace(/[\u09e6-\u09ef]/g, (d) => String(d.charCodeAt(0) - 0x9e6))
+        .replace(/[\u0e50-\u0e59]/g, (d) => String(d.charCodeAt(0) - 0xe50))
         .replace(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g,
           (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; })
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
         .replace(/[^\s@]+@[^\s@]*/g, ' ')
         .replace(/[<>"'`\\]/g, '')
-        .replace(/\+?\d[\d\s().\/_-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? ' ' : m))
+        .replace(/\+?\d[\d\s().\/_,|:-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? ' ' : m))
         .replace(/\s+/g, ' ').trim().slice(0, 100)
         .replace(/\uE000(\d+)\uE001/g, (_, i) => uuids[Number(i)] || '');
       if (value) utm[key] = value;
@@ -195,7 +206,7 @@ export async function recordCvDownload(request, fetchImpl = fetch, now = new Dat
     path: '/cv',
     // First accept-language range decides, matching the site's ar/en split.
     lang: /^\s*ar\b/i.test(acceptLanguage) && !/^\s*ar[^,]*;\s*q=0(\.0+)?\b/i.test(acceptLanguage) ? 'ar' : 'en',
-    session_id: payload.events[0].params.session_id,
+    session_id: `cv-${payload.events[0].params.session_id}`,
     visitor_id: payload.client_id,
     referrer: cleanHref(request?.headers?.get?.('referer') || ''),
     utm: cvUtm(request),

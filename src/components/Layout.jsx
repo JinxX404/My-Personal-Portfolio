@@ -159,6 +159,8 @@ const Layout = ({ children }) => {
       dropPendingCollector();
       setCollectorEnabled(false);
       setGaEnabled(false);
+      gaViewQueueRef.current.reset();
+      delete window.__portfolioGaFlushOnPublic;
       // Disable whichever tag is actually loaded, even if settings
       // have since removed the Measurement ID.
       const disableGaId = gaId || window.__portfolioGaId;
@@ -210,7 +212,7 @@ const Layout = ({ children }) => {
             const queuedPath = queuedRoute.split('?')[0];
             window.gtag('event', 'page_view', {
               page_path: queuedPath,
-              page_location: `${window.location.origin}${queuedRoute}`,
+              page_location: `${window.location.origin}${queuedRoute.split('?')[0]}${cleanUtmQuery(queuedRoute)}`,
               page_title: gateRef.current.siteTitle,
             });
           }
@@ -294,7 +296,7 @@ const Layout = ({ children }) => {
       for (const queuedRoute of gaViewQueueRef.current.drain()) {
         window.gtag('event', 'page_view', {
           page_path: queuedRoute.split('?')[0],
-          page_location: `${window.location.origin}${queuedRoute}`,
+          page_location: `${window.location.origin}${queuedRoute.split('?')[0]}${cleanUtmQuery(queuedRoute)}`,
           page_title: siteTitle,
         });
       }
@@ -308,14 +310,9 @@ const Layout = ({ children }) => {
       return;
     }
     gaCountedRef.current = route;
-    const utm = new URLSearchParams();
-    for (const [key, value] of new URLSearchParams(location.search)) {
-      if (key.startsWith('utm_')) utm.set(key, value);
-    }
-    const utmQuery = utm.toString();
     window.gtag('event', 'page_view', {
       page_path: location.pathname,
-      page_location: `${window.location.origin}${location.pathname}${utmQuery ? `?${utmQuery}` : ''}`,
+      page_location: `${window.location.origin}${location.pathname}${cleanUtmQuery(route)}`,
       page_title: siteTitle,
     });
   }, [gaId, analyticsOff, analyticsAllowed, route]);

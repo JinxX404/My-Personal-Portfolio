@@ -64,7 +64,7 @@ export function stripPhones(value) {
     (m) => { uuids.push(m); return `\uE000${uuids.length - 1}\uE001`; },
   );
   return protectedValue
-    .replace(/\(?\+?\d[\d\s().\/_-]{7,}\d\)?/g, (m) => {
+    .replace(/\(?\+?\d[\d\s().\/_,|:-]{7,}\d\)?/g, (m) => {
       const digits = m.replace(/\D/g, '');
       return digits.length >= 10 && digits.length <= 15 ? ' ' : m;
     })
@@ -73,9 +73,11 @@ export function stripPhones(value) {
 }
 export function cleanText(value, max = 80) {
   if (typeof value !== 'string') return '';
+  value = value.slice(0, 2000);
   const stripped = stripPhones(normalizeDigits(value)
+    .replace(/[\w.+-]+\s*(?:\[at\]|\(at\))\s*[\w-]+\s*(?:\[dot\]|\(dot\)|\.)\s*[\w.]+/gi, ' ')
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' '));
-  const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
+  const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max).replace(/[\ud800-\udbff]$/, '');
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
 }
@@ -383,7 +385,7 @@ function snapshotContext(pathInput) {
   const path = (raw.split(/[?#]/)[0].slice(0, 300) || '/').replace(/(.)\/+$/, '$1');
   const query = raw.includes('?')
     ? raw.slice(raw.indexOf('?')).split('#')[0]
-    : (path === (window.location?.pathname || '/') ? (window.location?.search || '') : '');
+    : (path.replace(/\/$/, '') === (window.location?.pathname || '/').replace(/\/$/, '') ? (window.location?.search || '') : '');
   return {
     path,
     lang: /^\/ar(\/|$)/i.test(path) ? 'ar' : 'en',
@@ -808,7 +810,7 @@ export function setCollectorEnabled(enabled) {
   pageState = null;
   // A flagged first view dropped unsent by revocation must not turn
   // this visitor into a "returning" one: restore the flag.
-  if (newVisitorFlagInQueue || inFlightBatches.some((b) => b.some((e) => e.meta?.is_new_visitor))) {
+  if (newVisitorFlagInQueue || queue.some((e) => e.meta?.is_new_visitor) || inFlightBatches.some((b) => b.some((e) => e.meta?.is_new_visitor))) {
     newVisitorFlagPending = true;
     newVisitorFlagInQueue = false;
   }

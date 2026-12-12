@@ -152,3 +152,11 @@ test('unlimited R7: prototype utm, slash phones, engagement cap', () => {
   const stats = aggregateEvents(rows, { days: 1, now: new Date('2026-12-12T12:00:00Z') });
   assert.ok(stats.avgEngagementMs <= 4 * 3600000);
 });
+
+test('unlimited R11: ShareList destructures totalProp; label maps keep totals', async () => {
+  const dash = await readFile(
+    new URL('../pages/admin-dashboard/components/AnalyticsManager.jsx', import.meta.url), 'utf8');
+  const shareSig = dash.match(/const ShareList = \(\{[^}]*\}\)/)[0];
+  assert.ok(shareSig.includes('total: totalProp'), 'ShareList must destructure totalProp');
+  assert.ok(dash.includes('withListTotal(items,'), 'label maps preserve panel totals');
+});

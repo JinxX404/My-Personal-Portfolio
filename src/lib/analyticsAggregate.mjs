@@ -54,7 +54,7 @@ function withTotal(items, total) {
   Object.defineProperty(items, 'total', { value: total, enumerable: false });
   return items;
 }
-function topCountsDistinct(rows, keyOf, distinctOf, limit = 250) {
+function topCountsDistinct(rows, keyOf, distinctOf, limit = 250, { sessionScoped = false } = {}) {
   // First-touch per distinct entity: one session/visitor counts once,
   // under its first label, so panel totals never exceed the KPI.
   const sessionVisitor = new Map();
@@ -66,7 +66,7 @@ function topCountsDistinct(rows, keyOf, distinctOf, limit = 250) {
     const rawKey = keyOf(row);
     const key = typeof rawKey === 'string' ? rawKey : rawKey == null ? '' : String(rawKey);
     let distinct = distinctOf(row);
-    if (distinct && distinct === row.session_id && sessionVisitor.has(row.session_id)) {
+    if (!sessionScoped && distinct && distinct === row.session_id && sessionVisitor.has(row.session_id)) {
       distinct = sessionVisitor.get(row.session_id);
     }
     if (!key || !distinct || assigned.has(distinct)) continue;
@@ -244,7 +244,8 @@ const UTM_SOURCE_MAP = {
   claude: ['AI assistant', 'Claude'], copilot: ['AI assistant', 'Copilot'],
   google: ['Search', 'Google'], bing: ['Search', 'Bing'],
   duckduckgo: ['Search', 'DuckDuckGo'], yahoo: ['Search', 'Yahoo'],
-  linkedin: ['Social', 'LinkedIn'], github: ['Social', 'GitHub'],
+  linkedin: ['Social', 'LinkedIn'],
+  lnkd: ['Social', 'LinkedIn'], github: ['Social', 'GitHub'],
   twitter: ['Social', 'X'], x: ['Social', 'X'],
   facebook: ['Social', 'Facebook'], instagram: ['Social', 'Instagram'],
   whatsapp: ['Social', 'WhatsApp'], telegram: ['Social', 'Telegram'],
@@ -259,7 +260,7 @@ const UTM_SOURCE_MAP = {
  */
 export function classifySource(referrer = '', utm = {}) {
   const utmSource = String(utm?.utm_source || '').trim().toLowerCase()
-    .replace(/^www\./, '').replace(/\.(com|ai|org|net|io|co)$/, '');
+    .replace(/^www\./, '').replace(/\.(co\.[a-z]{2}|com\.[a-z]{2}|com|ai|org|net|io|co)$/, '');
   if (utmSource) {
     const known = Object.hasOwn(UTM_SOURCE_MAP, utmSource) ? UTM_SOURCE_MAP[utmSource] : null;
     const medium = String(utm?.utm_medium || '').trim().toLowerCase();
@@ -543,7 +544,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     topExitPages: topCounts(exitPages.map((path) => ({ path })), (r) => r.path),
     topSections: topCounts(clicks, (r) => r.element?.section),
     screenSizes: topCountsDistinct(list, (r) => (r.device?.screen ? `${r.device.screen}px` : ''), (r) => r.visitor_id || r.session_id),
-    utmMediums: topCountsDistinct(list, (r) => r.utm?.utm_medium, (r) => r.session_id || r.visitor_id),
+    utmMediums: topCountsDistinct(list, (r) => r.utm?.utm_medium, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
     contactMethods: topCounts(list.filter((r) => r.event_type === 'custom' && r.event_name === 'contact_click'), (r) => r.meta?.method || 'unknown'),
     contactLocations: topCounts(
       list.filter((r) => r.event_type === 'custom'
@@ -560,8 +561,8 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     ),
     trafficChannels,
     trafficSources,
-    utmTerms: topCountsDistinct(list, (r) => r.utm?.utm_term, (r) => r.session_id || r.visitor_id),
-    utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id),
+    utmTerms: topCountsDistinct(list, (r) => r.utm?.utm_term, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
+    utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
     recentSessions: sessionList
       .sort((a, b) => String(b.last).localeCompare(String(a.last)))
       .slice(0, 100)
@@ -599,8 +600,8 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     scrollDepth,
     avgScrollPct,
     scrollSamples,
-    utmSources: topCountsDistinct(list, (r) => r.utm?.utm_source, (r) => r.session_id || r.visitor_id),
-    utmCampaigns: topCountsDistinct(list, (r) => r.utm?.utm_campaign, (r) => r.session_id || r.visitor_id),
+    utmSources: topCountsDistinct(list, (r) => r.utm?.utm_source, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
+    utmCampaigns: topCountsDistinct(list, (r) => r.utm?.utm_campaign, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
     eventNames: topCounts(list, (r) => r.event_name || r.event_type),
     recent: chronological(list).reverse().slice(0, 500),
   };
@@ -633,7 +634,7 @@ export function projectPathLabel(path, titlesById) {
   if (!match) return { label: scrubProjectIds(raw || '/', titlesById), sub: '' };
   const title = titleFor(titlesById, match[2]);
   const langPrefix = match[1] ? ' (AR)' : '';
-  return { label: title ? `Project: ${title}${langPrefix}` : `Project${langPrefix}`, sub: '' };
+  return { label: title ? `Project: ${scrubProjectIds(title, titlesById)}${langPrefix}` : `Project${langPrefix}`, sub: '' };
 }
 
 const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
@@ -645,7 +646,7 @@ const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
  * ever rendered. Pure.
  */
 export function scrubProjectIds(text, titlesById) {
-  let out = String(text ?? '').slice(0, 500);
+  let out = String(text ?? '').slice(0, 2000);
   // Full or partial project URLs/paths first, so the whole reference
   // collapses to the title instead of leaving a dangling prefix.
   out = out.replace(
@@ -658,13 +659,14 @@ export function scrubProjectIds(text, titlesById) {
   );
   out = out.replace(UUID_RE, (id) => titleFor(titlesById, id) || 'Project');
   out = out.replace(/\b[0-9a-fA-F]{32}\b/g, 'Project');
-  out = out.replace(/https?:\/\/(www\.)?wa\.me\/[^\s]*/gi, 'https://wa.me');
+  out = out.replace(/https?:\/\/(www\.|chat\.|api\.)?(wa\.me|whatsapp\.com)\/[^\s]*/gi, 'https://wa.me');
   out = out.replace(/\+?\d[\d\s().\/_-]{7,}\d/g, (m) => {
+    if (/^\d{4}-\d{2}-\d{2}/.test(m)) return m; // date, not phone
     const digits = m.replace(/\D/g, '');
     return digits.length >= 10 && digits.length <= 15 ? 'phone' : m;
   });
   out = out.replace(/\/projects\/[A-Za-z0-9_-]{4,}(?=[/\s?#]|$)/g, 'Project');
   out = out.replace(/(?:mailto:|tel:)[^\s]*/gi, (m) => m.split(':')[0].toLowerCase() + ':');
   out = out.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, 'email');
-  return out;
+  return out.slice(0, 500);
 }
