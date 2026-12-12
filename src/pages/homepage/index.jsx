@@ -54,7 +54,7 @@ const Homepage = () => {
                 <ul className="lk">
                   {links.map((link) => (
                     <li key={link.key}>
-                      <a href={link.href} onClick={() => trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })} {...(link.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
+                      <a href={link.href} onClick={() => trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })} onAuxClick={(event) => { if (event.button === 1) trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href }); }} {...(link.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
                     </li>
                   ))}
                 </ul>

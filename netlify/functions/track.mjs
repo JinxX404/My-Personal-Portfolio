@@ -7,7 +7,13 @@
 // configured yet, e.g. before migration 015 is applied) so the collector
 // never retries or surfaces errors to visitors. No personal data is
 // stored: email/phone-looking values are stripped, mailto:/tel: hrefs
-// collapse to the scheme, and no IP address is recorded.
+// collapse to the scheme, and no IP address is recorded. Coarse geo
+// (country/region/city from Netlify's edge, never latitude/longitude or
+// the raw IP) is merged into the device jsonb server-side, and a
+// per-IP-hash in-memory rate limit silently drops floods with the same
+// 204, so limits are never surfaced to (or probed by) clients.
+
+import { createHash, randomBytes } from 'node:crypto';
 
 const INSERT_PATH = '/rest/v1/analytics_events';
 const MAX_EVENTS = 20;
@@ -34,13 +40,32 @@ function cleanId(value) {
 
 function clean(value, max) {
   if (typeof value !== 'string') return '';
-  const trimmed = value.replace(/\s+/g, ' ').trim().slice(0, max);
+  const stripped = value
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, ' ');
+  const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
   if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) return '';
   return trimmed;
 }
 
-function cleanHref(value) {
+/** URL path safe to store. NOT clean(): its phone stripping mangles
+ * uuid project paths (/projects/<uuid> collapsed to /projects/ in the
+ * dashboard, found by round-5 browser profiles). Only email-shaped
+ * segments, whitespace and markup characters are removed. */
+function cleanUrlPath(value, max = 300) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')
+    .replace(/[\s<>"'`\\]/g, '')
+    .slice(0, max);
+}
+
+export function cleanHref(value) {
   if (typeof value !== 'string' || !value) return '';
+  // In-page anchors keep their fragment (see collector sanitizeHref).
+  if (value.startsWith('#')) {
+    return value.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
+  }
   if (value.startsWith('mailto:')) return 'mailto:';
   if (value.startsWith('tel:')) return 'tel:';
   // Only http(s)/same-site paths survive; query+hash are dropped so
@@ -49,78 +74,454 @@ function cleanHref(value) {
   try {
     const url = new URL(value, 'https://moatazz.site');
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-    if (url.hostname === 'wa.me' || url.hostname.endsWith('whatsapp.com')) return url.origin;
-    if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
-      return clean(url.pathname, 300);
+    if (
+      url.hostname === 'wa.me' ||
+      url.hostname === 'whatsapp.com' ||
+      url.hostname.endsWith('.whatsapp.com')
+    ) {
+      return url.origin;
     }
-    return clean(`${url.origin}${url.pathname}`, 300);
+    if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
+      return cleanUrlPath(url.pathname, 300);
+    }
+    return cleanUrlPath(`${url.origin}${url.pathname}`, 300);
   } catch {
     return '';
   }
 }
 
-function cleanJsonObject(value, allowedKeys, maxValue = 120) {
+/**
+ * Allowlisted jsonb fields. Numbers are only kept for keys declared
+ * numeric (with a per-key cap, default 100000 — screen widths and the
+ * like); a number under a text key is stringified and cleaned instead
+ * of reaching the dashboard with the wrong type. Booleans under a
+ * numeric key become 1/0 (is_new_visitor may arrive either way).
+ */
+function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
+  const numericKeys = new Set(options.numericKeys || []);
+  const idKeys = new Set(options.idKeys || []);
+  const numericCaps = options.numericCaps || {};
+  const textCaps = options.textCaps || {};
   const out = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
   for (const key of allowedKeys) {
     const raw = value[key];
-    if (typeof raw === 'number' && Number.isFinite(raw)) out[key] = Math.min(100000, Math.max(0, Math.round(raw)));
-    else if (key === 'href') {
+    if (numericKeys.has(key)) {
+      const num = typeof raw === 'boolean' ? (raw ? 1 : 0) : raw;
+      if (typeof num === 'number' && Number.isFinite(num)) {
+        const cap = numericCaps[key] ?? 100000;
+        out[key] = Math.min(cap, Math.max(0, Math.round(num)));
+      }
+    } else if (idKeys.has(key)) {
+      // uuid-shaped ids: clean()'s phone stripping would mangle them.
+      const id = cleanId(raw);
+      if (id) out[key] = id;
+    } else if (key === 'file_name') {
+      const name = typeof raw === 'string'
+        ? raw.replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
+        : '';
+      if (name) out[key] = name;
+    } else if (key === 'href') {
       const href = cleanHref(raw);
       if (href) out[key] = href;
     } else {
-      const text = clean(raw, maxValue);
+      const text = clean(typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : raw, textCaps[key] ?? maxValue);
       if (text) out[key] = text;
     }
   }
   return out;
 }
 
-/** Validate + sanitize one client batch into insertable rows. Pure. */
-export function sanitizeEvents(payload) {
+/** Device/browser/OS from a user-agent string (server-side rows, e.g.
+ * /cv, where no client collector ran). Mirrors collector deviceInfo. */
+export function deviceFromUserAgent(userAgent = '') {
+  const ua = String(userAgent || '');
+  return {
+    type: /ipad|tablet/i.test(ua) ? 'tablet' : /mobi|android|iphone/i.test(ua) ? 'mobile' : 'desktop',
+    browser: /edg\//i.test(ua) ? 'Edge'
+      : /opr\/|opera/i.test(ua) ? 'Opera'
+        : /firefox\//i.test(ua) ? 'Firefox'
+          : /chrome\/|crios/i.test(ua) ? 'Chrome'
+            : /safari\//i.test(ua) ? 'Safari' : 'Other',
+    os: /windows/i.test(ua) ? 'Windows'
+      : /android/i.test(ua) ? 'Android'
+        : /iphone|ipad|ios/i.test(ua) ? 'iOS'
+          : /mac os/i.test(ua) ? 'macOS'
+            : /linux/i.test(ua) ? 'Linux' : 'Other',
+  };
+}
+
+// --- Geo -----------------------------------------------------------------
+// Netlify resolves geo at the edge: functions v2 get context.geo, and
+// the same data rides the x-nf-geo header (base64-encoded JSON) for
+// other runtimes. Shape: { country: { code, name }, subdivision:
+// { code, name }, city, latitude, longitude, timezone }. Only the
+// coarse fields are kept — latitude/longitude/timezone are dropped.
+
+const GEO_KEYS = ['country', 'country_name', 'region', 'city'];
+
+/** Clean raw geo fields (any source) into storable device fields. Pure. */
+export function cleanGeoFields(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const country = typeof raw.country === 'string' ? raw.country.trim().toUpperCase() : '';
+  if (/^[A-Z]{2}$/.test(country)) out.country = country;
+  const countryName = clean(raw.country_name, 60);
+  if (countryName) out.country_name = countryName;
+  const region = clean(raw.region, 60);
+  if (region) out.region = region;
+  const city = clean(raw.city, 80);
+  if (city) out.city = city;
+  return out;
+}
+
+/** Flatten a Netlify geo object (nested or flat variants) to raw fields. */
+function geoFieldsFromObject(geo) {
+  if (!geo || typeof geo !== 'object') return {};
+  const country = geo.country;
+  const subdivision = geo.subdivision || geo.region;
+  return {
+    country:
+      (country && typeof country === 'object' ? country.code : country) ||
+      geo.country_code ||
+      geo.countryCode ||
+      '',
+    country_name:
+      (country && typeof country === 'object' ? country.name : '') ||
+      geo.country_name ||
+      geo.countryName ||
+      '',
+    region:
+      (subdivision && typeof subdivision === 'object'
+        ? subdivision.name || subdivision.code
+        : subdivision) ||
+      geo.region_name ||
+      geo.region_code ||
+      '',
+    city: geo.city || '',
+  };
+}
+
+function decodeGeoHeader(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 4096) return null;
+  try {
+    if (trimmed.startsWith('{')) return JSON.parse(trimmed);
+    // Base64 (or base64url), possibly unpadded. Decode as UTF-8 so
+    // city names like "São Paulo" survive.
+    const base64 = trimmed.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+/** Region subtag of the first accept-language range that carries one. */
+function countryFromAcceptLanguage(value) {
+  if (typeof value !== 'string') return '';
+  for (const range of value.split(',')) {
+    const tag = range.split(';')[0].trim().replace(/_/g, '-');
+    if (!tag || tag === '*') continue;
+    // Skip the language subtag; a 2-letter subtag after it is the
+    // region (ar-EG, zh-Hant-TW). 3-digit UN M.49 regions (es-419)
+    // are not country codes and are ignored.
+    const region = tag.split('-').slice(1).find((part) => /^[A-Za-z]{2}$/.test(part));
+    if (region) return region.toUpperCase();
+  }
+  return '';
+}
+
+function headerGet(headers, name) {
+  if (!headers) return '';
+  if (typeof headers.get === 'function') {
+    try {
+      return headers.get(name) || '';
+    } catch {
+      return '';
+    }
+  }
+  if (typeof headers === 'object') {
+    const value = headers[name] ?? headers[name.toLowerCase()];
+    return typeof value === 'string' ? value : '';
+  }
+  return '';
+}
+
+/**
+ * Coarse geo for one request. Accepts any mix of: a Headers-like or
+ * plain-object headers, a Netlify context ({ geo, ip }), a request
+ * ({ headers }), or a raw geo object. Priority per field: context.geo
+ * over the x-nf-geo header; accept-language region only fills a
+ * missing country. Returns {} when nothing is known. Pure.
+ */
+export function parseGeo(headers, context) {
+  let headerSource = headers;
+  let contextGeo = null;
+  for (const arg of [headers, context]) {
+    if (!arg || typeof arg !== 'object') continue;
+    if (arg.geo && typeof arg.geo === 'object') contextGeo = arg.geo;
+    if (arg.headers && typeof arg.headers === 'object') headerSource = arg.headers;
+  }
+  // A bare geo object passed directly (has country/city, no headers).
+  if (!contextGeo && headers && typeof headers === 'object' && !headers.headers &&
+      typeof headers.get !== 'function' && ('country' in headers || 'city' in headers)) {
+    contextGeo = headers;
+  }
+  const fromHeader = geoFieldsFromObject(decodeGeoHeader(headerGet(headerSource, 'x-nf-geo')));
+  const fromContext = geoFieldsFromObject(contextGeo);
+  const merged = { ...fromHeader };
+  for (const key of GEO_KEYS) {
+    if (fromContext[key]) merged[key] = fromContext[key];
+  }
+  const cleaned = cleanGeoFields(merged);
+  if (!cleaned.country) {
+    const fallback = countryFromAcceptLanguage(headerGet(headerSource, 'accept-language'));
+    if (fallback) cleaned.country = fallback;
+  }
+  return cleaned;
+}
+
+// --- Rate limiting -------------------------------------------------------
+// In-memory sliding window per IP hash. Per-instance only (Netlify may
+// run several), which still bounds a single-source flood; the batch /
+// body caps and RLS constraints bound the rest. The IP itself is never
+// stored or logged: the bucket key is a SHA-256 of IP + a random
+// per-instance salt + the UTC day, so keys cannot be reversed to IPs
+// (a known-salt hash of an IPv4 address would be brute-forceable) and
+// rotate daily even on a long-lived instance.
+
+const RATE_SALT = randomBytes(16).toString('hex');
+
+/** Bucket key for a request: hashed client IP, never the IP itself. */
+export function clientIpHash(headers, context, now = new Date()) {
+  let headerSource = headers;
+  let ip = '';
+  for (const arg of [headers, context]) {
+    if (!arg || typeof arg !== 'object') continue;
+    if (typeof arg.ip === 'string' && arg.ip) ip = arg.ip;
+    if (arg.headers && typeof arg.headers === 'object') headerSource = arg.headers;
+  }
+  if (!ip) ip = headerGet(headerSource, 'x-nf-client-connection-ip');
+  if (!ip) {
+    // Behind Netlify the first x-forwarded-for hop is the client;
+    // only used when Netlify's own header/context IP is absent.
+    ip = headerGet(headerSource, 'x-forwarded-for').split(',')[0].trim();
+  }
+  // No IP at all (local dev, odd proxies): bucket by user-agent +
+  // language instead of one shared bucket that would throttle every
+  // such visitor together. Weaker (rotatable), but only a fallback.
+  const identity = ip || `${headerGet(headerSource, 'user-agent')}|${headerGet(headerSource, 'accept-language')}`;
+  const day = now.toISOString().slice(0, 10);
+  return createHash('sha256').update(`${RATE_SALT}|${day}|${identity}`).digest('hex').slice(0, 32);
+}
+
+/**
+ * Sliding-window limiter factory. `check(key, eventCount)` counts one
+ * request plus its events atomically; the handler uses the two phases
+ * (allowRequest before body parsing, allowEvents once the batch size
+ * is known) so floods are dropped before parsing. Rejected attempts
+ * are not recorded, so a client recovers as soon as its accepted
+ * traffic ages out. `now` is injectable for tests.
+ */
+export function createRateLimiter(options = {}) {
+  const windowMs = options.windowMs ?? 60_000;
+  const maxRequests = options.maxRequests ?? 120;
+  const maxEvents = options.maxEvents ?? 600;
+  const maxKeys = options.maxKeys ?? 10_000;
+  const now = options.now || (() => Date.now());
+  const buckets = new Map(); // key -> { requests: number[], events: [ts, count][] }
+  let checksSinceSweep = 0;
+
+  function pruneBucket(bucket, at) {
+    const cutoff = at - windowMs;
+    bucket.requests = bucket.requests.filter((ts) => ts > cutoff);
+    bucket.events = bucket.events.filter(([ts]) => ts > cutoff);
+    return bucket.requests.length === 0 && bucket.events.length === 0;
+  }
+
+  function prune(at = now()) {
+    for (const [key, bucket] of buckets) {
+      if (pruneBucket(bucket, at)) buckets.delete(key);
+    }
+    // Hard cap on memory: evict oldest-inserted buckets first.
+    while (buckets.size > maxKeys) {
+      buckets.delete(buckets.keys().next().value);
+    }
+  }
+
+  function bucketFor(key, at) {
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { requests: [], events: [] };
+      buckets.set(key, bucket);
+      if (buckets.size > maxKeys) prune(at);
+    } else {
+      pruneBucket(bucket, at);
+    }
+    checksSinceSweep += 1;
+    if (checksSinceSweep >= 1000) {
+      checksSinceSweep = 0;
+      prune(at);
+    }
+    return bucket;
+  }
+
+  function allowRequest(key) {
+    const at = now();
+    const bucket = bucketFor(key, at);
+    if (bucket.requests.length >= maxRequests) return false;
+    bucket.requests.push(at);
+    return true;
+  }
+
+  function allowEvents(key, eventCount) {
+    const count = Math.max(0, Math.floor(eventCount) || 0);
+    if (count === 0) return true;
+    const at = now();
+    const bucket = bucketFor(key, at);
+    const used = bucket.events.reduce((sum, [, n]) => sum + n, 0);
+    if (used + count > maxEvents) return false;
+    bucket.events.push([at, count]);
+    return true;
+  }
+
+  function check(key, eventCount = 1) {
+    // Atomic: a batch rejected for events must not consume a request
+    // slot either, or event floods would also burn the request budget.
+    const count = Math.max(0, Math.floor(eventCount) || 0);
+    const at = now();
+    const bucket = bucketFor(key, at);
+    const used = bucket.events.reduce((sum, [, n]) => sum + n, 0);
+    if (bucket.requests.length >= maxRequests || used + count > maxEvents) return false;
+    bucket.requests.push(at);
+    if (count > 0) bucket.events.push([at, count]);
+    return true;
+  }
+
+  return { check, allowRequest, allowEvents, prune, size: () => buckets.size };
+}
+
+const rateLimiter = createRateLimiter();
+
+/** Normalize a client path; '' when it is not a same-site path at all. */
+function cleanPath(value) {
+  if (typeof value !== 'string') return '';
+  const raw = value.split(/[?#]/)[0].trim();
+  if (!raw || raw.includes('://') || raw.startsWith('//')) return '';
+  const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
+  // /projects/ is /projects; one page must not split into two rows.
+  return cleanUrlPath(withSlash, 300).replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1');
+}
+
+const EXCLUDED_PREFIXES = [
+  'admin', 'login', 'forgot-password', 'admin-dashboard', 'projects-manager',
+  'project-manager', 'messages-manager', 'skills-manager', 'services-manager',
+  'settings-manager',
+];
+
+function isExcludedPath(path) {
+  // Decode %61dmin-style escapes, collapse slashes and fold case before
+  // matching: the router renders admin for /ADMIN and //admin too, and
+  // the legacy *-manager aliases are admin pages. Client predicate
+  // (pageMeta isAnalyticsExcludedPath) must stay in step with this list.
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // Keep the raw path; the matching below still applies.
+  }
+  const normalized = decoded.replace(/\/{2,}/g, '/').toLowerCase().replace(/\/+$/, '');
+  const base = normalized.startsWith('/ar/') ? normalized.slice(3) : normalized;
+  return EXCLUDED_PREFIXES.some((prefix) => base === `/${prefix}` || base.startsWith(`/${prefix}/`));
+}
+
+/**
+ * Validate + sanitize one client batch into insertable rows. Pure.
+ * `geo` is the server-derived parseGeo() result; it overrides any
+ * client-sent device geo fields per key (client values only survive
+ * for fields the server could not resolve).
+ */
+export function sanitizeEvents(payload, geo = {}) {
   if (!Array.isArray(payload)) return [];
+  const serverGeo = cleanGeoFields(geo);
   const rows = [];
   for (const item of payload.slice(0, MAX_EVENTS)) {
     if (!item || typeof item !== 'object') continue;
     const eventType = EVENT_TYPES.has(item.event_type) ? item.event_type : null;
     if (!eventType) continue;
-    const path = clean(String(item.path || '').split(/[?#]/)[0], 300);
+    const path = cleanPath(item.path);
+    if (!path) continue;
     // Never record admin/login activity, even if a client sends it.
-    if (/^\/(ar\/)?(admin|login|forgot-password)(\/|$)/.test(path)) continue;
+    if (isExcludedPath(path)) continue;
+    const device = cleanJsonObject(
+      item.device,
+      ['type', 'browser', 'os', 'screen', ...GEO_KEYS],
+      40,
+      {
+        numericKeys: ['screen'],
+        textCaps: { country_name: 60, region: 60, city: 80 },
+      },
+    );
+    // Re-clean geo fields from either source so country is always a
+    // 2-letter code and names are capped, then let server geo win.
+    const clientGeo = {};
+    for (const key of GEO_KEYS) {
+      if (device[key] !== undefined) clientGeo[key] = device[key];
+      delete device[key];
+    }
+    Object.assign(device, cleanGeoFields(clientGeo), serverGeo);
+    // Name is derived from type for views/clicks and identifier-shaped
+    // for customs: a click row spoofing event_name 'generate_lead' (or
+    // 'page_engagement') must not count as a lead/engagement sample.
+    const rawName = clean(item.event_name, 80);
+    const eventName = eventType !== 'custom'
+      ? eventType
+      : (/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(rawName) ? rawName : 'custom');
     rows.push({
       event_type: eventType,
-      event_name: clean(item.event_name, 80) || eventType,
+      event_name: eventName,
       path,
       lang: item.lang === 'ar' ? 'ar' : 'en',
       session_id: cleanId(item.session_id),
       visitor_id: cleanId(item.visitor_id),
       referrer: cleanHref(item.referrer),
       utm: cleanJsonObject(item.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'], 100),
-      device: cleanJsonObject(item.device, ['type', 'browser', 'os', 'screen'], 40),
+      device,
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
-      meta: cleanJsonObject(item.meta, ['title'], 120),
+      meta: cleanJsonObject(
+        item.meta,
+        ['title', 'method', 'language', 'network', 'location', 'link_type', 'file_name', 'view_id', 'project_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+        120,
+        {
+          numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+          idKeys: ['view_id', 'project_id'],
+          // scroll_pct is a percentage; engagement_ms may legitimately
+          // exceed the default 100000 cap, so allow up to one hour.
+          // client_ts is epoch ms, capped at year 2100.
+          numericCaps: {
+            is_new_visitor: 1, scroll_pct: 100, engagement_ms: 3_600_000,
+            client_ts: 4_102_444_800_000,
+          },
+        },
+      ),
     });
   }
   return rows;
 }
 
-export default async (req) => {
+export default async (req, context) => {
   if (req.method !== 'POST') {
     return new Response(null, { status: 405 });
   }
-  let payload;
-  try {
-    const text = await req.text();
-    if (text.length > MAX_BODY_BYTES) return new Response(null, { status: 413 });
-    payload = JSON.parse(text);
-  } catch {
-    return new Response(null, { status: 400 });
-  }
-
   // Browsers always send Origin on POST; reject cross-origin browser
   // posts so other sites cannot inject events into the dashboard.
   // (Non-browser clients can fake it — flood risk is bounded by the
-  // batch/body caps and RLS constraints, not eliminated.)
+  // rate limit and batch/body caps, not eliminated.) Checked before
+  // reading the body so rejected posts cost no parsing.
   const origin = req.headers.get('origin');
   if (origin) {
     try {
@@ -132,8 +533,36 @@ export default async (req) => {
       return new Response(null, { status: 204 });
     }
   }
-  const rows = sanitizeEvents(payload);
+  // Rate limit: 120 requests/min and 600 events/min per IP hash.
+  // Excess is dropped with the same silent 204 as success — a 429
+  // would tell flooders exactly where the limit sits and could make
+  // the collector retry; visitors never see either way.
+  const bucketKey = clientIpHash(req.headers, context);
+  if (!rateLimiter.allowRequest(bucketKey)) {
+    return new Response(null, { status: 204 });
+  }
+  const declaredLength = Number(req.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    return new Response(null, { status: 413 });
+  }
+  let payload;
+  try {
+    const text = await req.text();
+    // Byte length, not character count: multibyte text could
+    // otherwise smuggle ~3x the cap past a .length check.
+    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
+      return new Response(null, { status: 413 });
+    }
+    payload = JSON.parse(text);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+
+  const rows = sanitizeEvents(payload, parseGeo(req.headers, context));
   if (!rows.length) return new Response(null, { status: 204 });
+  if (!rateLimiter.allowEvents(bucketKey, rows.length)) {
+    return new Response(null, { status: 204 });
+  }
 
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const insertKey =
@@ -141,7 +570,7 @@ export default async (req) => {
   if (!supabaseUrl || !insertKey) return new Response(null, { status: 204 });
 
   try {
-    await fetch(`${supabaseUrl}${INSERT_PATH}`, {
+    const response = await fetch(`${supabaseUrl}${INSERT_PATH}`, {
       method: 'POST',
       headers: {
         apikey: insertKey,
@@ -152,6 +581,10 @@ export default async (req) => {
       body: JSON.stringify(rows),
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
+    // fetch resolves on HTTP errors too; log the status only (never
+    // the key or body) so a broken insert is visible in function logs
+    // instead of silently undercounting.
+    if (!response.ok) console.error(`track: Supabase HTTP ${response.status}`);
   } catch {
     // Best effort: a lost analytics batch must never affect visitors.
   }

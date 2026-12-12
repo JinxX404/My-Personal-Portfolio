@@ -11,7 +11,11 @@
 // short timeout, and any failure still returns the redirect. Caveats: bots
 // and crawlers hitting /cv will count as downloads, and the client-side
 // analytics consent switch (currently off, owner decision in #39) cannot be
-// seen from the server, so this ping does not honour it.
+// seen from the server, so this ping does not honour it. The own-
+// collector row carries the same coarse geo as track.mjs (country/
+// region/city from Netlify's edge; no IP, no coordinates).
+
+import { cleanHref, deviceFromUserAgent, parseGeo } from './track.mjs';
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -28,7 +32,11 @@ export function cvTargetFromProfile(profile) {
   if (!url) return '';
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' ? parsed.toString() : '';
+    if (parsed.protocol !== 'https:') return '';
+    // Never redirect visitors to a URL embedding credentials.
+    parsed.username = '';
+    parsed.password = '';
+    return parsed.toString();
   } catch {
     return '';
   }
@@ -41,6 +49,8 @@ async function loadCvTarget() {
   try {
     const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile&limit=1`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
+      // Bounded: a hung Supabase must not hang the /cv redirect itself.
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
     if (!response.ok) {
       console.error(`cv: Supabase HTTP ${response.status}`);
@@ -69,10 +79,31 @@ function hashString(value) {
  * anonymous daily hash of user-agent + accept-language — no IP address or
  * other personal data is sent or stored. `now` is injectable for tests.
  */
+/** UTM tags on the shared /cv link itself (?utm_source=linkedin...),
+ * cleaned like the collector's parseUtm. Attribution used to be lost:
+ * the row/ping carried no campaign at all. Pure. */
+export function cvUtm(request) {
+  const utm = {};
+  try {
+    const params = new URL(request?.url || '').searchParams;
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
+      const value = (params.get(key) || '')
+        .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        .replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (value) utm[key] = value;
+    }
+  } catch {
+    // No/invalid URL: no campaign.
+  }
+  return utm;
+}
+
 export function cvDownloadPayload(request, now = new Date()) {
   const headers = request?.headers;
   const userAgent = headers?.get?.('user-agent') || '';
   const language = headers?.get?.('accept-language') || '';
+  const utm = cvUtm(request);
+  const utmQuery = new URLSearchParams(utm).toString();
   const day = now.toISOString().slice(0, 10);
   const clientId = `${hashString(`${userAgent}|${language}|${day}`)}.${hashString(`${day}|${language}|${userAgent}`)}`;
   // GA4 Measurement Protocol events without a session_id are processed but
@@ -98,8 +129,9 @@ export function cvDownloadPayload(request, now = new Date()) {
         // thresholds, so send a full second rather than 1ms.
         session_id: String(sessionId),
         engagement_time_msec: 1000,
-        page_location: 'https://moatazz.site/cv',
+        page_location: `https://moatazz.site/cv${utmQuery ? `?${utmQuery}` : ''}`,
         page_title: 'CV download',
+        ...utm,
       },
     }],
   };
@@ -137,15 +169,75 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
   return true;
 }
 
-export default async (request) => {
+/**
+ * Count the /cv visit in the own collector too (issue #91 audit):
+ * without this, dashboard CV downloads missed every shared /cv link —
+ * only CV-button clicks were recorded. Best-effort, no IP/PII; the
+ * anonymous daily hash doubles as visitor/session id. Bots count,
+ * same caveat as the GA ping.
+ */
+export async function recordCvDownload(request, fetchImpl = fetch, now = new Date(), context) {
+  const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
+  const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  if (!supabaseUrl || !insertKey) return false;
+  const payload = cvDownloadPayload(request, now);
+  const acceptLanguage = request?.headers?.get?.('accept-language') || '';
+  const row = {
+    event_type: 'custom',
+    event_name: 'cv_download',
+    path: '/cv',
+    // First accept-language range decides, matching the site's ar/en split.
+    lang: /^\s*ar\b/i.test(acceptLanguage) ? 'ar' : 'en',
+    session_id: payload.events[0].params.session_id,
+    visitor_id: payload.client_id,
+    referrer: cleanHref(request?.headers?.get?.('referer') || ''),
+    utm: cvUtm(request),
+    // Device/browser/OS too, not geo alone, or /cv visitors vanish
+    // from those breakdowns while still counting as visitors.
+    device: {
+      ...deviceFromUserAgent(request?.headers?.get?.('user-agent') || ''),
+      ...parseGeo(request?.headers, context),
+    },
+    element: {},
+    meta: { method: 'cv_link' },
+  };
+  try {
+    const response = await fetchImpl(`${supabaseUrl}/rest/v1/analytics_events`, {
+      method: 'POST',
+      headers: {
+        apikey: insertKey,
+        Authorization: `Bearer ${insertKey}`,
+        'content-type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify([row]),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(1500) : undefined,
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export default async (request, context) => {
+  const method = request?.method || 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
   const target = await loadCvTarget();
   if (!target) {
-    return new Response('CV not available', { status: 404, headers: { 'content-type': 'text/plain' } });
+    return new Response('CV not available', {
+      status: 404,
+      headers: { 'content-type': 'text/plain', 'Cache-Control': 'no-store' },
+    });
   }
   // Awaited only within pingCvDownload's short timeout: Netlify may freeze
   // the function once the response is returned, so pure fire-and-forget
-  // could lose the event.
-  await pingCvDownload(request);
+  // could lose the event. HEAD (link checkers) redirects without
+  // counting as a download.
+  if (method === 'GET') {
+    await Promise.allSettled([pingCvDownload(request), recordCvDownload(request, fetch, new Date(), context)]);
+  }
   return new Response(null, {
     status: 302,
     headers: { Location: target, 'Cache-Control': 'no-store' },

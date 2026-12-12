@@ -1,8 +1,16 @@
 // GA4 custom events (issue #24): contact form sends, WhatsApp/email/CV
 // clicks, social clicks and project demo/repo clicks. Page views stay in
-// Layout.jsx. Every call here is a no-op when gtag is not loaded (no
-// Measurement ID set, or consent required and not granted) and on excluded
-// paths (login, admin), so admin pages and logged-out previews stay clean.
+// Layout.jsx. Events are no-ops on excluded paths (login, admin), so
+// admin pages and logged-out previews stay clean.
+//
+// Early queue + revocation: before settings/consent are known, gtag may
+// not exist yet, so events queue in memory (cap 50) instead of being
+// lost. Layout flushes them once the tag stub is created and the gate
+// has passed, or drops them and disables GA (setGaEnabled(false)) when
+// consent is denied/revoked, settings fail, or no Measurement ID is
+// configured. While disabled, trackEvent sends and queues nothing to
+// GA — the own collector has its own identical gate and is unaffected
+// by the GA switch (e.g. collector-only when no GA ID is set).
 //
 // Never pass personal data (name, email, message text, phone) in params:
 // values that look like an email address or a phone number are dropped.
@@ -25,9 +33,10 @@ import { collectCustomEvent } from './collector.js';
  * document, losing the SPA view entirely (observed 2026-12-12: home
  * full load +1, case-study SPA navigation +0).
  *
- * shouldSend(route) is called only once gtag exists, so views before
- * the tag/consent arrives do not consume the one-shot skip. Returning
- * to the initial route later in the session sends normally.
+ * shouldSend(route) is called only once gtag exists and the consent
+ * gate has passed, so views before the tag/consent arrives do not
+ * consume the one-shot skip. Returning to the initial route later in
+ * the session sends normally.
  *
  * startedExcluded: the visit began on login/admin, where the tag never
  * loads. The first public page is reached by SPA navigation, which
@@ -63,29 +72,98 @@ export function fileNameFromUrl(href) {
 }
 
 /**
- * Send one GA4 event. Returns true when it was sent. Only string, number
- * and boolean params are forwarded, and anything that looks like personal
- * data is left out.
+ * Params safe to forward to GA: identifier-shaped keys only, string
+ * values trimmed/capped with email/phone lookalikes dropped, finite
+ * numbers and booleans kept, everything else left out. Pure.
  */
-export function trackEvent(name, params = {}) {
-  if (typeof window === 'undefined') return false;
-  if (isAnalyticsExcludedPath(window.location.pathname)) return false;
-  // Own collector (issue #91) gets the same named events so dashboard
-  // KPIs (leads, CV) are real; no-op until the collector's consent /
-  // excluded-path gates let it start. Independent of gtag loading.
-  collectCustomEvent(name);
-  if (typeof window.gtag !== 'function') return false;
+export function cleanGaParams(params = {}) {
   const clean = {};
   for (const [key, value] of Object.entries(params || {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(key)) continue;
     if (typeof value === 'string') {
       const trimmed = value.trim().slice(0, 100);
       if (!trimmed || looksLikeEmail(trimmed) || looksLikePhone(trimmed)) continue;
       clean[key] = trimmed;
-    } else if (typeof value === 'number' || typeof value === 'boolean') {
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      clean[key] = value;
+    } else if (typeof value === 'boolean') {
       clean[key] = value;
     }
   }
-  window.gtag('event', name, clean);
+  return clean;
+}
+
+export const MAX_PENDING_GA_EVENTS = 50;
+let gaEnabled = true; // pending mode until Layout's gate decides
+let pendingGaEvents = [];
+
+/**
+ * GA gate switch, driven by Layout. Disabling drops the pending queue
+ * and blocks further GA sends/queueing (consent denied/revoked, no
+ * Measurement ID, settings unknown). Enabling resumes queueing/sending;
+ * it does not flush by itself — Layout flushes after tag init so
+ * events land after the config command. Returns the enabled state.
+ */
+export function setGaEnabled(enabled) {
+  gaEnabled = Boolean(enabled);
+  if (!gaEnabled) pendingGaEvents = [];
+  return gaEnabled;
+}
+
+/** Discard queued-but-unsent GA events. Returns how many were dropped. */
+export function dropPendingGaEvents() {
+  const dropped = pendingGaEvents.length;
+  pendingGaEvents = [];
+  return dropped;
+}
+
+export function pendingGaEventCount() {
+  return pendingGaEvents.length;
+}
+
+/**
+ * Send queued events through gtag, oldest first, each tagged with the
+ * page_path it happened on (the visitor may have navigated since).
+ * Only custom events are ever queued — page views are Layout's alone,
+ * so flushing can never double-count a view. No gtag yet: the queue is
+ * kept and 0 returned. Returns how many events were sent.
+ */
+export function flushPendingGaEvents() {
+  if (!gaEnabled || typeof window === 'undefined' || typeof window.gtag !== 'function') return 0;
+  const pending = pendingGaEvents;
+  pendingGaEvents = [];
+  for (const { name, params, pagePath } of pending) {
+    window.gtag('event', name, pagePath && !params.page_path
+      ? { ...params, page_path: pagePath }
+      : params);
+  }
+  return pending.length;
+}
+
+/**
+ * Send one GA4 event, or queue it until gtag exists. Returns true when
+ * the event was sent or accepted into the pending queue; false when it
+ * was dropped (excluded path, GA disabled, invalid name, no window).
+ * Page views are refused here: Layout owns them, and a second sender
+ * is exactly how views double-count.
+ */
+export function trackEvent(name, params = {}) {
+  if (typeof window === 'undefined') return false;
+  if (typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) return false;
+  if (name === 'page_view') return false;
+  if (isAnalyticsExcludedPath(window.location.pathname)) return false;
+  // Own collector (issue #91) gets the same named events so dashboard
+  // KPIs (leads, CV) are real; it queues pending / no-ops under its own
+  // consent and excluded-path gates, independent of gtag loading.
+  collectCustomEvent(name, params);
+  if (!gaEnabled) return false;
+  const clean = cleanGaParams(params);
+  if (typeof window.gtag === 'function') {
+    window.gtag('event', name, clean);
+    return true;
+  }
+  if (pendingGaEvents.length >= MAX_PENDING_GA_EVENTS) pendingGaEvents.shift();
+  pendingGaEvents.push({ name, params: clean, pagePath: window.location.pathname });
   return true;
 }
 
@@ -100,14 +178,16 @@ export function trackEvent(name, params = {}) {
 export function trackContactRow(key, { location, language, href } = {}) {
   switch (key) {
     case 'email':
-      return trackEvent('contact_click', { method: 'email', location });
+      return trackEvent('contact_click', { method: 'email', location, language });
     case 'whatsapp':
-      return trackEvent('contact_click', { method: 'whatsapp', location });
+      return trackEvent('contact_click', { method: 'whatsapp', location, language });
     case 'cv':
-      return trackEvent('cv_download', { file_name: fileNameFromUrl(href || ''), language });
+      // location was accepted by this function but silently dropped for
+      // CV rows, so sidebar vs contact-section downloads were identical.
+      return trackEvent('cv_download', { file_name: fileNameFromUrl(href || ''), language, location });
     case 'linkedin':
     case 'github':
-      return trackEvent('social_click', { network: key, location });
+      return trackEvent('social_click', { network: key, location, language });
     default:
       return false;
   }

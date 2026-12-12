@@ -56,6 +56,9 @@ const ContactPanel = ({ open, onClose }) => {
 
   const onSubmit = async (event) => {
     event.preventDefault();
+    // The button disables while sending, but Enter in a field can still
+    // resubmit the form: a second send would count a second lead.
+    if (status === 'sending') return;
     const draft = contactPayload(fields, { subjectFallback: t('d.subjectFallback'), captchaRequired });
     setErrors(draft.errors);
     if (!draft.ok) return;

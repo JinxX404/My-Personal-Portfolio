@@ -59,7 +59,12 @@ export function parseServiceAccount(raw) {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed?.client_email || !parsed?.private_key) return null;
+    // Types matter: a numeric/object email or key would only explode
+    // later inside JWT signing as an opaque 502.
+    if (typeof parsed?.client_email !== 'string' || !parsed.client_email.includes('@')
+      || typeof parsed?.private_key !== 'string' || !parsed.private_key.includes('PRIVATE KEY')) {
+      return null;
+    }
     return { client_email: parsed.client_email, private_key: parsed.private_key };
   } catch {
     return null;
@@ -137,7 +142,7 @@ export function gaQueries() {
     metrics: SUMMARY_METRICS.map((name) => ({ name })),
   });
   const breakdown = (dimension, metrics) => reportRequest({
-    dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+    dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
     dimensions: [{ name: dimension }],
     metrics: metrics.map((name) => ({ name })),
     orderBys: [{ metric: { metricName: metrics[0] }, desc: true }],
@@ -145,10 +150,12 @@ export function gaQueries() {
   });
   return {
     today: summary('today'),
-    last7Days: summary('7daysAgo'),
-    last28Days: summary('28daysAgo'),
+    // GA date ranges are inclusive both ends: 7daysAgo..today spans
+    // 8 calendar days, so a true 7-day window starts 6daysAgo.
+    last7Days: summary('6daysAgo'),
+    last28Days: summary('27daysAgo'),
     daily: reportRequest({
-      dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'date' }],
       metrics: SUMMARY_METRICS.map((name) => ({ name })),
       orderBys: [{ dimension: { dimensionName: 'date' } }],
@@ -159,14 +166,14 @@ export function gaQueries() {
     countries: breakdown('country', ['activeUsers', 'sessions']),
     devices: breakdown('deviceCategory', ['activeUsers', 'sessions']),
     events: reportRequest({
-      dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'eventName' }, { name: 'customEvent:method' }],
       metrics: [{ name: 'eventCount' }],
       orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
       limit: 25,
     }),
     eventsFallback: reportRequest({
-      dateRanges: [{ startDate: '28daysAgo', endDate: 'today' }],
+      dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'eventName' }],
       metrics: [{ name: 'eventCount' }],
       orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
@@ -294,8 +301,12 @@ export function createHandler({
 
     const propertyId = (env('GA_PROPERTY_ID') || DEFAULT_PROPERTY_ID).replace(/[^\d]/g, '')
       || DEFAULT_PROPERTY_ID;
+    // The dashboard's Refresh button passes ?refresh=1: without a
+    // bypass it re-served the hour-old cache and looked broken.
+    let refresh = false;
+    try { refresh = new URL(req.url).searchParams.get('refresh') === '1'; } catch { /* no url */ }
     const cached = cache.get(propertyId);
-    if (cached && now() - cached.at < CACHE_TTL_MS) {
+    if (!refresh && cached && now() - cached.at < CACHE_TTL_MS) {
       return jsonResponse(200, cached.body);
     }
 
@@ -319,7 +330,13 @@ export function createHandler({
       try {
         events = await run(queries.events);
       } catch {
-        events = await run(queries.eventsFallback);
+        try {
+          events = await run(queries.eventsFallback);
+        } catch {
+          // Events are one panel: their failure must not 502 the whole
+          // section and throw away the summaries already fetched.
+          events = {};
+        }
       }
       const body = {
         configured: true,

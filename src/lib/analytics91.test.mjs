@@ -7,7 +7,7 @@ import { sanitizeEvents } from '../../netlify/functions/track.mjs';
 
 test('collector strips personal data from text and hrefs', () => {
   assert.equal(cleanText('  View   project '), 'View project');
-  assert.equal(cleanText('mail me at a@b.com'), '');
+  assert.equal(cleanText('mail me at a@b.com'), 'mail me at'); // email stripped, label kept
   assert.equal(cleanText('+20 100 123 4567'), '');
   assert.equal(sanitizeHref('mailto:someone@example.com'), 'mailto:');
   assert.equal(sanitizeHref('tel:+201001234567'), 'tel:');
@@ -47,22 +47,25 @@ test('track endpoint sanitizes batches and drops admin paths', () => {
 const ROWS = [
   { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', referrer: 'https://www.google.com/', utm: { utm_source: 'linkedin' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' }, element: {}, meta: { title: 'Home' } },
   { created_at: '2026-12-12T10:01:00Z', event_type: 'click', event_name: 'click', path: '/', lang: 'en', visitor_id: 'v1', session_id: 's1', element: { text: 'Download CV', href: '/cv' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' } },
+  // The /cv function records the download server-side; click + server
+  // row are one download, not two (round 3).
+  { created_at: '2026-12-12T10:01:01Z', event_type: 'custom', event_name: 'cv_download', path: '/cv', lang: 'en', visitor_id: 'cvhash', session_id: 'cvhash', element: {}, meta: { method: 'cv_link' }, device: { type: 'mobile', browser: 'Chrome', os: 'Android' } },
   { created_at: '2026-12-12T11:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/ar/projects', lang: 'ar', visitor_id: 'v2', session_id: 's2', referrer: '', device: { type: 'desktop', browser: 'Firefox', os: 'Windows' }, element: {}, meta: {} },
   { created_at: '2026-12-11T09:00:00Z', event_type: 'click', event_name: 'click', path: '/ar/projects', lang: 'ar', visitor_id: 'v2', session_id: 's3', element: { text: 'WhatsApp', href: 'https://wa.me/20100' }, device: { type: 'desktop', browser: 'Firefox', os: 'Windows' } },
 ];
 
 test('aggregation counts visitors, views, clicks, cv and contact', () => {
   const stats = aggregateEvents(ROWS, { days: 2, now: new Date('2026-12-12T12:00:00Z') });
-  assert.equal(stats.visitors, 2);
-  assert.equal(stats.sessions, 3);
+  assert.equal(stats.visitors, 3);
+  assert.equal(stats.sessions, 4);
   assert.equal(stats.pageViews, 2);
   assert.equal(stats.clicks, 2);
-  assert.equal(stats.cvDownloads, 1);
+  assert.equal(stats.cvDownloads, 1); // click + server row = one
   assert.equal(stats.contactClicks, 1);
   assert.deepEqual(stats.langSplit, { en: 1, ar: 1, other: 0 });
   assert.deepEqual(stats.perDay, [
     { day: '2026-12-11', views: 0, clicks: 1, visitors: 1 },
-    { day: '2026-12-12', views: 2, clicks: 1, visitors: 2 },
+    { day: '2026-12-12', views: 2, clicks: 1, visitors: 3 },
   ]);
   assert.equal(stats.topPages[0].count, 1);
   assert.equal(stats.topReferrers.find((r) => r.label === '(direct)').count, 1);
@@ -144,4 +147,47 @@ test('cycle 2: collector robustness wiring', async () => {
   assert.ok(collector.includes('scheduleFlush'), 'clicks flush on a timer, not only on hide');
   assert.ok(layout.includes('collectPageView(route, siteTitle)'), 'route title, not stale document.title');
   assert.ok(layout.includes('settingsError && !hasCachedSettings'), 'no collection when consent switch unknown');
+});
+
+test('audit: embedded phone/email stripped from click text', async () => {
+  const { cleanText } = await import('./collector.js');
+  assert.equal(cleanText('WhatsApp +20 11 3378 9572'), 'WhatsApp');
+  assert.equal(cleanText('Mail me at a@b.com please'), 'Mail me at please');
+  const { sanitizeEvents } = await import('../../netlify/functions/track.mjs');
+  const rows = sanitizeEvents([{
+    event_type: 'custom', event_name: 'contact_click', path: '/',
+    meta: { method: 'whatsapp', title: 'call +20 11 3378 9572' },
+    element: { text: 'WhatsApp +20 11 3378 9572', href: 'https://wa.me/2011' },
+  }]);
+  assert.equal(rows[0].meta.method, 'whatsapp');
+  assert.ok(!JSON.stringify(rows).includes('3378'));
+});
+
+test('audit: internal referrer, session quality, new visitors, journeys', () => {
+  const now = new Date('2026-12-12T12:00:00Z');
+  const rows = [
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/', lang: 'en', session_id: 's1', visitor_id: 'v1', referrer: '/projects', meta: { is_new_visitor: 1 }, utm: {}, device: { screen: 390 }, element: {} },
+    { created_at: '2026-12-12T10:01:00Z', event_type: 'click', event_name: 'click', path: '/', lang: 'en', session_id: 's1', visitor_id: 'v1', referrer: '', meta: {}, utm: {}, device: {}, element: { section: 'hero', href: '/projects' } },
+    { created_at: '2026-12-12T10:02:00Z', event_type: 'page_view', event_name: 'page_view', path: '/projects', lang: 'en', session_id: 's1', visitor_id: 'v1', referrer: '', meta: {}, utm: {}, device: {}, element: {} },
+    { created_at: '2026-12-12T11:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/', lang: 'en', session_id: 's2', visitor_id: 'v2', referrer: '', meta: {}, utm: {}, device: {}, element: {} },
+  ];
+  const stats = aggregateEvents(rows, { days: 1, now });
+  assert.deepEqual(stats.topReferrers.find((r) => r.label === '(internal)'), { label: '(internal)', count: 1 });
+  assert.equal(stats.viewsPerSession, 1.5);
+  assert.equal(stats.bounceRate, 50);
+  assert.equal(stats.engagedSessions, 1);
+  assert.equal(stats.newVisitors, 1);
+  assert.equal(stats.returningVisitors, 1);
+  assert.deepEqual(stats.topExitPages[0], { label: '/', count: 1 });
+  assert.equal(stats.recentSessions[0].pages.join(','), '/');
+  assert.equal(stats.screenSizes[0].label, '390px');
+});
+
+test('audit: /cv records own-collector row; GA ranges are true 7/28 days', async () => {
+  const cv = await readFile(new URL('../../netlify/functions/cv.mjs', import.meta.url), 'utf8');
+  assert.ok(cv.includes('recordCvDownload'), 'cv function records own analytics');
+  assert.ok(cv.includes("method: 'cv_link'"));
+  const ga = await readFile(new URL('../../netlify/functions/ga-history.mjs', import.meta.url), 'utf8');
+  assert.ok(ga.includes("summary('6daysAgo')") && ga.includes("summary('27daysAgo')"));
+  assert.ok(!ga.includes("'28daysAgo'") && !ga.includes("'7daysAgo'"));
 });

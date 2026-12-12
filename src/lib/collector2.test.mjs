@@ -1,0 +1,370 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  collectorSnapshot,
+  collectCustomEvent,
+  collectPageView,
+  crossedMilestones,
+  dropPendingCollector,
+  endPageEngagement,
+  enqueuePendingEvent,
+  flushCollector,
+  prepareCollector,
+  scrollPercent,
+  setCollectorEnabled,
+  startCollector,
+  visibleEngagementMs,
+} from './collector.js';
+import {
+  cleanGaParams,
+  dropPendingGaEvents,
+  flushPendingGaEvents,
+  pendingGaEventCount,
+  setGaEnabled,
+  trackEvent,
+} from './analytics.js';
+import {
+  ANALYTICS_CONSENT_KEY,
+  consentFromStorageEvent,
+  parseConsentValue,
+  readConsent,
+  shouldLoadAnalytics,
+  storeConsent,
+} from './privacy.mjs';
+
+test('scrollPercent: scrollable progress, short pages, degenerate input', () => {
+  assert.equal(scrollPercent(0, 1000, 2000), 0);
+  assert.equal(scrollPercent(250, 1000, 2000), 25);
+  assert.equal(scrollPercent(1000, 1000, 2000), 100);
+  assert.equal(scrollPercent(5000, 1000, 2000), 100, 'overscroll clamps');
+  assert.equal(scrollPercent(-50, 1000, 2000), 0, 'negative clamps');
+  assert.equal(scrollPercent(0, 1000, 800), 100, 'page fits viewport: fully seen');
+  assert.equal(scrollPercent(0, 1000, 0), 0, 'no document height: no guess');
+  assert.equal(scrollPercent(undefined, undefined, undefined), 0);
+});
+
+test('crossedMilestones fires each threshold once per page', () => {
+  assert.deepEqual(crossedMilestones(24, new Set()), []);
+  assert.deepEqual(crossedMilestones(25, new Set()), [25]);
+  assert.deepEqual(crossedMilestones(80, new Set([25, 50])), [75]);
+  assert.deepEqual(crossedMilestones(95, [25, 50, 75, 90]), []);
+  assert.deepEqual(crossedMilestones(100, new Set()), [25, 50, 75, 90]);
+});
+
+test('visibleEngagementMs sums visible segments and caps at an hour', () => {
+  assert.equal(visibleEngagementMs(1000, 5000, 8000), 4000);
+  assert.equal(visibleEngagementMs(1000, null, 8000), 1000, 'hidden: no live time');
+  assert.equal(visibleEngagementMs(0, 8000, 5000), 0, 'clock skew never negative');
+  assert.equal(visibleEngagementMs(90_000_000, null, 0), 3_600_000, 'matches track endpoint cap');
+});
+
+test('enqueuePendingEvent caps the queue and preserves page views', () => {
+  const queue = [{ event_type: 'page_view', event_name: 'page_view' }];
+  for (let i = 0; i < 60; i += 1) enqueuePendingEvent(queue, { event_type: 'click', i }, 50);
+  assert.equal(queue.length, 50);
+  assert.equal(queue[0].event_type, 'page_view', 'early page view survives a click burst');
+  assert.equal(queue.at(-1).i, 59, 'newest events are kept');
+  const views = Array.from({ length: 3 }, (_, i) => ({ event_type: 'page_view', i }));
+  enqueuePendingEvent(views, { event_type: 'page_view', i: 3 }, 3);
+  assert.deepEqual(views.map((v) => v.i), [1, 2, 3], 'all page views: oldest evicted');
+});
+
+test('consent parsing, storage events and owner-switch semantics', () => {
+  assert.equal(parseConsentValue('granted'), 'granted');
+  assert.equal(parseConsentValue('denied'), 'denied');
+  assert.equal(parseConsentValue('yes'), null);
+  assert.equal(parseConsentValue(null), null);
+
+  assert.deepEqual(
+    consentFromStorageEvent({ key: ANALYTICS_CONSENT_KEY, newValue: 'denied' }),
+    { changed: true, consent: 'denied' },
+    'revocation in another tab is seen',
+  );
+  assert.deepEqual(
+    consentFromStorageEvent({ key: ANALYTICS_CONSENT_KEY, newValue: null }),
+    { changed: true, consent: null },
+    'key removal means not chosen again',
+  );
+  assert.deepEqual(
+    consentFromStorageEvent({ key: null, newValue: null }),
+    { changed: true, consent: null },
+    'localStorage.clear() in another tab counts',
+  );
+  assert.equal(consentFromStorageEvent({ key: 'other', newValue: 'denied' }).changed, false);
+
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  assert.equal(storeConsent('granted', storage), 'granted');
+  assert.equal(storeConsent('maybe', storage), null, 'invalid choice stores nothing');
+  assert.equal(readConsent(storage), 'granted', 'previous choice untouched by invalid store');
+
+  // Owner switch off: analytics always on, stored denial ignored.
+  // Owner switch on: denial/undecided stops it, grant allows it.
+  assert.equal(shouldLoadAnalytics({ consentRequired: false, consent: 'denied' }), true);
+  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: 'denied' }), false);
+  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: null }), false);
+  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: 'granted' }), true);
+});
+
+test('cleanGaParams drops personal data, bad keys and non-finite numbers', () => {
+  assert.deepEqual(
+    cleanGaParams({
+      method: ' email ',
+      note: 'a@b.com',
+      phone: '+20 100 123 4567',
+      count: 3,
+      ratio: Number.NaN,
+      infinite: Number.POSITIVE_INFINITY,
+      flag: true,
+      'bad-key': 'x',
+      nested: { a: 1 },
+      empty: '  ',
+    }),
+    { method: 'email', count: 3, flag: true },
+  );
+});
+
+test('layout wires the gate: prepare, storage revocation, GA disable, flush', async () => {
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  assert.ok(layout.includes('prepareCollector(isAnalyticsExcludedPath)'), 'early capture armed on mount');
+  assert.ok(layout.includes("window.addEventListener('storage', onStorage)"), 'cross-tab consent changes heard');
+  assert.ok(layout.includes('consentFromStorageEvent(event)'), 'storage events parsed via privacy helper');
+  assert.ok(layout.includes('dropPendingCollector()'), 'pending dropped when gate fails');
+  assert.ok(layout.includes('setCollectorEnabled(false)'), 'collector disabled on revocation');
+  assert.ok(layout.includes('setGaEnabled(false)'), 'GA queue disabled on revocation');
+  assert.ok(layout.includes("window.gtag('consent', 'update', { analytics_storage: 'denied' })"), 'GA consent denied');
+  assert.ok(layout.includes("window.gtag('consent', 'update', { analytics_storage: 'granted' })"), 'GA consent granted');
+  assert.ok(layout.includes('window[`ga-disable-${disableGaId}`] = true'), 'ga-disable set on revocation');
+  assert.ok(layout.includes('window[`ga-disable-${gaId}`] = false'), 'ga-disable cleared on grant');
+  assert.ok(layout.includes('flushPendingGaEvents()'), 'pending GA events flushed after init');
+  assert.ok(layout.includes('endPageEngagement()'), 'engagement finished entering excluded routes');
+  assert.ok(layout.includes('confirmed: false'), 'pending view distinguished from confirmed');
+  assert.ok(layout.includes('gaCountedRef'), 'GA route counted once across revoke/re-grant');
+});
+
+// One sequential journey through the singleton state machines:
+// pending -> active -> disabled -> re-enabled, with a fake browser.
+test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', async () => {
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    dateNow: Date.now,
+  };
+  let now = 1_700_000_000_000;
+  Date.now = () => now;
+
+  const storageData = new Map();
+  const localStorage = {
+    getItem: (k) => storageData.get(k) ?? null,
+    setItem: (k, v) => storageData.set(k, String(v)),
+  };
+  const listeners = { window: new Map(), document: new Map() };
+  const addListener = (bucket) => (type, fn) => {
+    if (!listeners[bucket].has(type)) listeners[bucket].set(type, []);
+    listeners[bucket].get(type).push(fn);
+  };
+  const dispatch = (bucket, type, event = {}) => {
+    for (const fn of listeners[bucket].get(type) || []) fn({ type, ...event });
+  };
+  const beacons = [];
+  const gtagCalls = [];
+
+  const setGlobal = (key, value) => Object.defineProperty(globalThis, key, {
+    value, configurable: true, writable: true,
+  });
+  setGlobal('window', {
+    location: { pathname: '/', search: '?utm_source=test', href: 'https://moatazz.site/?utm_source=test' },
+    localStorage,
+    screen: { width: 390 },
+    innerHeight: 1000,
+    scrollY: 0,
+    setTimeout,
+    clearTimeout,
+    addEventListener: addListener('window'),
+    requestAnimationFrame: (cb) => { cb(); return 1; },
+  });
+  setGlobal('document', {
+    referrer: 'https://www.google.com/search?q=secret',
+    title: 'Home',
+    visibilityState: 'visible',
+    documentElement: { scrollHeight: 2000, clientHeight: 1000 },
+    body: { scrollHeight: 2000 },
+    addEventListener: addListener('document'),
+  });
+  setGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile',
+    sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; },
+  });
+  const sentEvents = async () => {
+    const events = [];
+    for (const { blob } of beacons.splice(0)) events.push(...JSON.parse(await blob.text()));
+    return events;
+  };
+  const isExcluded = (path) => path.startsWith('/admin') || path.startsWith('/login');
+
+  try {
+    // --- pending: capture everything, send nothing, store nothing ---
+    assert.equal(prepareCollector(isExcluded), 'pending');
+    assert.equal(collectPageView('/?utm_source=test', 'Home'), true);
+    assert.equal(collectPageView('/?utm_source=test', 'Home'), false, 'duplicate view suppressed');
+    assert.equal(collectCustomEvent('generate_lead', { method: 'contact_form', scroll_pct: 999 }), true);
+    const section = { getAttribute: () => 'hero', id: '', tagName: 'SECTION' };
+    const link = {
+      tagName: 'A',
+      innerText: 'WhatsApp +20 11 3378 9572',
+      getAttribute: (name) => (name === 'href' ? 'https://wa.me/201133789572' : null),
+      closest: () => section,
+    };
+    dispatch('document', 'click', { button: 0, target: { closest: () => link } });
+    // GA has no gtag yet: the event queues instead of being lost, and
+    // the collector queues its copy too. page_view via trackEvent is
+    // refused so the early queue can never double-count a view.
+    assert.equal(trackEvent('contact_click', { method: 'email', location: 'hero', note: 'a@b.com' }), true);
+    assert.equal(trackEvent('page_view', { page_path: '/' }), false);
+    assert.equal(pendingGaEventCount(), 1);
+
+    window.scrollY = 500; // 50% of the 1000px scrollable distance
+    dispatch('window', 'scroll');
+    dispatch('window', 'scroll'); // milestones fire once each
+    now += 5000;
+    document.visibilityState = 'hidden';
+    dispatch('document', 'visibilitychange');
+    now += 60_000; // hidden time must not count as engagement
+    document.visibilityState = 'visible';
+    dispatch('document', 'visibilitychange');
+    now += 3000;
+
+    assert.equal(beacons.length, 0, 'nothing sent while pending');
+    assert.equal(storageData.size, 0, 'no visitor/session id stored before the gate passes');
+    assert.equal(collectorSnapshot().mode, 'pending');
+    assert.ok(collectorSnapshot().pending >= 6);
+
+    // --- gate passes: pending flushes with identity attached ---
+    assert.equal(startCollector(isExcluded), 'active');
+    const flushed = await sentEvents();
+    assert.deepEqual(
+      flushed.map((e) => e.event_name),
+      ['page_view', 'generate_lead', 'click', 'contact_click', 'scroll_depth', 'scroll_depth', 'page_engagement'],
+    );
+    assert.equal(flushed[0].meta.is_new_visitor, 1);
+    assert.equal(flushed[0].utm.utm_source, 'test');
+    assert.equal(flushed[0].referrer, 'https://www.google.com/search', 'referrer query dropped');
+    assert.ok(flushed[0].visitor_id && flushed[0].session_id, 'identity added at flush time');
+    assert.equal(flushed[1].meta.scroll_pct, 100, 'numeric meta clamped');
+    assert.equal(flushed[2].element.href, 'https://wa.me', 'phone number never stored');
+    assert.ok(!JSON.stringify(flushed).includes('3378'), 'no phone digits anywhere');
+    assert.deepEqual(flushed.slice(4, 6).map((e) => e.meta.scroll_pct), [25, 50]);
+    assert.equal(flushed[6].meta.engagement_ms, 5000, 'hidden segment: visible time only');
+    assert.equal(flushed[6].meta.scroll_pct, 50, 'max scroll carried');
+    assert.ok(flushed[6].meta.view_id, 'segment tied to its page-view instance');
+    assert.equal(typeof flushed[6].meta.client_ts, 'number', 'client event time stamped');
+
+    // --- GA pending flush: kept without gtag, sent once with it ---
+    assert.equal(flushPendingGaEvents(), 0, 'no gtag: queue kept');
+    assert.equal(pendingGaEventCount(), 1);
+    window.gtag = (...args) => gtagCalls.push(args);
+    assert.equal(flushPendingGaEvents(), 1);
+    assert.deepEqual(gtagCalls, [['event', 'contact_click', { method: 'email', location: 'hero', page_path: '/' }]]);
+    assert.equal(flushPendingGaEvents(), 0, 'second flush sends nothing');
+
+    // --- route change: previous engagement segment, then new view ---
+    window.location = { pathname: '/projects', search: '', href: 'https://moatazz.site/projects' };
+    window.scrollY = 0;
+    assert.equal(collectPageView('/projects', 'Projects'), true);
+    assert.equal(flushCollector() > 0, true);
+    const navEvents = await sentEvents();
+    assert.deepEqual(navEvents.map((e) => e.event_name), ['page_engagement', 'page_view']);
+    assert.equal(navEvents[0].path, '/', 'engagement belongs to the page left');
+    assert.equal(navEvents[0].meta.engagement_ms, 3000, 'second segment sums with the first');
+    assert.equal(navEvents[0].meta.scroll_pct, 50);
+
+    // Milestones reset per page view.
+    window.scrollY = 750;
+    dispatch('window', 'scroll');
+    window.scrollY = 900;
+    dispatch('window', 'scroll');
+    flushCollector();
+    const scrollEvents = await sentEvents();
+    assert.deepEqual(scrollEvents.map((e) => e.meta.scroll_pct), [25, 50, 75, 90]);
+
+    // --- revocation: queues dropped, capture stops, GA stops ---
+    assert.equal(collectCustomEvent('contact_click', { method: 'email' }), true);
+    assert.equal(collectorSnapshot().queued, 1);
+    assert.equal(setCollectorEnabled(false), 'disabled');
+    assert.equal(collectorSnapshot().queued, 0, 'unsent queue dropped on revocation');
+    assert.equal(collectCustomEvent('contact_click', { method: 'email' }), false);
+    assert.equal(collectPageView('/projects', 'Projects'), false);
+    dispatch('document', 'click', { button: 0, target: { closest: () => link } });
+    dispatch('window', 'scroll');
+    assert.equal(flushCollector(), 0);
+    assert.equal(beacons.length, 0, 'nothing captured or sent while disabled');
+
+    delete window.gtag;
+    assert.equal(trackEvent('social_click', { network: 'github' }), true, 'GA queues while enabled');
+    assert.equal(setGaEnabled(false), false);
+    assert.equal(pendingGaEventCount(), 0, 'pending GA dropped on revocation');
+    assert.equal(trackEvent('social_click', { network: 'github' }), false, 'GA disabled: no queueing');
+    assert.equal(setGaEnabled(true), true);
+    window.gtag = (...args) => gtagCalls.push(args);
+    assert.equal(trackEvent('social_click', { network: 'github' }), true);
+    assert.deepEqual(gtagCalls.at(-1), ['event', 'social_click', { network: 'github' }]);
+
+    // --- re-grant on the same route: timing resumes, no second view ---
+    now += 10_000; // time while revoked must not count
+    assert.equal(setCollectorEnabled(true), 'active');
+    assert.equal(beacons.length, 0, 're-grant alone sends no page view');
+    window.scrollY = 900;
+    dispatch('window', 'scroll'); // milestones were discarded with revocation
+    now += 2000;
+    assert.equal(endPageEngagement(), true);
+    const resumed = await sentEvents();
+    assert.deepEqual(
+      resumed.map((e) => e.event_name),
+      ['scroll_depth', 'scroll_depth', 'scroll_depth', 'scroll_depth', 'page_engagement'],
+    );
+    assert.equal(resumed.at(-1).meta.engagement_ms, 2000);
+    assert.equal(resumed.at(-1).meta.scroll_pct, 90, 'only post-grant visible time counts');
+
+    // --- pagehide/bfcache: frozen time between hide and restore ---
+    window.scrollY = 0;
+    assert.equal(collectPageView('/projects', 'Projects'), true);
+    now += 1000;
+    dispatch('window', 'pagehide');
+    const hidden = await sentEvents();
+    assert.deepEqual(hidden.map((e) => e.event_name), ['page_view', 'page_engagement']);
+    assert.equal(hidden[1].meta.engagement_ms, 1000);
+    now += 60_000; // frozen in bfcache: must not count
+    dispatch('window', 'pageshow');
+    now += 500;
+    assert.equal(endPageEngagement(), true);
+    const restored = await sentEvents();
+    assert.deepEqual(restored.map((e) => e.event_name), ['page_engagement']);
+    assert.equal(restored[0].meta.engagement_ms, 500);
+
+    // --- excluded paths never record, even while active ---
+    window.location = { pathname: '/admin/analytics', search: '', href: 'https://moatazz.site/admin/analytics' };
+    assert.equal(collectPageView('/admin/analytics', 'Admin'), false);
+    assert.equal(collectCustomEvent('contact_click', { method: 'email' }), false);
+    dispatch('document', 'click', { button: 0, target: { closest: () => link } });
+    assert.equal(collectorSnapshot().queued, 0);
+    assert.equal(dropPendingCollector(), 0, 'no pending left in active mode');
+
+    // GA pending cap: oldest evicted, drop reports the count.
+    delete window.gtag;
+    window.location = { pathname: '/', search: '', href: 'https://moatazz.site/' };
+    for (let i = 0; i < 55; i += 1) trackEvent('contact_click', { method: 'email', location: `l${i}` });
+    assert.equal(pendingGaEventCount(), 50);
+    assert.equal(dropPendingGaEvents(), 50);
+    flushCollector(); // drain collector copies of those clicks
+    await sentEvents();
+  } finally {
+    Date.now = previous.dateNow;
+    for (const key of ['window', 'document', 'navigator']) {
+      if (previous[key] === undefined) delete globalThis[key];
+      else globalThis[key] = previous[key];
+    }
+    setGaEnabled(true);
+  }
+});
