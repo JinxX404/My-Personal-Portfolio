@@ -7,6 +7,11 @@
  * enrolled factor, and require the 6-digit authenticator code when a verified
  * TOTP factor exists. Admin access is granted only at AAL2.
  *
+ * Enrollment lives in the admin Settings "Security" tab: enrollTotp starts a
+ * factor (QR code + secret), verifyTotpCode confirms it, unenrollTotp removes
+ * it. Supabase enrollment is in-app only — there is no dashboard button that
+ * enrolls a factor for an app user.
+ *
  * Everything here takes the client as a parameter (supabase-js shape) so the
  * flow is testable with a fake client; nothing here reads a real session.
  */
@@ -69,4 +74,96 @@ export async function verifyTotpCode(client, factorId, code) {
   } catch (error) {
     return { success: false, error: error?.message || 'verification failed' };
   }
+}
+
+/** Every TOTP factor in mfa.listFactors() data (verified and unverified). */
+export function totpFactors(factors) {
+  return Array.isArray(factors?.totp) ? factors.totp : [];
+}
+
+/**
+ * Where enrollment stands for a factor list: 'verified' when a usable factor
+ * exists, 'unverified' when a setup was started but never confirmed (its QR
+ * code and secret cannot be shown again — it can only be discarded and
+ * restarted), 'none' otherwise.
+ */
+export function enrollmentState(factors) {
+  const list = Array.isArray(factors) ? factors : totpFactors(factors);
+  if (list.some((factor) => factor?.status === 'verified')) return 'verified';
+  if (list.length > 0) return 'unverified';
+  return 'none';
+}
+
+/**
+ * List the account's TOTP factors for the enrollment screen. Unlike
+ * mfaStatus this surfaces failures, so the screen can say the state could
+ * not be read instead of wrongly offering setup. Returns
+ * { success: true, factors, currentLevel } or { success: false, error }.
+ */
+export async function listTotpFactors(client) {
+  try {
+    const { data, error } = await client.auth.mfa.listFactors();
+    if (error) return { success: false, error: error.message };
+    const { data: aal } = client.auth.mfa.getAuthenticatorAssuranceLevel();
+    return {
+      success: true,
+      factors: totpFactors(data),
+      currentLevel: aal?.currentLevel ?? null,
+    };
+  } catch (error) {
+    return { success: false, error: error?.message || 'could not read MFA factors' };
+  }
+}
+
+/**
+ * Start TOTP enrollment. Returns { success: true, factorId, qrCode, secret,
+ * uri } — show the QR code (or the secret for manual entry), then confirm
+ * with verifyTotpCode. The factor stays unverified, and unusable for
+ * sign-in, until that code checks out.
+ */
+export async function enrollTotp(client, friendlyName = 'Authenticator app') {
+  try {
+    const { data, error } = await client.auth.mfa.enroll({
+      factorType: 'totp',
+      friendlyName,
+    });
+    if (error) return { success: false, error: error.message };
+    return {
+      success: true,
+      factorId: data.id,
+      qrCode: data.totp?.qr_code || '',
+      secret: data.totp?.secret || '',
+      uri: data.totp?.uri || '',
+    };
+  } catch (error) {
+    return { success: false, error: error?.message || 'enrollment failed' };
+  }
+}
+
+/**
+ * Remove a factor, verified or not. Supabase only allows removing a verified
+ * factor from an AAL2 session, which the admin panel already requires once a
+ * factor exists. Returns { success: true } or { success: false, error }.
+ */
+export async function unenrollTotp(client, factorId) {
+  if (!factorId) return { success: false, error: 'missing factor' };
+  try {
+    const { error } = await client.auth.mfa.unenroll({ factorId });
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error?.message || 'could not remove the factor' };
+  }
+}
+
+/**
+ * An <img> src for the enroll QR code. Supabase returns the QR code as raw
+ * SVG markup that needs a data-URI prefix; a value that already is a data
+ * URI passes through unchanged.
+ */
+export function qrCodeSrc(qrCode) {
+  const value = String(qrCode || '').trim();
+  if (!value) return '';
+  if (value.startsWith('data:')) return value;
+  return `data:image/svg+xml;utf-8,${encodeURIComponent(value)}`;
 }

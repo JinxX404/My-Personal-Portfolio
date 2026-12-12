@@ -8,18 +8,46 @@ import {
   needsMfaChallenge,
   mfaStatus,
   verifyTotpCode,
+  totpFactors,
+  enrollmentState,
+  listTotpFactors,
+  enrollTotp,
+  unenrollTotp,
+  qrCodeSrc,
 } from './mfa.mjs';
 import { messages } from '../i18n/messages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, challengeError = null } = {}) {
+function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, challengeError = null, enrollData = null, enrollError = null, unenrollError = null, listError = null } = {}) {
   const calls = [];
   return {
     calls,
     auth: {
       mfa: {
-        listFactors: async () => ({ data: factors, error: null }),
+        listFactors: async () => {
+          calls.push(['listFactors']);
+          if (listError) return { data: null, error: listError };
+          return { data: factors, error: null };
+        },
+        enroll: async (args) => {
+          calls.push(['enroll', args]);
+          if (enrollError) return { data: null, error: enrollError };
+          return {
+            data: enrollData || {
+              id: 'factor-new',
+              type: 'totp',
+              friendly_name: args.friendlyName,
+              totp: { qr_code: '<svg></svg>', secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/x' },
+            },
+            error: null,
+          };
+        },
+        unenroll: async (args) => {
+          calls.push(['unenroll', args]);
+          if (unenrollError) return { data: null, error: unenrollError };
+          return { data: { id: args.factorId }, error: null };
+        },
         getAuthenticatorAssuranceLevel: () => ({ data: aal, error: null }),
         challenge: async ({ factorId }) => {
           calls.push(['challenge', factorId]);
@@ -134,6 +162,165 @@ test('the MFA copy exists in English and Arabic', () => {
     'mfa.wrong',
     'mfa.verified',
     'mfa.differentAccount',
+  ]) {
+    assert.ok(messages.en[key], `missing EN ${key}`);
+    assert.ok(messages.ar[key], `missing AR ${key}`);
+  }
+});
+
+test('enrollmentState tells verified, unfinished, and no setup apart', () => {
+  assert.equal(enrollmentState([]), 'none');
+  assert.equal(enrollmentState(null), 'none');
+  assert.equal(enrollmentState([{ id: 'a', status: 'unverified' }]), 'unverified');
+  assert.equal(
+    enrollmentState([
+      { id: 'a', status: 'unverified' },
+      { id: 'b', status: 'verified' },
+    ]),
+    'verified',
+  );
+  // Also accepts the raw listFactors() shape.
+  assert.equal(enrollmentState({ totp: [{ id: 'b', status: 'verified' }] }), 'verified');
+  assert.deepEqual(totpFactors({ totp: [{ id: 'a' }], phone: [{ id: 'p' }] }), [{ id: 'a' }]);
+  assert.deepEqual(totpFactors(null), []);
+});
+
+test('listTotpFactors returns every TOTP factor and the session level', async () => {
+  const client = fakeClient({
+    factors: {
+      totp: [
+        { id: 'old', status: 'unverified' },
+        { id: 'totp-1', status: 'verified' },
+      ],
+      phone: [{ id: 'phone-1', status: 'verified' }],
+    },
+    aal: { currentLevel: 'aal2', nextLevel: 'aal2' },
+  });
+  const result = await listTotpFactors(client);
+  assert.equal(result.success, true);
+  assert.deepEqual(result.factors.map((factor) => factor.id), ['old', 'totp-1']);
+  assert.equal(result.currentLevel, 'aal2');
+});
+
+test('listTotpFactors surfaces failures instead of pretending there is no factor', async () => {
+  const denied = fakeClient({ listError: { message: 'not allowed' } });
+  assert.deepEqual(await listTotpFactors(denied), { success: false, error: 'not allowed' });
+  const broken = { auth: { mfa: { listFactors: async () => { throw new Error('down'); } } } };
+  assert.deepEqual(await listTotpFactors(broken), { success: false, error: 'down' });
+});
+
+test('enrollTotp starts a TOTP factor and returns the QR code and secret', async () => {
+  const client = fakeClient({});
+  const result = await enrollTotp(client);
+  assert.deepEqual(result, {
+    success: true,
+    factorId: 'factor-new',
+    qrCode: '<svg></svg>',
+    secret: 'JBSWY3DPEHPK3PXP',
+    uri: 'otpauth://totp/x',
+  });
+  assert.deepEqual(client.calls, [
+    ['enroll', { factorType: 'totp', friendlyName: 'Authenticator app' }],
+  ]);
+});
+
+test('enrollTotp fails cleanly when Supabase refuses (e.g. duplicate name)', async () => {
+  const client = fakeClient({
+    enrollError: { message: 'A factor with the friendly name "Authenticator app" already exists' },
+  });
+  const result = await enrollTotp(client);
+  assert.equal(result.success, false);
+  assert.match(result.error, /already exists/);
+});
+
+test('a freshly enrolled factor is confirmed through challenge + verify', async () => {
+  const client = fakeClient({});
+  const enrolled = await enrollTotp(client);
+  const verified = await verifyTotpCode(client, enrolled.factorId, '654321');
+  assert.deepEqual(verified, { success: true });
+  assert.deepEqual(client.calls.slice(1), [
+    ['challenge', 'factor-new'],
+    ['verify', { factorId: 'factor-new', challengeId: 'ch-1', code: '654321' }],
+  ]);
+});
+
+test('unenrollTotp removes a factor and fails cleanly without an id or on refusal', async () => {
+  const client = fakeClient({});
+  assert.deepEqual(await unenrollTotp(client, 'totp-1'), { success: true });
+  assert.deepEqual(client.calls, [['unenroll', { factorId: 'totp-1' }]]);
+
+  assert.deepEqual(await unenrollTotp(client, null), { success: false, error: 'missing factor' });
+  assert.equal(client.calls.length, 1);
+
+  const refused = fakeClient({ unenrollError: { message: 'AAL2 required' } });
+  assert.deepEqual(await unenrollTotp(refused, 'totp-1'), {
+    success: false,
+    error: 'AAL2 required',
+  });
+});
+
+test('qrCodeSrc makes the raw SVG QR code usable as an image source', () => {
+  assert.equal(
+    qrCodeSrc('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+    `data:image/svg+xml;utf-8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"></svg>')}`,
+  );
+  assert.equal(qrCodeSrc('data:image/svg+xml;utf-8,%3Csvg%3E'), 'data:image/svg+xml;utf-8,%3Csvg%3E');
+  assert.equal(qrCodeSrc(''), '');
+  assert.equal(qrCodeSrc(null), '');
+});
+
+test('the Security tab wires enroll, verify, and unenroll into Settings', async () => {
+  const tab = await readFile(
+    join(root, 'src/pages/admin-dashboard/components/settings-tabs/SecuritySettingsTab.jsx'),
+    'utf8',
+  );
+  assert.match(tab, /enrollTotp\(supabase\)/);
+  assert.match(tab, /verifyTotpCode\(supabase, enrollment\.factorId, clean\)/);
+  assert.match(tab, /unenrollTotp\(supabase, confirmRemove\.id\)/);
+  assert.match(tab, /qrCodeSrc\(enrollment\.qrCode\)/);
+  assert.match(tab, /autoComplete="one-time-code"/);
+  assert.match(tab, /t\('mfa\.enroll\.setUp'\)/);
+  assert.match(tab, /t\('mfa\.enroll\.removeBody'\)/);
+
+  const settings = await readFile(
+    join(root, 'src/pages/admin-dashboard/components/SettingsManager.jsx'),
+    'utf8',
+  );
+  assert.match(settings, /id: 'security', label: 'Security'/);
+  assert.match(settings, /activeTab === 'security' && <SecuritySettingsTab \/>/);
+  // Account actions are not saved through Settings.
+  assert.match(settings, /!activeMeta\.account/);
+});
+
+test('the enrollment copy exists in English and Arabic', () => {
+  for (const key of [
+    'mfa.enroll.heading',
+    'mfa.enroll.intro',
+    'mfa.enroll.statusOn',
+    'mfa.enroll.statusOff',
+    'mfa.enroll.statusUnfinished',
+    'mfa.enroll.unfinishedBody',
+    'mfa.enroll.setUp',
+    'mfa.enroll.restart',
+    'mfa.enroll.discard',
+    'mfa.enroll.scanHint',
+    'mfa.enroll.qrAlt',
+    'mfa.enroll.secretLabel',
+    'mfa.enroll.copySecret',
+    'mfa.enroll.copied',
+    'mfa.enroll.copyFailed',
+    'mfa.enroll.cancel',
+    'mfa.enroll.done',
+    'mfa.enroll.otherSessions',
+    'mfa.enroll.addedOn',
+    'mfa.enroll.remove',
+    'mfa.enroll.removeTitle',
+    'mfa.enroll.removeBody',
+    'mfa.enroll.removed',
+    'mfa.enroll.discarded',
+    'mfa.enroll.loadFailed',
+    'mfa.enroll.failed',
+    'mfa.enroll.loading',
   ]) {
     assert.ok(messages.en[key], `missing EN ${key}`);
     assert.ok(messages.ar[key], `missing AR ${key}`);
