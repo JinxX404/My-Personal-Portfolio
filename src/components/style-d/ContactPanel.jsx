@@ -70,7 +70,7 @@ const ContactPanel = ({ open, onClose }) => {
       setFields({ name: '', email: '', subject: '', message: '', turnstileToken: '' });
       // Only after the server confirms the message was saved: a failed
       // Turnstile check or send error must not count as a lead.
-      trackEvent('generate_lead', { method: 'contact_form', language: lang });
+      trackEvent('generate_lead', { method: 'contact_form', language: lang, location: 'contact_form' });
       return;
     }
     setStatus('idle');

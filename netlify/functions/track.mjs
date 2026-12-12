@@ -35,12 +35,17 @@ const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
 // clean() and get blanked, silently undercounting visitors/sessions.
 function cleanId(value) {
   if (typeof value !== 'string') return '';
+  // An id smuggling an email/phone is PII with symbols stripped, not
+  // an id: generated ids never contain @, + or spaces, and are never
+  // a bare 10+ digit number.
+  if (/[@+\s]/.test(value) || /^\d{10,}$/.test(value.trim())) return '';
   return value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
 
 function clean(value, max) {
   if (typeof value !== 'string') return '';
   const stripped = value
+    .replace(/[<>"'`\\]/g, ' ')
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
     .replace(/(?:\+\d[\d\s().-]{6,}\d|\b\d{10,}\b)/g, ' ');
   const trimmed = stripped.replace(/\s+/g, ' ').trim().slice(0, max);
@@ -56,6 +61,10 @@ function cleanUrlPath(value, max = 300) {
   if (typeof value !== 'string') return '';
   return value
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')
+    // Phone-shaped path segments (+2010..., 10+ bare digits) are PII;
+    // uuid segments contain hyphens/letters and survive.
+    .replace(/(?<![\w-])\+\d[\d-]{6,}\d(?![\w-])/g, '')
+    .replace(/(?<![\w-])\d{10,}(?![\w-])/g, '')
     .replace(/[\s<>"'`\\]/g, '')
     .slice(0, max);
 }
@@ -66,8 +75,8 @@ export function cleanHref(value) {
   if (value.startsWith('#')) {
     return value.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
   }
-  if (value.startsWith('mailto:')) return 'mailto:';
-  if (value.startsWith('tel:')) return 'tel:';
+  if (/^mailto:/i.test(value.trim())) return 'mailto:';
+  if (/^tel:/i.test(value.trim())) return 'tel:';
   // Only http(s)/same-site paths survive; query+hash are dropped so
   // tokens/emails in URLs are never stored, and javascript:/data:
   // hrefs cannot reach the dashboard. wa.me/<phone> collapses to origin.
@@ -121,12 +130,15 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
       // tags (live-verify-20261212 -> live-verify-). Emails/markup only.
       const tag = typeof raw === 'string'
         ? raw.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ').replace(/[<>"'`\\]/g, '')
+          .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
           .replace(/\s+/g, ' ').trim().slice(0, 100)
         : '';
       if (tag) out[key] = tag;
     } else if (key === 'file_name') {
       const name = typeof raw === 'string'
-        ? raw.replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
+        ? raw.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+          .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
+          .replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
         : '';
       if (name) out[key] = name;
     } else if (key === 'href') {
@@ -150,8 +162,23 @@ const BROWSER_RULES = [
   [/TikTok|musical_ly|BytedanceWebview|\btrill_/i, 'TikTok (in-app)'],
   [/LinkedInApp/i, 'LinkedIn (in-app)'],
   [/Twitter for (iPhone|iPad|Android)/i, 'X (in-app)'],
+  [/Snapchat\//i, 'Snapchat (in-app)'],
+  [/Pinterest/i, 'Pinterest (in-app)'],
+  [/Reddit\//i, 'Reddit (in-app)'],
+  [/Discord\//i, 'Discord (in-app)'],
+  [/ChatGPT\//i, 'ChatGPT (in-app)'],
+  [/Perplexity\//i, 'Perplexity (in-app)'],
+  [/\bGSA\//i, 'Google app (in-app)'],
+  [/Teams\//i, 'Teams (in-app)'],
+  [/Slack\//i, 'Slack (in-app)'],
   // Chromium-based browsers that embed Chrome/ in their UA.
   [/SamsungBrowser/i, 'Samsung Internet'],
+  [/Ecosia\//i, 'Ecosia'],
+  [/Orion\//i, 'Orion'],
+  [/Comet\//i, 'Comet'],
+  [/\bDia\//i, 'Dia'],
+  [/VivoBrowser/i, 'Vivo Browser'],
+  [/HeyTapBrowser/i, 'HeyTap Browser'],
   [/DuckDuckGo|Ddg\//i, 'DuckDuckGo'],
   [/YaBrowser|Yandex/i, 'Yandex'],
   [/Vivaldi/i, 'Vivaldi'],
@@ -166,7 +193,7 @@ const BROWSER_RULES = [
   [/QQBrowser/i, 'QQ Browser'],
   [/Whale\//i, 'Naver Whale'],
   [/Silk\//i, 'Amazon Silk'],
-  [/EdgA\/|EdgiOS\/|Edg\//i, 'Edge'],
+  [/EdgA\/|EdgiOS\/|Edg\/|Edge\//i, 'Edge'],
   [/OPR\/|Opera|OPT\//i, 'Opera'],
   [/FxiOS|Firefox\//i, 'Firefox'],
   [/Chromium\//i, 'Chromium'],
@@ -190,13 +217,20 @@ from Brave read as Chrome; client-collected rows detect it properly. */
 export function deviceFromUserAgent(userAgent = '') {
   const ua = String(userAgent || '');
   return {
-    type: /ipad|tablet/i.test(ua) ? 'tablet' : /mobi|android|iphone/i.test(ua) ? 'mobile' : 'desktop',
+    type: /smart-tv|smarttv|hbbtv/i.test(ua) ? 'tv'
+      : /ipad|tablet/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua)) ? 'tablet'
+        : /mobi|android|iphone/i.test(ua) ? 'mobile' : 'desktop',
     browser: browserFromUserAgent(ua),
-    os: /windows/i.test(ua) ? 'Windows'
-      : /android/i.test(ua) ? 'Android'
-        : /iphone|ipad|ios/i.test(ua) ? 'iOS'
-          : /mac os/i.test(ua) ? 'macOS'
-            : /linux/i.test(ua) ? 'Linux' : 'Other',
+    os: /\bCrOS\b/i.test(ua) ? 'ChromeOS'
+      : /kaios/i.test(ua) ? 'KaiOS'
+        : /harmonyos/i.test(ua) ? 'HarmonyOS'
+          : /tizen/i.test(ua) ? 'Tizen'
+            : /playstation/i.test(ua) ? 'PlayStation'
+              : /windows/i.test(ua) ? 'Windows'
+                : /android/i.test(ua) ? 'Android'
+                  : /iphone|ipad|\bios\b/i.test(ua) ? 'iOS'
+                    : /mac os/i.test(ua) ? 'macOS'
+                      : /linux/i.test(ua) ? 'Linux' : 'Other',
   };
 }
 
@@ -459,7 +493,7 @@ const rateLimiter = createRateLimiter();
 /** Normalize a client path; '' when it is not a same-site path at all. */
 function cleanPath(value) {
   if (typeof value !== 'string') return '';
-  const raw = value.split(/[?#]/)[0].trim();
+  const raw = value.split(/[?#]/)[0].trim().replace(/\\/g, '/');
   if (!raw || raw.includes('://') || raw.startsWith('//')) return '';
   const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
   // /projects/ is /projects; one page must not split into two rows.
@@ -483,7 +517,9 @@ function isExcludedPath(path) {
   } catch {
     // Keep the raw path; the matching below still applies.
   }
-  const normalized = decoded.replace(/\/{2,}/g, '/').toLowerCase().replace(/\/+$/, '');
+  const normalized = decoded.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+    .replace(/\/\.\.(?=\/|$)/g, '').replace(/\/\.(?=\/|$)/g, '')
+    .toLowerCase().replace(/\/+$/, '');
   const base = normalized.startsWith('/ar/') ? normalized.slice(3) : normalized;
   return EXCLUDED_PREFIXES.some((prefix) => base === `/${prefix}` || base.startsWith(`/${prefix}/`));
 }

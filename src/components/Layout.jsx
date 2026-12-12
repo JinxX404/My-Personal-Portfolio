@@ -260,10 +260,14 @@ const Layout = ({ children }) => {
   // not marked counted, so granting there sends it exactly once.
   useEffect(() => {
     if (analyticsOff || !analyticsAllowed) {
+      pageViewTrackerRef.current.noteRoute(route);
       if (gaCountedRef.current !== route) gaCountedRef.current = '';
       return;
     }
-    if (!gaId || typeof window.gtag !== 'function') return;
+    if (!gaId || typeof window.gtag !== 'function') {
+      pageViewTrackerRef.current.noteRoute(route);
+      return;
+    }
     if (gaCountedRef.current === route) return;
     const shouldSend = pageViewTrackerRef.current.shouldSend(route);
     gaCountedRef.current = route;

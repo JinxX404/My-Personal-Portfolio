@@ -71,13 +71,13 @@ export function sanitizeHref(href) {
   if (href.startsWith('#')) {
     return href.replace(/[^\p{L}\p{N}\-_:.#]/gu, '').slice(0, 100);
   }
-  if (href.startsWith('mailto:')) return 'mailto:';
-  if (href.startsWith('tel:')) return 'tel:';
+  if (/^mailto:/i.test(href.trim())) return 'mailto:';
+  if (/^tel:/i.test(href.trim())) return 'tel:';
   try {
     const url = new URL(href, 'https://moatazz.site');
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
     // wa.me/<phone> and api.whatsapp.com/send?phone= embed the number.
-    if (url.hostname === 'wa.me' || url.hostname.endsWith('whatsapp.com')) return url.origin;
+    if (url.hostname === 'wa.me' || url.hostname === 'whatsapp.com' || url.hostname.endsWith('.whatsapp.com')) return url.origin;
     if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
       return url.pathname.slice(0, 300);
     }
@@ -97,6 +97,7 @@ export function parseUtm(search = '') {
       // live-verify-). Strip emails/markup only, keep digits/dashes.
       const value = String(params.get(key) || '')
         .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, ' ')
+        .replace(/\+\d[\d\s().-]{6,}\d/g, ' ')
         .replace(/[<>"'`\\]/g, '')
         .replace(/\s+/g, ' ').trim().slice(0, 100);
       if (value) utm[key] = value;
@@ -116,8 +117,23 @@ const BROWSER_RULES = [
   [/TikTok|musical_ly|BytedanceWebview|\btrill_/i, 'TikTok (in-app)'],
   [/LinkedInApp/i, 'LinkedIn (in-app)'],
   [/Twitter for (iPhone|iPad|Android)/i, 'X (in-app)'],
+  [/Snapchat\//i, 'Snapchat (in-app)'],
+  [/Pinterest/i, 'Pinterest (in-app)'],
+  [/Reddit\//i, 'Reddit (in-app)'],
+  [/Discord\//i, 'Discord (in-app)'],
+  [/ChatGPT\//i, 'ChatGPT (in-app)'],
+  [/Perplexity\//i, 'Perplexity (in-app)'],
+  [/\bGSA\//i, 'Google app (in-app)'],
+  [/Teams\//i, 'Teams (in-app)'],
+  [/Slack\//i, 'Slack (in-app)'],
   // Chromium-based browsers that embed Chrome/ in their UA.
   [/SamsungBrowser/i, 'Samsung Internet'],
+  [/Ecosia\//i, 'Ecosia'],
+  [/Orion\//i, 'Orion'],
+  [/Comet\//i, 'Comet'],
+  [/\bDia\//i, 'Dia'],
+  [/VivoBrowser/i, 'Vivo Browser'],
+  [/HeyTapBrowser/i, 'HeyTap Browser'],
   [/DuckDuckGo|Ddg\//i, 'DuckDuckGo'],
   [/YaBrowser|Yandex/i, 'Yandex'],
   [/Vivaldi/i, 'Vivaldi'],
@@ -132,7 +148,7 @@ const BROWSER_RULES = [
   [/QQBrowser/i, 'QQ Browser'],
   [/Whale\//i, 'Naver Whale'],
   [/Silk\//i, 'Amazon Silk'],
-  [/EdgA\/|EdgiOS\/|Edg\//i, 'Edge'],
+  [/EdgA\/|EdgiOS\/|Edg\/|Edge\//i, 'Edge'],
   [/OPR\/|Opera|OPT\//i, 'Opera'],
   [/FxiOS|Firefox\//i, 'Firefox'],
   [/Chromium\//i, 'Chromium'],
@@ -151,25 +167,37 @@ export function browserFromUserAgent(userAgent = '') {
 
 export function deviceInfo(userAgent = '', screenWidth = 0, hints = {}) {
   const ua = String(userAgent);
-  const type = /ipad|tablet/i.test(ua)
-    ? 'tablet'
-    : /mobi|android|iphone/i.test(ua)
-      ? 'mobile'
-      : 'desktop';
+  const type = /smart-tv|smarttv|hbbtv/i.test(ua)
+    ? 'tv'
+    : /ipad|tablet/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua))
+      ? 'tablet'
+      : /mobi|android|iphone/i.test(ua)
+        ? 'mobile'
+        : 'desktop';
   // Brave hides behind a Chrome UA; navigator.brave is its client-side
   // tell (passed in as a hint so this stays pure/testable).
   const browser = hints?.brave ? 'Brave' : browserFromUserAgent(ua);
-  const os = /windows/i.test(ua)
-    ? 'Windows'
-    : /android/i.test(ua)
-      ? 'Android'
-      : /iphone|ipad|ios/i.test(ua)
-        ? 'iOS'
-        : /mac os/i.test(ua)
-          ? 'macOS'
-          : /linux/i.test(ua)
-            ? 'Linux'
-            : 'Other';
+  const os = /\bCrOS\b/i.test(ua)
+    ? 'ChromeOS'
+    : /kaios/i.test(ua)
+      ? 'KaiOS'
+      : /harmonyos/i.test(ua)
+        ? 'HarmonyOS'
+        : /tizen/i.test(ua)
+          ? 'Tizen'
+          : /playstation/i.test(ua)
+            ? 'PlayStation'
+            : /windows/i.test(ua)
+              ? 'Windows'
+              : /android/i.test(ua)
+                ? 'Android'
+                : /iphone|ipad|\bios\b/i.test(ua)
+                  ? 'iOS'
+                  : /mac os/i.test(ua)
+                    ? 'macOS'
+                    : /linux/i.test(ua)
+                      ? 'Linux'
+                      : 'Other';
   return { type, browser, os, screen: Number(screenWidth) || 0 };
 }
 
@@ -234,6 +262,9 @@ function storedId(storageName, key) {
     if (!value) {
       value = randomId();
       storage?.setItem(key, value);
+      // Two tabs first-visiting together: adopt the stored winner so
+      // both tabs converge on one id instead of diverging.
+      value = storage?.getItem(key) || value;
     }
     return String(value).slice(0, 64);
   } catch {
@@ -330,7 +361,7 @@ function snapshotContext(pathInput) {
     : (window.location?.search || '');
   return {
     path,
-    lang: /^\/ar(\/|$)/.test(path) ? 'ar' : 'en',
+    lang: /^\/ar(\/|$)/i.test(path) ? 'ar' : 'en',
     referrer: sanitizeHref(typeof document !== 'undefined' ? document.referrer || '' : ''),
     utm: parseUtm(query),
     device: deviceInfo(
@@ -345,7 +376,7 @@ function materialize(descriptor) {
   const id = getIdentity();
   rotateSessionIfIdle(id);
   const event = { ...id, ...descriptor };
-  if (descriptor.event_type === 'page_view' && newVisitorFlagPending) {
+  if (newVisitorFlagPending) { // first event of any kind carries it
     event.meta = { ...descriptor.meta, is_new_visitor: 1 };
     newVisitorFlagPending = false;
     newVisitorFlagInQueue = true;
@@ -365,7 +396,16 @@ function flushBatch(batch) {
       headers: { 'content-type': 'application/json' },
       body,
       keepalive: true,
-    }).catch(() => {});
+    }).then((res) => {
+      if (!res.ok) throw new Error('track failed');
+    }).catch(() => {
+      // Offline/transient failure: requeue (bounded) for the next
+      // flush instead of silently losing the batch.
+      if (mode === 'active') {
+        queue = [...batch, ...queue].slice(0, MAX_QUEUE);
+        scheduleFlush();
+      }
+    });
   } catch {
     // Silent: analytics must never break the page.
   }

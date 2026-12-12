@@ -256,13 +256,13 @@ const CaseStudyView = ({
                   {value || (
                     <span className="d-summary-links">
                       {repo && (
-                        <a href={repo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo' }); }}>
+                        <a href={repo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' }); }}>
                           <Github size={15} strokeWidth={2} aria-hidden="true" />
                           <span>{t('caseStudy.viewCode')}</span>
                         </a>
                       )}
                       {demo && (
-                        <a href={demo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo' }); }}>
+                        <a href={demo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo', language: lang, location: 'case_study' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo', language: lang, location: 'case_study' }); }}>
                           <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
                           <span>{t('project.liveDemo')}</span>
                         </a>

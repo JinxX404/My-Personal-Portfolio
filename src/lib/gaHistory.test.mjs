@@ -100,8 +100,8 @@ test('report parsing and summary shaping', () => {
   assert.deepEqual(summary.daily.find((d) => d.date === '2026-12-12'), { date: '2026-12-12', users: 3, sessions: 3, views: 6, events: 12 });
   assert.deepEqual(summary.topPages, [{ label: '/', count: 40, users: 6 }]);
   assert.deepEqual(summary.events, [
-    { label: 'cv_download', method: 'cv_link', count: 2 },
     { label: 'page_view', method: '', count: 61 },
+    { label: 'cv_download', method: 'cv_link', count: 2 },
   ]);
 });
 
