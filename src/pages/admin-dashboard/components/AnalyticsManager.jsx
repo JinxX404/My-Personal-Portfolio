@@ -45,6 +45,52 @@ const formatDuration = (ms, samples) => {
 
 const num = (value) => (typeof value === 'number' ? value.toLocaleString('en-GB') : value);
 
+// Every data list paginates (owner rule): panels show 5 rows, recent
+// activity 15, so no card stretches the page as data grows. Page resets
+// when resetKey changes (range / GA refresh) and clamps when data shrinks.
+const PANEL_PAGE_SIZE = 5;
+function usePagination(items, pageSize = PANEL_PAGE_SIZE, resetKey = '') {
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [resetKey]);
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const current = Math.min(page, totalPages);
+  const start = (current - 1) * pageSize;
+  return { page: current, setPage, totalPages, start, pageItems: items.slice(start, start + pageSize) };
+}
+
+const Pager = ({ page, totalPages, onPage, label }) => {
+  if (totalPages <= 1) return null;
+  // Windowed page numbers so the pager itself never stretches.
+  const windowPages = totalPages <= 7
+    ? Array.from({ length: totalPages }, (_, i) => i + 1)
+    : [...new Set([1, page - 1, page, page + 1, totalPages].filter((n) => n >= 1 && n <= totalPages))]
+      .sort((a, b) => a - b)
+      .flatMap((n, i, arr) => (i > 0 && n - arr[i - 1] > 1 ? ['…', n] : [n]));
+  return (
+    <nav className="an-pager" aria-label={label}>
+      <button type="button" className="an-pager-btn" disabled={page <= 1} onClick={() => onPage(Math.max(1, page - 1))}>
+        ← Prev
+      </button>
+      {windowPages.map((n, i) => (n === '…' ? (
+        <span key={`gap-${i}`} className="an-pager-gap" aria-hidden="true">…</span>
+      ) : (
+        <button
+          key={n} type="button"
+          className={`an-pager-btn${n === page ? ' an-pager-current' : ''}`}
+          aria-current={n === page ? 'page' : undefined}
+          aria-label={`Page ${n}`}
+          onClick={() => onPage(n)}
+        >
+          {n}
+        </button>
+      )))}
+      <button type="button" className="an-pager-btn" disabled={page >= totalPages} onClick={() => onPage(Math.min(totalPages, page + 1))}>
+        Next →
+      </button>
+    </nav>
+  );
+};
+
 /** Previous-period delta: ▲ +12% vs previous. `invert` when down is good. */
 const Delta = ({ current, previous, invert = false, suffix = '% vs previous', points = false }) => {
   if (previous == null) return null;
@@ -70,14 +116,18 @@ const Tile = ({ label, value, hint, delta }) => (
   </div>
 );
 
-const BarList = ({ title, items = [], empty = 'Nothing yet' }) => {
+const BarList = ({ title, items = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
   const max = Math.max(1, ...items.map((i) => i.count));
   const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
+  const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
     <div className="an-panel">
-      <p className="an-panel-title">{title}</p>
-      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item, i) => (
-        <div key={`${item.label}-${i}`} className="an-bar-row">
+      <p className="an-panel-title">
+        <span>{title}</span>
+        {items.length > pageSize ? <span className="an-chip">{start + 1}–{start + pageItems.length} of {items.length}</span> : null}
+      </p>
+      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : pageItems.map((item, i) => (
+        <div key={`${item.label}-${start + i}`} className="an-bar-row">
           <div className="an-bar-head">
             <span className="an-bar-label" title={item.label}>
               {item.label}
@@ -89,6 +139,7 @@ const BarList = ({ title, items = [], empty = 'Nothing yet' }) => {
           </div>
         </div>
       ))}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label={`${title} pages`} />
     </div>
   );
 };
@@ -106,19 +157,20 @@ const shareInitials = (label) => String(label || '?')
   .join('') || '?';
 const DEVICE_GLYPHS = { mobile: '▯', tablet: '▭', desktop: '▢' };
 
-const ShareList = ({ title, items = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false }) => {
+const ShareList = ({ title, items = [], empty = 'Nothing yet', unit = 'visitors', glyphs = false, pageSize = PANEL_PAGE_SIZE, resetKey = '' }) => {
   const total = items.reduce((sum, i) => sum + (i.count || 0), 0);
+  const { page, setPage, totalPages, start, pageItems } = usePagination(items, pageSize, resetKey);
   return (
     <div className="an-panel">
       <p className="an-panel-title">
         <span>{title}</span>
         {total > 0 ? <span className="an-chip">{num(total)} {unit}</span> : null}
       </p>
-      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : items.map((item, i) => {
+      {items.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>{empty}</p> : pageItems.map((item, i) => {
         const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
-        const color = SHARE_COLORS[i % SHARE_COLORS.length];
+        const color = SHARE_COLORS[(start + i) % SHARE_COLORS.length];
         return (
-          <div key={`${item.label}-${i}`} className="an-share-row">
+          <div key={`${item.label}-${start + i}`} className="an-share-row">
             <span className="an-share-avatar" style={{ background: color }} aria-hidden="true">
               {glyphs ? (DEVICE_GLYPHS[String(item.label).toLowerCase()] || shareInitials(item.label)) : shareInitials(item.label)}
             </span>
@@ -137,7 +189,74 @@ const ShareList = ({ title, items = [], empty = 'Nothing yet', unit = 'visitors'
           </div>
         );
       })}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label={`${title} pages`} />
     </div>
+  );
+};
+
+// Compact label/count rows (traffic sources, mini clicked/referrers).
+const MiniList = ({ items = [], empty = 'Nothing yet', label, resetKey = '' }) => {
+  const { page, setPage, totalPages, start, pageItems } = usePagination(items, PANEL_PAGE_SIZE, resetKey);
+  if (items.length === 0) return <p className="an-tile-hint">{empty}</p>;
+  return (
+    <>
+      {pageItems.map((item, i) => (
+        <div key={`${item.label}-${start + i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
+          <span className="an-bar-label" title={item.label}>{item.label}</span>
+          <strong>{num(item.count)}</strong>
+        </div>
+      ))}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label={label} />
+    </>
+  );
+};
+
+const ChannelList = ({ channels = [], sessions = 0, resetKey = '' }) => {
+  const { page, setPage, totalPages, pageItems } = usePagination(channels, PANEL_PAGE_SIZE, resetKey);
+  return (
+    <>
+      {pageItems.map((c) => (
+        <div key={c.channel} className="an-bar-row">
+          <div className="an-bar-head">
+            <span className="an-bar-label">{c.channel}</span>
+            <strong>{num(c.sessions)}</strong>
+          </div>
+          <div className="an-bar-track">
+            <div
+              className="an-bar-fill"
+              style={{ width: `${Math.round((c.sessions / Math.max(1, sessions)) * 100)}%` }}
+            />
+          </div>
+          <p className="an-tile-hint">
+            {num(c.contactClicks)} contact · {num(c.leads)} leads · {num(c.cvDownloads)} CV
+          </p>
+        </div>
+      ))}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label="Traffic channels pages" />
+    </>
+  );
+};
+
+const Journeys = ({ sessions = [], titlesById, resetKey = '' }) => {
+  const { page, setPage, totalPages, start, pageItems } = usePagination(sessions, 6, resetKey);
+  return (
+    <>
+      <div className="an-journeys">
+        {pageItems.map((s, i) => (
+          <div key={`${s.first}-${start + i}`} className="an-journey">
+            <p className="an-tile-label">
+              {formatWhen(s.first)}
+              {s.source ? ` · ${s.source.channel === 'Direct/unknown' ? 'Direct/unknown' : `${scrubProjectIds(s.source.source, titlesById)} · ${s.source.channel}`}` : ''}
+            </p>
+            <p className="an-journey-path">
+              {s.pages.map((path) => projectPathLabel(path, titlesById).label).join(' → ') || '(no page view)'}
+            </p>
+            <p className="an-tile-hint">{num(s.views)} views · {num(s.clicks)} clicks</p>
+          </div>
+        ))}
+      </div>
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label="Recent journeys pages" />
+    </>
   );
 };
 
@@ -332,11 +451,11 @@ const GaHistorySection = ({ titlesById }) => {
           </div>
           <DayChart perDay={perDay} title="GA daily views" dashedLabel="events" />
           <div className="an-grid">
-            <BarList title="GA top pages (views)" items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
-            <BarList title="GA sources (sessions)" items={data.topSources || []} empty="No GA source data yet" />
-            <BarList title="GA countries (users)" items={data.topCountries || []} empty="No GA country data yet" />
-            <BarList title="GA devices (users)" items={data.devices || []} empty="No GA device data yet" />
-            <BarList title="GA events" items={eventItems} empty="No GA events yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA top pages (views)" items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA sources (sessions)" items={data.topSources || []} empty="No GA source data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" items={data.topCountries || []} empty="No GA country data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" items={data.devices || []} empty="No GA device data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA events" items={eventItems} empty="No GA events yet" />
           </div>
         </div>
       ) : null}
@@ -577,32 +696,11 @@ const AnalyticsManager = () => {
             ) : (
               <div className="an-grid">
                 <div>
-                  {stats.trafficChannels.map((c) => (
-                    <div key={c.channel} className="an-bar-row">
-                      <div className="an-bar-head">
-                        <span className="an-bar-label">{c.channel}</span>
-                        <strong>{num(c.sessions)}</strong>
-                      </div>
-                      <div className="an-bar-track">
-                        <div
-                          className="an-bar-fill"
-                          style={{ width: `${Math.round((c.sessions / Math.max(1, stats.sessions)) * 100)}%` }}
-                        />
-                      </div>
-                      <p className="an-tile-hint">
-                        {num(c.contactClicks)} contact · {num(c.leads)} leads · {num(c.cvDownloads)} CV
-                      </p>
-                    </div>
-                  ))}
+                  <ChannelList channels={stats.trafficChannels} sessions={stats.sessions} resetKey={range} />
                 </div>
                 <div>
                   <p className="an-tile-label">Specific sources (sessions)</p>
-                  {labelClicks(stats.trafficSources).map((item, i) => (
-                    <div key={`${item.label}-${i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
-                      <span className="an-bar-label" title={item.label}>{item.label}</span>
-                      <strong>{num(item.count)}</strong>
-                    </div>
-                  ))}
+                  <MiniList items={labelClicks(stats.trafficSources)} label="Traffic sources pages" resetKey={range} />
                   <p className="an-tile-hint" style={{ marginTop: 10 }}>
                     AI apps and messengers often send no referrer, so those visits
                     land in Direct/unknown. Links shared with UTM tags classify exactly.
@@ -613,25 +711,13 @@ const AnalyticsManager = () => {
           </div>
 
           <div className="an-grid">
-            <BarList title="Top pages" items={labelItems(stats.topPages)} />
+            <BarList resetKey={range} title="Top pages" items={labelItems(stats.topPages)} />
             <div className="an-panel">
               <p className="an-panel-title">Clicked elements · Referrers</p>
               <p className="an-tile-label">Clicked elements</p>
-              {stats.topClicks.length === 0 ? <p className="an-tile-hint">Nothing yet</p>
-                : labelClicks(stats.topClicks).slice(0, 5).map((item, i) => (
-                  <div key={`${item.label}-${i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
-                    <span className="an-bar-label" title={item.label}>{item.label}</span>
-                    <strong>{num(item.count)}</strong>
-                  </div>
-                ))}
+              <MiniList items={labelClicks(stats.topClicks)} label="Clicked elements pages" resetKey={range} />
               <p className="an-tile-label" style={{ marginTop: 14 }}>Referrers (sessions)</p>
-              {stats.topReferrers.length === 0 ? <p className="an-tile-hint">Nothing yet</p>
-                : labelClicks(stats.topReferrers).slice(0, 5).map((item, i) => (
-                  <div key={`${item.label}-${i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
-                    <span className="an-bar-label" title={item.label}>{item.label}</span>
-                    <strong>{num(item.count)}</strong>
-                  </div>
-                ))}
+              <MiniList items={labelClicks(stats.topReferrers)} label="Referrers pages" resetKey={range} />
             </div>
             <HourlyHeatmap hourlyViews={stats.hourlyViews} />
           </div>
@@ -639,36 +725,24 @@ const AnalyticsManager = () => {
           {!loading && !error && stats.recentSessions.length > 0 ? (
             <div className="an-panel">
               <p className="an-panel-title">Recent journeys</p>
-              <div className="an-journeys">
-                {stats.recentSessions.slice(0, 6).map((s, i) => (
-                  <div key={`${s.first}-${i}`} className="an-journey">
-                    <p className="an-tile-label">
-                      {formatWhen(s.first)}
-                      {s.source ? ` · ${s.source.channel === 'Direct/unknown' ? 'Direct/unknown' : `${scrubProjectIds(s.source.source, titlesById)} · ${s.source.channel}`}` : ''}
-                    </p>
-                    <p className="an-journey-path">
-                      {s.pages.map((path) => projectPathLabel(path, titlesById).label).join(' → ') || '(no page view)'}
-                    </p>
-                    <p className="an-tile-hint">{num(s.views)} views · {num(s.clicks)} clicks</p>
-                  </div>
-                ))}
-              </div>
+              <Journeys sessions={stats.recentSessions} titlesById={titlesById} resetKey={range} />
             </div>
           ) : null}
 
           <div className="an-grid">
-            <BarList title="Top clicked elements" items={labelClicks(stats.topClicks)} />
-            <BarList title="Referrers (sessions)" items={labelClicks(stats.topReferrers)} />
-            <ShareList title="Devices" items={stats.devices} glyphs />
-            <ShareList title="Browsers" items={stats.browsers} />
-            <ShareList title="Operating systems" items={stats.operatingSystems} />
-            <BarList title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
-            <BarList title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
-            <BarList title="Events" items={stats.eventNames} />
-            <BarList title="Contact methods" items={stats.contactMethods} empty="No contact clicks yet" />
-            <BarList title="Contact / social / CV locations" items={stats.contactLocations} empty="No contact clicks yet" />
-            <BarList title="Social networks" items={stats.socialNetworks} empty="No social clicks yet" />
+            <BarList resetKey={range} title="Top clicked elements" items={labelClicks(stats.topClicks)} />
+            <BarList resetKey={range} title="Referrers (sessions)" items={labelClicks(stats.topReferrers)} />
+            <ShareList resetKey={range} title="Devices" items={stats.devices} glyphs />
+            <ShareList resetKey={range} title="Browsers" items={stats.browsers} />
+            <ShareList resetKey={range} title="Operating systems" items={stats.operatingSystems} />
+            <BarList resetKey={range} title="UTM sources (sessions)" items={stats.utmSources} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="UTM campaigns" items={stats.utmCampaigns} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="Events" items={stats.eventNames} />
+            <BarList resetKey={range} title="Contact methods" items={stats.contactMethods} empty="No contact clicks yet" />
+            <BarList resetKey={range} title="Contact / social / CV locations" items={stats.contactLocations} empty="No contact clicks yet" />
+            <BarList resetKey={range} title="Social networks" items={stats.socialNetworks} empty="No social clicks yet" />
             <BarList
+              resetKey={range}
               title="Project link clicks"
               items={stats.projectLinks.map((item) => {
                 const [kind, id] = item.label.split(' · ');
@@ -678,16 +752,16 @@ const AnalyticsManager = () => {
               })}
               empty="No demo/repo clicks yet"
             />
-            <BarList title="UTM terms (sessions)" items={stats.utmTerms} empty="No campaign visits yet" />
-            <BarList title="UTM contents (sessions)" items={stats.utmContents} empty="No campaign visits yet" />
-            <BarList title="Top exit pages" items={labelItems(stats.topExitPages)} />
-            <BarList title="Clicked sections" items={stats.topSections} />
-            <BarList title="UTM mediums (sessions)" items={stats.utmMediums} empty="No campaign visits yet" />
-            <ShareList title="Screen widths" items={stats.screenSizes} />
-            <BarList title="Views by hour" items={stats.hourlyViews.filter((h) => h.count > 0)} />
-            <ShareList title="Countries" items={stats.topCountries} empty="No location data yet" />
-            <ShareList title="Regions" items={stats.topRegions} empty="No location data yet" />
-            <ShareList title="Cities" items={stats.topCities} empty="No location data yet" />
+            <BarList resetKey={range} title="UTM terms (sessions)" items={stats.utmTerms} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="UTM contents (sessions)" items={stats.utmContents} empty="No campaign visits yet" />
+            <BarList resetKey={range} title="Top exit pages" items={labelItems(stats.topExitPages)} />
+            <BarList resetKey={range} title="Clicked sections" items={stats.topSections} />
+            <BarList resetKey={range} title="UTM mediums (sessions)" items={stats.utmMediums} empty="No campaign visits yet" />
+            <ShareList resetKey={range} title="Screen widths" items={stats.screenSizes} />
+            <BarList resetKey={range} title="Views by hour" items={stats.hourlyViews.filter((h) => h.count > 0)} />
+            <ShareList resetKey={range} title="Countries" items={stats.topCountries} empty="No location data yet" />
+            <ShareList resetKey={range} title="Regions" items={stats.topRegions} empty="No location data yet" />
+            <ShareList resetKey={range} title="Cities" items={stats.topCities} empty="No location data yet" />
             <ScrollDepthList scrollDepth={stats.scrollDepth} samples={stats.scrollSamples} avgScrollPct={stats.avgScrollPct} />
           </div>
 
@@ -727,35 +801,12 @@ const AnalyticsManager = () => {
                       </span>
                     </div>
                   ))}
-                {stats.recent.length > 15 ? (
-                  <nav className="an-pager" aria-label="Recent activity pages">
-                    <button
-                      type="button" className="an-pager-btn"
-                      disabled={recentPage <= 1}
-                      onClick={() => setRecentPage((page) => Math.max(1, page - 1))}
-                    >
-                      ← Prev
-                    </button>
-                    {Array.from({ length: Math.ceil(stats.recent.length / 15) }, (_, i) => i + 1).map((page) => (
-                      <button
-                        key={page} type="button"
-                        className={`an-pager-btn${page === Math.min(recentPage, Math.ceil(stats.recent.length / 15)) ? ' an-pager-current' : ''}`}
-                        aria-current={page === recentPage ? 'page' : undefined}
-                        aria-label={`Page ${page}`}
-                        onClick={() => setRecentPage(page)}
-                      >
-                        {page}
-                      </button>
-                    ))}
-                    <button
-                      type="button" className="an-pager-btn"
-                      disabled={recentPage >= Math.ceil(stats.recent.length / 15)}
-                      onClick={() => setRecentPage((page) => Math.min(Math.ceil(stats.recent.length / 15), page + 1))}
-                    >
-                      Next →
-                    </button>
-                  </nav>
-                ) : null}
+                <Pager
+                  page={Math.min(recentPage, Math.ceil(stats.recent.length / 15))}
+                  totalPages={Math.ceil(stats.recent.length / 15)}
+                  onPage={setRecentPage}
+                  label="Recent activity pages"
+                />
               </>
             )}
           </div>
