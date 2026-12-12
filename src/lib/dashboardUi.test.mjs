@@ -46,3 +46,15 @@ test('every data list paginates so cards never stretch the page', () => {
   // pager numbers windowed
   assert.ok(manager.includes('totalPages <= 7'));
 });
+
+test('GA section survives a malformed payload instead of crashing the dashboard', () => {
+  // Sibling GA lists already guard Array.isArray + item?.label; top
+  // pages dereferenced item.label directly, so one null item (or a
+  // non-array topPages from a mangled response) crashed the whole
+  // admin page. propertyId rendered raw would crash React the same
+  // way if it ever arrived as an object.
+  assert.ok(manager.includes('(Array.isArray(data.topPages) ? data.topPages : [])'));
+  assert.ok(manager.includes(".filter((item) => item && typeof item === 'object')"));
+  assert.ok(!manager.includes('(data.topPages || []).map'));
+  assert.ok(manager.includes("typeof data.propertyId === 'string'"));
+});

@@ -477,7 +477,7 @@ const GaHistorySection = ({ titlesById }) => {
       {(state.status === 'ready' || state.status === 'loading') && data ? (
         <div className="an-wrap">
           <p className="an-tile-hint">
-            Last 28 days from GA4 property {data.propertyId}
+            Last 28 days from GA4 property {typeof data.propertyId === 'string' || typeof data.propertyId === 'number' ? data.propertyId : ''}
             {data.fetchedAt ? ` · fetched ${formatWhen(data.fetchedAt)}` : ''}
             {' '}· today: {num(data.summaries?.today?.users ?? 0)} users / {num(data.summaries?.today?.views ?? 0)} views
             {' '}· 7 days: {num(data.summaries?.last7Days?.users ?? 0)} users / {num(data.summaries?.last7Days?.views ?? 0)} views
@@ -490,7 +490,7 @@ const GaHistorySection = ({ titlesById }) => {
           </div>
           <DayChart perDay={perDay} title="GA daily views" dashedLabel="events" />
           <div className="an-grid">
-            <BarList resetKey={data.fetchedAt || ''} title="GA top pages (views)" total={data.totals?.topPages} items={(data.topPages || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
+            <BarList resetKey={data.fetchedAt || ''} title="GA top pages (views)" total={data.totals?.topPages} items={(Array.isArray(data.topPages) ? data.topPages : []).filter((item) => item && typeof item === 'object').map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))} empty="No GA page data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA sources (sessions)" total={data.totals?.topSources} items={(Array.isArray(data.topSources) ? data.topSources : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA source data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" total={data.totals?.topCountries} items={(Array.isArray(data.topCountries) ? data.topCountries : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA country data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" total={data.totals?.devices} items={(Array.isArray(data.devices) ? data.devices : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA device data yet" />
