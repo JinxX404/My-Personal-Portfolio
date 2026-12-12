@@ -75,33 +75,47 @@ export function cvDownloadPayload(request, now = new Date()) {
   const language = headers?.get?.('accept-language') || '';
   const day = now.toISOString().slice(0, 10);
   const clientId = `${hashString(`${userAgent}|${language}|${day}`)}.${hashString(`${day}|${language}|${userAgent}`)}`;
+  // GA4 Measurement Protocol events without a session_id are processed but
+  // do not surface properly in Realtime, so send one: epoch-seconds shaped,
+  // derived from the same anonymous daily hash (stable for the same
+  // user-agent/language within a day, no personal data).
+  const dayStartSeconds = Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000);
+  const sessionId = dayStartSeconds + (hashString(`${day}|${userAgent}|${language}|session`) % 86400);
   return {
     client_id: clientId,
-    events: [{ name: 'cv_download', params: { method: 'cv_link', engagement_time_msec: 1 } }],
+    timestamp_micros: now.getTime() * 1000,
+    events: [{
+      name: 'cv_download',
+      params: { method: 'cv_link', session_id: sessionId, engagement_time_msec: 1 },
+    }],
   };
 }
 
 /**
  * Best-effort GA4 ping for a /cv visit. Skips silently when the GA env vars
- * are not set, never throws, and gives up after ~800ms so the redirect is
- * never held up by tracking. Returns whether the ping was sent.
+ * are not set, never throws, and gives up after ~1500ms so the redirect is
+ * never held up by tracking. Returns whether the ping was sent. The outcome
+ * is logged (status only, never the secret or full URL) so a silent failure
+ * is visible in the Netlify function logs.
  */
 export async function pingCvDownload(request, fetchImpl = fetch) {
   const measurementId = readEnv('GA_MEASUREMENT_ID');
   const apiSecret = readEnv('GA_API_SECRET');
   if (!measurementId || !apiSecret) return false;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 800);
+  const timer = setTimeout(() => controller.abort(), 1500);
   try {
     const url = `https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`;
-    await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(cvDownloadPayload(request)),
       signal: controller.signal,
     });
+    console.log(`cv: GA ping status ${response?.status ?? 'unknown'}`);
     return true;
-  } catch {
+  } catch (error) {
+    console.error(`cv: GA ping failed (${error?.name || 'Error'})`);
     return false;
   } finally {
     clearTimeout(timer);

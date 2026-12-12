@@ -442,7 +442,19 @@ test('/cv visits ping GA server-side only when configured, and never block the r
   // Payload: anonymous daily client_id, no personal data, cv_link method.
   const payload = cvDownloadPayload(request, new Date('2026-12-12T10:00:00Z'));
   assert.match(payload.client_id, /^\d+\.\d+$/);
-  assert.deepEqual(payload.events, [{ name: 'cv_download', params: { method: 'cv_link', engagement_time_msec: 1 } }]);
+  assert.equal(payload.timestamp_micros, Date.parse('2026-12-12T10:00:00Z') * 1000);
+  assert.equal(payload.events.length, 1);
+  assert.equal(payload.events[0].name, 'cv_download');
+  assert.equal(payload.events[0].params.method, 'cv_link');
+  assert.equal(payload.events[0].params.engagement_time_msec, 1);
+  // session_id: a number, or GA4 Realtime does not surface the event.
+  assert.equal(typeof payload.events[0].params.session_id, 'number', 'session_id is numeric');
+  assert.ok(Number.isInteger(payload.events[0].params.session_id), 'session_id is an integer');
+  assert.equal(
+    cvDownloadPayload(request, new Date('2026-12-12T23:00:00Z')).events[0].params.session_id,
+    payload.events[0].params.session_id,
+    'same visitor, same day, same session_id',
+  );
   assert.equal(cvDownloadPayload(request, new Date('2026-12-12T23:00:00Z')).client_id, payload.client_id, 'same visitor, same day, same id');
   assert.notEqual(cvDownloadPayload(request, new Date('2026-12-13T10:00:00Z')).client_id, payload.client_id, 'the id rotates daily');
   assert.ok(!JSON.stringify(payload).includes('TestBrowser'), 'no raw user-agent in the payload');
@@ -462,14 +474,20 @@ test('/cv visits ping GA server-side only when configured, and never block the r
       GA_API_SECRET: 'test-secret',
     })[name] || '' } };
     const calls = [];
+    const logs = [];
+    const previousLog = console.log;
+    console.log = (...args) => logs.push(args.join(' '));
     globalThis.fetch = async (url, options) => {
       calls.push({ url: String(url), options });
       if (String(url).includes('/rest/v1/portfolio_settings')) {
         return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
       }
-      return { ok: true };
+      return { ok: true, status: 204 };
     };
     const hit = await cvHandler(request);
+    console.log = previousLog;
+    assert.ok(logs.some((line) => line === 'cv: GA ping status 204'), 'ping outcome is logged with status only');
+    assert.ok(!logs.join(' ').includes('mp/collect'), 'the ping URL (and secret) is never logged');
     assert.equal(hit.status, 302);
     const ping = calls.find((call) => call.url.startsWith('https://www.google-analytics.com/mp/collect'));
     assert.ok(ping, 'the /cv visit pings GA');
@@ -477,6 +495,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     assert.equal(ping.options.method, 'POST');
     assert.equal(JSON.parse(ping.options.body).events[0].name, 'cv_download');
     assert.equal(JSON.parse(ping.options.body).events[0].params.method, 'cv_link');
+    assert.equal(typeof JSON.parse(ping.options.body).events[0].params.session_id, 'number', 'ping carries a numeric session_id');
 
     // No CV set: 404 and no ping.
     calls.length = 0;
@@ -487,7 +506,10 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     assert.equal((await cvHandler(request)).status, 404);
     assert.ok(!calls.some((url) => url.includes('mp/collect')), 'no ping when there is no CV to download');
 
-    // Ping failure: redirect still happens.
+    // Ping failure: redirect still happens, failure is logged by error name.
+    const errors = [];
+    const previousError = console.error;
+    console.error = (...args) => errors.push(args.join(' '));
     globalThis.fetch = async (url) => {
       if (String(url).includes('/rest/v1/portfolio_settings')) {
         return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
@@ -495,6 +517,8 @@ test('/cv visits ping GA server-side only when configured, and never block the r
       throw new Error('GA unreachable');
     };
     assert.equal((await cvHandler(request)).status, 302, 'a failed ping never breaks the redirect');
+    console.error = previousError;
+    assert.ok(errors.some((line) => line === 'cv: GA ping failed (Error)'), 'ping failure is logged');
   } finally {
     globalThis.fetch = previousFetch;
     if (previousNetlify === undefined) delete globalThis.Netlify;
