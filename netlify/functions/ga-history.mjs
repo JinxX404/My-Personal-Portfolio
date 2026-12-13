@@ -20,7 +20,7 @@ const FETCH_TIMEOUT_MS = 8000;
 const MAX_STALE_MS = 24 * 60 * 60 * 1000;
 const REFRESH_COOLDOWN_MS = 60 * 1000;
 
-function readEnv(name) {
+export function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
     return '';
   }
@@ -402,7 +402,7 @@ export async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
   return { ok: true };
 }
 
-async function googleAccessToken({ fetchImpl, serviceAccount, nowSeconds }) {
+export async function googleAccessToken({ fetchImpl, serviceAccount, nowSeconds }) {
   const assertion = signAssertion(serviceAccount, nowSeconds);
   const response = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
     method: 'POST',
@@ -418,7 +418,7 @@ async function googleAccessToken({ fetchImpl, serviceAccount, nowSeconds }) {
   return data.access_token;
 }
 
-async function runReport({ fetchImpl, propertyId, accessToken, body }) {
+export async function runReport({ fetchImpl, propertyId, accessToken, body }) {
   const response = await fetchWithTimeout(
     fetchImpl,
     `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`,
@@ -437,6 +437,13 @@ async function runReport({ fetchImpl, propertyId, accessToken, body }) {
     throw error;
   }
   return response.json();
+}
+
+export function resolvePropertyId(raw) {
+  const value = String(raw || '').trim();
+  return /^\d{6,}$/.test(value) ? value
+    : /^properties\/(\d{6,})$/.test(value) ? value.split('/')[1]
+      : DEFAULT_PROPERTY_ID;
 }
 
 const defaultCache = new Map();
@@ -466,10 +473,7 @@ export function createHandler({
       });
     }
 
-    const rawProperty = String(env('GA_PROPERTY_ID') || '').trim();
-    const propertyId = /^\d{6,}$/.test(rawProperty) ? rawProperty
-      : /^properties\/(\d{6,})$/.test(rawProperty) ? rawProperty.split('/')[1]
-        : DEFAULT_PROPERTY_ID;
+    const propertyId = resolvePropertyId(env('GA_PROPERTY_ID'));
     // The dashboard's Refresh button passes ?refresh=1: without a
     // bypass it re-served the hour-old cache and looked broken.
     let refresh = false;
