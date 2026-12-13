@@ -448,18 +448,47 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   const bounced = sessionList.filter((s) => !isEngagedSession(s)).length;
   const engaged = sessionList.filter(isEngagedSession).length;
   for (const s of sessionList) if (!s.source) s.source = classifySource('', {});
+  // A session "converted" when it produced at least one lead, contact
+  // click or CV download. Rates are per session (issue #103), so one
+  // visitor tapping WhatsApp five times cannot inflate a channel.
+  const converted = (s) => s.leads > 0 || s.contactClicks > 0 || s.cvDownloads > 0;
+  const rate = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
   const channelMap = new Map();
   for (const s of sessionList) {
     const entry = channelMap.get(s.source.channel)
-      || { channel: s.source.channel, sessions: 0, leads: 0, contactClicks: 0, cvDownloads: 0 };
+      || { channel: s.source.channel, sessions: 0, leads: 0, contactClicks: 0, cvDownloads: 0, convertedSessions: 0, leadSessions: 0 };
     entry.sessions += 1;
     entry.leads += s.leads;
     entry.contactClicks += s.contactClicks;
     entry.cvDownloads += s.cvDownloads;
+    if (converted(s)) entry.convertedSessions += 1;
+    if (s.leads > 0) entry.leadSessions += 1;
     channelMap.set(s.source.channel, entry);
   }
   const trafficChannels = [...channelMap.values()]
+    .map((entry) => ({
+      ...entry,
+      conversionRate: rate(entry.convertedSessions, entry.sessions),
+      leadRate: rate(entry.leadSessions, entry.sessions),
+    }))
     .sort((a, b) => b.sessions - a.sessions || a.channel.localeCompare(b.channel));
+  const sourceConversionMap = new Map();
+  for (const s of sessionList) {
+    const label = s.source.channel === 'Direct/unknown'
+      ? 'Direct/unknown'
+      : `${s.source.source} · ${s.source.channel}`;
+    const entry = sourceConversionMap.get(label)
+      || { label, channel: s.source.channel, sessions: 0, leads: 0, contactClicks: 0, cvDownloads: 0, convertedSessions: 0 };
+    entry.sessions += 1;
+    entry.leads += s.leads;
+    entry.contactClicks += s.contactClicks;
+    entry.cvDownloads += s.cvDownloads;
+    if (converted(s)) entry.convertedSessions += 1;
+    sourceConversionMap.set(label, entry);
+  }
+  const conversionBySource = [...sourceConversionMap.values()]
+    .map((entry) => ({ ...entry, conversionRate: rate(entry.convertedSessions, entry.sessions) }))
+    .sort((a, b) => b.sessions - a.sessions || a.label.localeCompare(b.label));
   const sourceMap = new Map();
   for (const s of sessionList) {
     const label = s.source.channel === 'Direct/unknown'
@@ -533,6 +562,181 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     ? Math.round((scrollMaxes.reduce((sum, pct) => sum + pct, 0) / scrollSamples) * 10) / 10
     : 0;
 
+  // --- Project leaderboard + conversion by project (#105, #103) ------
+  // Project identity is the id in /projects/<id> (either language) or
+  // meta.project_id on project_link_click. "Contact after view" counts
+  // sessions whose first view of the project precedes a lead/contact/CV
+  // event in the same session — the project gets credit only for
+  // conversions that happened after it was seen.
+  const projectIdOfPath = (path) => {
+    const match = String(path || '').match(/^(?:\/ar)?\/projects\/([^/?#]+)/i);
+    return match ? match[1].toLowerCase() : '';
+  };
+  const projectMap = new Map();
+  const projectEntry = (id) => {
+    let entry = projectMap.get(id);
+    if (!entry) {
+      entry = {
+        id, views: 0, clicks: 0, demoClicks: 0, repoClicks: 0, outboundClicks: 0,
+        sessions: new Set(), visitors: new Set(), scrollMaxes: [], engagementMs: [],
+        contactAfterViewSessions: new Set(), leadAfterViewSessions: new Set(),
+      };
+      projectMap.set(id, entry);
+    }
+    return entry;
+  };
+  // First-view order per session+project vs first conversion order.
+  const firstViewOrder = new Map();
+  // Last (not first) conversion: a contact click before viewing the
+  // project must not hide a lead sent after viewing it.
+  const lastConversionOrder = new Map();
+  const lastLeadOrder = new Map();
+  chronological(list).forEach((row, order) => {
+    const session = row.session_id || '';
+    if (row.event_type === 'page_view') {
+      const id = projectIdOfPath(normalizePathLabel(row.path));
+      if (id) {
+        const entry = projectEntry(id);
+        entry.views += 1;
+        if (session) entry.sessions.add(session);
+        if (row.visitor_id) entry.visitors.add(row.visitor_id);
+        const key = `${session}\u0000${id}`;
+        if (session && !firstViewOrder.has(key)) firstViewOrder.set(key, order);
+      }
+    }
+    if (row.event_type === 'click') {
+      const id = projectIdOfPath(normalizePathLabel(row.path));
+      if (id) projectEntry(id).clicks += 1;
+    }
+    if (row.event_type === 'custom' && row.event_name === 'project_link_click' && row.meta?.project_id) {
+      const entry = projectEntry(String(row.meta.project_id).toLowerCase());
+      entry.outboundClicks += 1;
+      if (row.meta.link_type === 'demo') entry.demoClicks += 1;
+      if (row.meta.link_type === 'repo') entry.repoClicks += 1;
+    }
+    if (session && (isContactClick(row) || isCvDownload(row)
+      || (row.event_type === 'custom' && row.event_name === 'generate_lead'))) {
+      lastConversionOrder.set(session, order);
+    }
+    if (session && row.event_type === 'custom' && row.event_name === 'generate_lead') {
+      lastLeadOrder.set(session, order);
+    }
+  });
+  // Scroll/engagement per project view instance (same view keying as
+  // the global samples, restricted to project paths).
+  const projectViewStats = new Map();
+  list.forEach((row, index) => {
+    if (row.event_type !== 'custom'
+      || (row.event_name !== 'scroll_depth' && row.event_name !== 'page_engagement')) return;
+    const id = projectIdOfPath(normalizePathLabel(row.path));
+    if (!id) return;
+    const viewKey = row.meta?.view_id
+      ? `view:${row.visitor_id || row.session_id || `row${index}`}:${row.meta.view_id}`
+      : row.session_id || row.visitor_id
+        ? `${row.session_id || row.visitor_id}|${normalizePathLabel(row.path)}`
+        : `row-${index}`;
+    const sample = projectViewStats.get(viewKey) || { id, scroll: null, engagementMs: 0, hasEngagement: false };
+    const pct = metaNumber(row.meta?.scroll_pct);
+    if (pct !== null) sample.scroll = Math.max(sample.scroll ?? 0, Math.min(100, Math.max(0, pct)));
+    if (row.event_name === 'page_engagement') {
+      const ms = metaNumber(row.meta?.engagement_ms);
+      if (ms !== null && ms >= 0 && ms <= 24 * 60 * 60 * 1000) {
+        sample.engagementMs = Math.min(4 * 3600000, sample.engagementMs + ms);
+        sample.hasEngagement = true;
+      }
+    }
+    projectViewStats.set(viewKey, sample);
+  });
+  for (const sample of projectViewStats.values()) {
+    const entry = projectEntry(sample.id);
+    if (sample.scroll !== null) entry.scrollMaxes.push(sample.scroll);
+    if (sample.hasEngagement) entry.engagementMs.push(sample.engagementMs);
+  }
+  for (const [key, viewOrder] of firstViewOrder) {
+    const [session, id] = key.split('\u0000');
+    const entry = projectMap.get(id);
+    if (!entry) continue;
+    if ((lastConversionOrder.get(session) ?? -1) > viewOrder) entry.contactAfterViewSessions.add(session);
+    if ((lastLeadOrder.get(session) ?? -1) > viewOrder) entry.leadAfterViewSessions.add(session);
+  }
+  const projectLeaderboard = [...projectMap.values()]
+    .map((entry) => ({
+      id: entry.id,
+      views: entry.views,
+      sessions: entry.sessions.size,
+      visitors: entry.visitors.size,
+      clicks: entry.clicks,
+      demoClicks: entry.demoClicks,
+      repoClicks: entry.repoClicks,
+      outboundClicks: entry.outboundClicks,
+      avgScrollPct: entry.scrollMaxes.length
+        ? Math.round((entry.scrollMaxes.reduce((a, b) => a + b, 0) / entry.scrollMaxes.length) * 10) / 10 : 0,
+      scrollSamples: entry.scrollMaxes.length,
+      avgEngagementMs: entry.engagementMs.length
+        ? Math.round(entry.engagementMs.reduce((a, b) => a + b, 0) / entry.engagementMs.length) : 0,
+      engagementSamples: entry.engagementMs.length,
+      contactAfterView: entry.contactAfterViewSessions.size,
+      leadsAfterView: entry.leadAfterViewSessions.size,
+      conversionRate: rate(entry.contactAfterViewSessions.size, entry.sessions.size),
+    }))
+    .sort((a, b) => b.views - a.views || b.sessions - a.sessions || a.id.localeCompare(b.id));
+
+  // --- Contact form funnel (#104) -------------------------------------
+  // Steps count distinct sessions (one person retrying is one funnel
+  // journey); raw event counts ride along. generate_lead is the sent
+  // step — it only fires after the server confirms the save.
+  const funnelEvents = {
+    form_start: 'started',
+    form_submit_attempt: 'attempted',
+    generate_lead: 'sent',
+    form_validation_failed: 'validationFailed',
+    form_submit_failed: 'submitFailed',
+  };
+  const funnelSessions = { started: new Set(), attempted: new Set(), sent: new Set(), validationFailed: new Set(), submitFailed: new Set() };
+  const funnelCounts = { started: 0, attempted: 0, sent: 0, validationFailed: 0, submitFailed: 0 };
+  const fieldSessions = new Map();
+  const fieldCounts = new Map();
+  for (const row of list) {
+    if (row.event_type !== 'custom') continue;
+    const step = funnelEvents[row.event_name];
+    if (step) {
+      funnelCounts[step] += 1;
+      if (row.session_id) funnelSessions[step].add(row.session_id);
+    }
+    if (row.event_name === 'form_field_interaction') {
+      const field = typeof row.meta?.field === 'string' && row.meta.field ? row.meta.field : 'unknown';
+      fieldCounts.set(field, (fieldCounts.get(field) || 0) + 1);
+      if (row.session_id) {
+        if (!fieldSessions.has(field)) fieldSessions.set(field, new Set());
+        fieldSessions.get(field).add(row.session_id);
+      }
+    }
+  }
+  const funnelStep = (key, label, previousSessions) => ({
+    key,
+    label,
+    sessions: funnelSessions[key].size,
+    events: funnelCounts[key],
+    // Conversion from the previous step; null when there is no base
+    // (e.g. leads recorded before form_start shipped).
+    rateFromPrevious: previousSessions > 0 ? rate(funnelSessions[key].size, previousSessions) : null,
+  });
+  const contactFunnel = {
+    steps: [
+      funnelStep('started', 'Form started', 0),
+      funnelStep('attempted', 'Submit attempted', funnelSessions.started.size),
+      funnelStep('sent', 'Message sent (lead)', funnelSessions.attempted.size),
+    ],
+    validationFailed: { sessions: funnelSessions.validationFailed.size, events: funnelCounts.validationFailed },
+    submitFailed: { sessions: funnelSessions.submitFailed.size, events: funnelCounts.submitFailed },
+    fields: [...fieldCounts.entries()]
+      .map(([field, events]) => ({ field, events, sessions: fieldSessions.get(field)?.size || 0 }))
+      .sort((a, b) => b.sessions - a.sessions || a.field.localeCompare(b.field)),
+    // True once any funnel-only event exists; before that the panel
+    // explains that tracking starts with this release.
+    tracked: funnelCounts.started + funnelCounts.attempted > 0,
+  };
+
   return {
     totalEvents: list.length,
     viewsPerSession: sessions.size ? Math.round((views.length / sessions.size) * 100) / 100 : 0,
@@ -561,6 +765,9 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     ),
     trafficChannels,
     trafficSources,
+    conversionBySource,
+    projectLeaderboard,
+    contactFunnel,
     utmTerms: topCountsDistinct(list, (r) => r.utm?.utm_term, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
     utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
     recentSessions: sessionList

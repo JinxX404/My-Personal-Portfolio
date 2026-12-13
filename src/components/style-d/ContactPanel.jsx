@@ -22,6 +22,22 @@ const ContactPanel = ({ open, onClose }) => {
   // Bumped after a failed send so TurnstileField resets the widget for a fresh token.
   const [captchaReset, setCaptchaReset] = useState(0);
   const captchaRequired = Boolean(turnstileSiteKey());
+  // Contact funnel (#104): form_start on first interaction, one
+  // form_field_interaction per field, submit attempt / validation /
+  // failure alongside the existing generate_lead on confirmed send.
+  // Field names only — never values or message content.
+  const funnelRef = useRef({ started: false, fields: new Set() });
+  const noteField = (name) => {
+    if (!['name', 'email', 'subject', 'message'].includes(name)) return;
+    if (!funnelRef.current.started) {
+      funnelRef.current.started = true;
+      trackEvent('form_start', { method: 'contact_form', language: lang, location: 'contact_form', field: name });
+    }
+    if (!funnelRef.current.fields.has(name)) {
+      funnelRef.current.fields.add(name);
+      trackEvent('form_field_interaction', { method: 'contact_form', language: lang, location: 'contact_form', field: name });
+    }
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -40,6 +56,7 @@ const ContactPanel = ({ open, onClose }) => {
   }, [open]);
 
   const close = () => {
+    funnelRef.current = { started: false, fields: new Set() };
     setStatus('idle');
     setErrors({});
     setErrorText('');
@@ -50,6 +67,7 @@ const ContactPanel = ({ open, onClose }) => {
 
   const onChange = (event) => {
     const { name, value } = event.target;
+    noteField(name);
     setFields((current) => ({ ...current, [name]: value }));
     setErrors((current) => ({ ...current, [name]: '' }));
   };
@@ -59,9 +77,16 @@ const ContactPanel = ({ open, onClose }) => {
     // The button disables while sending, but Enter in a field can still
     // resubmit the form: a second send would count a second lead.
     if (status === 'sending') return;
+    trackEvent('form_submit_attempt', { method: 'contact_form', language: lang, location: 'contact_form' });
     const draft = contactPayload(fields, { subjectFallback: t('d.subjectFallback'), captchaRequired });
     setErrors(draft.errors);
-    if (!draft.ok) return;
+    if (!draft.ok) {
+      trackEvent('form_validation_failed', {
+        method: 'contact_form', language: lang, location: 'contact_form',
+        field: Object.keys(draft.errors).find((key) => draft.errors[key]) || 'unknown',
+      });
+      return;
+    }
     setStatus('sending');
     setErrorText('');
     const result = await submitContactForm(draft.payload);
@@ -73,6 +98,7 @@ const ContactPanel = ({ open, onClose }) => {
       trackEvent('generate_lead', { method: 'contact_form', language: lang, location: 'contact_form' });
       return;
     }
+    trackEvent('form_submit_failed', { method: 'contact_form', language: lang, location: 'contact_form', outcome: 'send_failed' });
     setStatus('idle');
     // The token just sent is single use and already spent: drop it and reset
     // the widget so the retry gets a fresh token without reloading the page.
@@ -101,21 +127,21 @@ const ContactPanel = ({ open, onClose }) => {
           <form onSubmit={onSubmit}>
             <label>
               {t('contact.form.name')}
-              <input name="name" value={fields.name} onChange={onChange} autoComplete="name" required aria-invalid={errors.name ? 'true' : 'false'} />
+              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" required aria-invalid={errors.name ? 'true' : 'false'} />
               {errors.name && <span className="err">{t(errors.name)}</span>}
             </label>
             <label>
               {t('contact.form.email')}
-              <input name="email" type="email" value={fields.email} onChange={onChange} autoComplete="email" dir="ltr" required aria-invalid={errors.email ? 'true' : 'false'} />
+              <input name="email" onFocus={() => noteField('email')} type="email" value={fields.email} onChange={onChange} autoComplete="email" dir="ltr" required aria-invalid={errors.email ? 'true' : 'false'} />
               {errors.email && <span className="err">{t(errors.email)}</span>}
             </label>
             <label>
               {t('contact.form.subject')} ({t('d.optional')})
-              <input name="subject" value={fields.subject} onChange={onChange} />
+              <input name="subject" onFocus={() => noteField('subject')} value={fields.subject} onChange={onChange} />
             </label>
             <label>
               {t('contact.form.message')}
-              <textarea name="message" rows={6} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} />
+              <textarea name="message" onFocus={() => noteField('message')} rows={6} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} />
               {errors.message && <span className="err">{t(errors.message)}</span>}
             </label>
             {captchaRequired && open && (

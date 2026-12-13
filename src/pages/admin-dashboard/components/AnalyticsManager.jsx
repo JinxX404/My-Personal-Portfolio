@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
 import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { aggregateEvents, cairoDayStartMs, projectPathLabel, scrubProjectIds } from 'lib/analyticsAggregate.mjs';
+import { analyticsCsvFilename, buildAnalyticsCsv } from 'lib/analyticsCsv.mjs';
 
 // Admin analytics (issue #91): phase 1 is everything the own collector
 // recorded — visits, views, every click, sources, devices — aggregated
@@ -234,15 +235,16 @@ const MiniList = ({ items: rawItems = [], empty = 'Nothing yet', label, resetKey
   );
 };
 
-const ChannelList = ({ channels = [], sessions = 0, resetKey = '' }) => {
+const ChannelList = ({ channels = [], sessions = 0, prevChannels = null, resetKey = '' }) => {
   const { page, setPage, totalPages, pageItems } = usePagination(channels, PANEL_PAGE_SIZE, resetKey);
+  const prevByChannel = new Map((prevChannels || []).map((c) => [c.channel, c]));
   return (
     <>
       {pageItems.map((c) => (
         <div key={c.channel} className="an-bar-row">
           <div className="an-bar-head">
             <span className="an-bar-label">{c.channel}</span>
-            <strong>{num(c.sessions)}</strong>
+            <strong>{num(c.sessions)} sessions</strong>
           </div>
           <div className="an-bar-track">
             <div
@@ -251,8 +253,12 @@ const ChannelList = ({ channels = [], sessions = 0, resetKey = '' }) => {
             />
           </div>
           <p className="an-tile-hint">
+            {num(c.conversionRate)}% converted ({num(c.convertedSessions)} sessions) ·{' '}
             {num(c.contactClicks)} contact · {num(c.leads)} leads · {num(c.cvDownloads)} CV
           </p>
+          {prevChannels ? (
+            <Delta current={c.sessions} previous={prevByChannel.get(c.channel)?.sessions ?? 0} suffix="% sessions vs previous" />
+          ) : null}
         </div>
       ))}
       <Pager page={page} totalPages={totalPages} onPage={setPage} label="Traffic channels pages" />
@@ -400,6 +406,105 @@ const SplitTile = ({ label, aLabel, aValue, bLabel, bValue, otherValue = 0 }) =>
   );
 };
 
+
+// Conversion by source (#103): sessions + share that converted.
+const SourceConversionList = ({ sources = [], titlesById, resetKey = '' }) => {
+  const { page, setPage, totalPages, start, pageItems } = usePagination(sources, PANEL_PAGE_SIZE, resetKey);
+  if (sources.length === 0) return <p className="an-tile-hint">No sessions yet</p>;
+  return (
+    <>
+      {sources.length > PANEL_PAGE_SIZE ? <p className="an-tile-hint">{start + 1}–{start + pageItems.length} of {sources.length}</p> : null}
+      {pageItems.map((s, i) => (
+        <div key={`${s.label}-${start + i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
+          <span className="an-bar-label" title={scrubProjectIds(s.label, titlesById)}>{scrubProjectIds(s.label, titlesById)}</span>
+          <strong>{num(s.sessions)} · {num(s.conversionRate)}% conv.</strong>
+        </div>
+      ))}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label="Source conversion pages" />
+    </>
+  );
+};
+
+// Project leaderboard (#105) + conversion by project (#103).
+const ProjectLeaderboard = ({ projects = [], titlesById, resetKey = '' }) => {
+  const { page, setPage, totalPages, start, pageItems } = usePagination(projects, PANEL_PAGE_SIZE, resetKey);
+  return (
+    <div className="an-panel">
+      <p className="an-panel-title">
+        <span>Project leaderboard</span>
+        <span className="an-chip">views · outbound · contact after view</span>
+      </p>
+      {projects.length === 0 ? (
+        <p style={{ fontSize: 13, opacity: 0.7 }}>No project page views in this range yet</p>
+      ) : pageItems.map((project, i) => (
+        <div key={project.id} className="an-bar-row">
+          <div className="an-bar-head">
+            <span className="an-bar-label">
+              {start + i + 1}. {projectPathLabel(`/projects/${project.id}`, titlesById).label.replace(/^Project: /, '')}
+            </span>
+            <strong>{num(project.views)} views · {num(project.conversionRate)}% conv.</strong>
+          </div>
+          <p className="an-tile-hint">
+            {num(project.sessions)} sessions · {num(project.visitors)} visitors · {num(project.clicks)} clicks ·{' '}
+            {num(project.demoClicks)} demo · {num(project.repoClicks)} repo
+            {project.scrollSamples ? ` · avg scroll ${num(project.avgScrollPct)}%` : ''}
+            {project.engagementSamples ? ` · avg time ${formatDuration(project.avgEngagementMs, project.engagementSamples)}` : ''}
+            {' '}· {num(project.contactAfterView)} contacted after viewing
+            {project.leadsAfterView ? ` (${num(project.leadsAfterView)} leads)` : ''}
+          </p>
+        </div>
+      ))}
+      <Pager page={page} totalPages={totalPages} onPage={setPage} label="Project leaderboard pages" />
+    </div>
+  );
+};
+
+// Contact form funnel (#104). Sessions per step; leads recorded before
+// form_start shipped show as sent with no started base.
+const ContactFunnel = ({ funnel }) => {
+  const steps = funnel?.steps || [];
+  const max = Math.max(1, ...steps.map((s) => s.sessions));
+  return (
+    <div className="an-panel">
+      <p className="an-panel-title">
+        <span>Contact form funnel</span>
+        <span className="an-chip">sessions per step</span>
+      </p>
+      {!funnel?.tracked ? (
+        <p className="an-tile-hint">
+          Form-start tracking begins with this release; until then only sent
+          leads ({num(steps[2]?.sessions ?? 0)} sessions) are recorded.
+        </p>
+      ) : null}
+      {steps.map((step) => (
+        <div key={step.key} className="an-bar-row">
+          <div className="an-bar-head">
+            <span className="an-bar-label">{step.label}</span>
+            <strong>
+              {num(step.sessions)}
+              {step.rateFromPrevious != null ? <span className="an-bar-pct"> · {num(step.rateFromPrevious)}% of previous</span> : null}
+            </strong>
+          </div>
+          <div className="an-bar-track">
+            <div className="an-bar-fill" style={{ width: `${Math.round((step.sessions / max) * 100)}%` }} />
+          </div>
+        </div>
+      ))}
+      <p className="an-tile-hint">
+        {num(funnel?.validationFailed?.sessions ?? 0)} sessions hit validation errors ·{' '}
+        {num(funnel?.submitFailed?.sessions ?? 0)} sessions had a failed send
+        {(funnel?.fields || []).length
+          ? ` · fields touched: ${funnel.fields.map((f) => `${f.field} ${f.sessions}`).join(' · ')}`
+          : ''}
+      </p>
+      <p className="an-tile-hint">
+        New leads also email you via Resend when RESEND_API_KEY, ALERT_EMAIL_TO
+        and ALERT_EMAIL_FROM are set in Netlify; every message is in Messages.
+      </p>
+    </div>
+  );
+};
+
 // Phase 2: GA4 history via the admin-only ga-history function.
 const GaHistorySection = ({ titlesById }) => {
   const [state, setState] = useState({ status: 'loading', data: null, error: null });
@@ -483,10 +588,10 @@ const GaHistorySection = ({ titlesById }) => {
             {' '}· 7 days: {num(data.summaries?.last7Days?.users ?? 0)} users / {num(data.summaries?.last7Days?.views ?? 0)} views
           </p>
           <div className="an-kpis">
-            <Tile label="GA users (28d)" value={summary28.users} />
-            <Tile label="GA sessions (28d)" value={summary28.sessions} />
-            <Tile label="GA views (28d)" value={summary28.views} />
-            <Tile label="GA events (28d)" value={summary28.events} />
+            <Tile label="GA users (28d)" value={summary28.users} delta={<Delta current={summary28.users} previous={data.summaries?.prev28Days?.users} suffix="% vs previous 28d" />} />
+            <Tile label="GA sessions (28d)" value={summary28.sessions} delta={<Delta current={summary28.sessions} previous={data.summaries?.prev28Days?.sessions} suffix="% vs previous 28d" />} />
+            <Tile label="GA views (28d)" value={summary28.views} delta={<Delta current={summary28.views} previous={data.summaries?.prev28Days?.views} suffix="% vs previous 28d" />} />
+            <Tile label="GA events (28d)" value={summary28.events} delta={<Delta current={summary28.events} previous={data.summaries?.prev28Days?.events} suffix="% vs previous 28d" />} />
           </div>
           <DayChart perDay={perDay} title="GA daily views" dashedLabel="events" />
           <div className="an-grid">
@@ -495,6 +600,90 @@ const GaHistorySection = ({ titlesById }) => {
             <BarList resetKey={data.fetchedAt || ''} title="GA countries (users)" total={data.totals?.topCountries} items={(Array.isArray(data.topCountries) ? data.topCountries : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA country data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA devices (users)" total={data.totals?.devices} items={(Array.isArray(data.devices) ? data.devices : []).map((item) => ({ ...item, label: scrubProjectIds(item?.label ?? '', titlesById) }))} empty="No GA device data yet" />
             <BarList resetKey={data.fetchedAt || ''} title="GA events" items={eventItems} empty="No GA events yet" />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+
+// Search Console queries (#108) via the admin-only search-console
+// function. Until the API is enabled and the service account is added
+// to the property, it shows the exact setup steps, not an error.
+const SearchConsoleSection = ({ titlesById }) => {
+  const [state, setState] = useState({ status: 'loading', data: null, error: null });
+  const loadSeqRef = useRef(0);
+  const load = useCallback(async (refresh = false) => {
+    const seq = ++loadSeqRef.current;
+    setState((prev) => ({ status: 'loading', data: prev.data, error: null }));
+    try {
+      const supabase = await getSupabase();
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      const response = await fetch(`/.netlify/functions/search-console${refresh ? '?refresh=1' : ''}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const body = await response.json().catch(() => ({}));
+      if (seq !== loadSeqRef.current) return;
+      if (!response.ok) throw new Error(body.error || 'Search Console could not be loaded.');
+      setState({ status: 'ready', data: body && typeof body === 'object' ? body : {}, error: null });
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      setState((prev) => ({
+        status: prev.data ? 'ready' : 'error',
+        data: prev.data,
+        error: err?.message || 'Search Console could not be loaded.',
+      }));
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const data = state.data;
+  const queries = (Array.isArray(data?.queries) ? data.queries : [])
+    .filter((q) => q && typeof q === 'object')
+    .map((q) => ({ ...q, query: scrubProjectIds(String(q.query ?? ''), titlesById) }));
+  const { page, setPage, totalPages, start, pageItems } = usePagination(queries, 10, data?.fetchedAt || '');
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <SectionHeader
+        title="Search Console queries"
+        right={(
+          <button type="button" className="a-btn a-btn-secondary" onClick={() => load(true)}>Refresh</button>
+        )}
+      />
+      {state.status === 'loading' && !data ? <p className="a-mono" role="status">Loading Search Console…</p> : null}
+      {state.status === 'error' ? (
+        <AdminEmpty title="Search Console unavailable" description={state.error} />
+      ) : null}
+      {data && !data.connected ? (
+        <AdminEmpty
+          title="Search Console not connected yet"
+          description={`One-time setup: (1) In Google Cloud (project moatazz-analytics) enable the Google Search Console API. (2) In Search Console, Settings, Users and permissions, add the GA service account email (ga-dashboard-reader@moatazz-analytics.iam.gserviceaccount.com) as a user on the moatazz.site property — Restricted access is enough. (3) Only if the property is URL-prefix rather than domain, set SEARCH_CONSOLE_SITE_URL in Netlify. Then press Refresh here. ${data.reason === 'forbidden' ? 'Google answered 403: the API is not enabled yet or the service account is not on the property.' : data.reason === 'property_not_found' ? `Google could not find the property ${data.siteUrl || ''}.` : ''}`}
+        />
+      ) : null}
+      {data?.connected ? (
+        <div className="an-wrap">
+          <p className="an-tile-hint">
+            {data.startDate} to {data.endDate} (Search Console lags a few days)
+            {data.stale ? ' · stale, showing last fetched data' : ''}
+            {' '}· {num(data.totals?.clicks ?? 0)} clicks · {num(data.totals?.impressions ?? 0)} impressions in top queries
+          </p>
+          <div className="an-panel">
+            <p className="an-panel-title">
+              <span>Top search queries</span>
+              {queries.length > 10 ? <span className="an-chip">{start + 1}–{start + pageItems.length} of {queries.length}</span> : null}
+            </p>
+            {queries.length === 0 ? (
+              <p style={{ fontSize: 13, opacity: 0.7 }}>No queries in this window yet</p>
+            ) : pageItems.map((q, i) => (
+              <div key={`${q.query}-${start + i}`} className="an-bar-head" style={{ marginBottom: 6 }}>
+                <span className="an-bar-label" title={q.query}>{q.query}</span>
+                <strong>{num(q.clicks)} clicks · {num(q.impressions)} impr. · {num(q.ctr)}% CTR · pos {num(q.position)}</strong>
+              </div>
+            ))}
+            <Pager page={page} totalPages={totalPages} onPage={setPage} label="Search queries pages" />
           </div>
         </div>
       ) : null}
@@ -651,6 +840,20 @@ const AnalyticsManager = () => {
     (items) => withListTotal(items, (items || []).map((item) => ({ ...item, ...projectPathLabel(item.label, titlesById) }))),
     [titlesById],
   );
+  const downloadCsv = useCallback(() => {
+    const csv = buildAnalyticsCsv(stats, {
+      rangeLabel: activeRange.days === 1 ? 'Today' : activeRange.days > 0 ? `Last ${activeRange.days} days` : 'All time',
+      generatedAt: new Date().toISOString(),
+      scrub: (text) => scrubProjectIds(text, titlesById),
+      projectLabel: (id) => projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, ''),
+    });
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = analyticsCsvFilename(range);
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [stats, activeRange.days, range, titlesById]);
   const scroll50 = stats.scrollDepth.find((s) => s.threshold === 50);
   const prevScroll50 = prev?.scrollDepth.find((s) => s.threshold === 50);
   const rangeLabel = activeRange.days === 1 ? 'Today'
@@ -670,6 +873,7 @@ const AnalyticsManager = () => {
             </button>
           ))}
           <button type="button" className="an-pill" onClick={load} aria-label="Refresh analytics">↻</button>
+          <button type="button" className="an-pill" onClick={downloadCsv}>CSV ↓</button>
         </div>
       </div>
 
@@ -736,6 +940,20 @@ const AnalyticsManager = () => {
             />
             <SplitTile label="EN / AR split" aLabel="EN" aValue={stats.langSplit.en} bLabel="AR" bValue={stats.langSplit.ar} otherValue={stats.langSplit.other} />
             <SplitTile label="New vs returning" aLabel="New" aValue={stats.newVisitors} bLabel="Returning" bValue={stats.returningVisitors} />
+            {prev ? (
+              <Tile
+                label="EN share change"
+                value={`${stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other > 0 ? Math.round((stats.langSplit.en / (stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other)) * 100) : 0}%`}
+                hint="English share of views"
+                delta={prev.langSplit.en + prev.langSplit.ar + prev.langSplit.other > 0 ? (
+                  <Delta
+                    points suffix="pp vs previous"
+                    current={Math.round((stats.langSplit.en / Math.max(1, stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other)) * 100)}
+                    previous={Math.round((prev.langSplit.en / (prev.langSplit.en + prev.langSplit.ar + prev.langSplit.other)) * 100)}
+                  />
+                ) : null}
+              />
+            ) : null}
           </div>
 
           <div className="an-kpis">
@@ -743,7 +961,7 @@ const AnalyticsManager = () => {
             <Tile label="Page views" value={stats.pageViews} delta={<Delta current={stats.pageViews} previous={prev?.pageViews} />} />
             <Tile label="Clicks" value={stats.clicks} hint="every link/button" delta={<Delta current={stats.clicks} previous={prev?.clicks} />} />
             <Tile label="CV downloads" value={stats.cvDownloads} hint="/cv + CV buttons" delta={<Delta current={stats.cvDownloads} previous={prev?.cvDownloads} />} />
-            <Tile label="Views / session" value={stats.viewsPerSession} />
+            <Tile label="Views / session" value={stats.viewsPerSession} delta={prev ? <Delta current={Math.round(stats.viewsPerSession * 100)} previous={Math.round(prev.viewsPerSession * 100)} suffix="% vs previous" /> : null} />
           </div>
 
           <div className="an-panel">
@@ -756,11 +974,11 @@ const AnalyticsManager = () => {
             ) : (
               <div className="an-grid">
                 <div>
-                  <ChannelList channels={stats.trafficChannels} sessions={stats.sessions} resetKey={range} />
+                  <ChannelList channels={stats.trafficChannels} sessions={stats.sessions} prevChannels={prev?.trafficChannels || null} resetKey={range} />
                 </div>
                 <div>
-                  <p className="an-tile-label">Specific sources (sessions)</p>
-                  <MiniList items={labelClicks(stats.trafficSources)} label="Traffic sources pages" resetKey={range} />
+                  <p className="an-tile-label">Specific sources (sessions · conversion)</p>
+                  <SourceConversionList sources={stats.conversionBySource} titlesById={titlesById} resetKey={range} />
                   <p className="an-tile-hint" style={{ marginTop: 10 }}>
                     AI apps and messengers often send no referrer, so those visits
                     land in Direct/unknown. Links shared with UTM tags classify exactly.
@@ -768,6 +986,11 @@ const AnalyticsManager = () => {
                 </div>
               </div>
             )}
+          </div>
+
+          <div className="an-grid">
+            <ProjectLeaderboard projects={stats.projectLeaderboard} titlesById={titlesById} resetKey={range} />
+            <ContactFunnel funnel={stats.contactFunnel} />
           </div>
 
           <div className="an-grid">
@@ -873,6 +1096,7 @@ const AnalyticsManager = () => {
         </>
       )}
       <GaHistorySection titlesById={titlesById} />
+      <SearchConsoleSection titlesById={titlesById} />
     </div>
   );
 };
