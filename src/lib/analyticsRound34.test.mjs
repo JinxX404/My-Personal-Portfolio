@@ -584,8 +584,8 @@ test('source classification: AI vs search vs social vs referral vs direct', asyn
       visitor_id: 'v2', session_id: 's2', referrer: 'https://www.google.com/', utm: {}, meta: {}, device: {}, element: {} },
   ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
   assert.deepEqual(stats.trafficChannels, [
-    { channel: 'AI assistant', sessions: 1, leads: 1, contactClicks: 0, cvDownloads: 0 },
-    { channel: 'Search', sessions: 1, leads: 0, contactClicks: 0, cvDownloads: 0 },
+    { channel: 'AI assistant', sessions: 1, leads: 1, contactClicks: 0, cvDownloads: 0, convertedSessions: 1, leadSessions: 1, conversionRate: 100, leadRate: 100 },
+    { channel: 'Search', sessions: 1, leads: 0, contactClicks: 0, cvDownloads: 0, convertedSessions: 0, leadSessions: 0, conversionRate: 0, leadRate: 0 },
   ]);
   assert.deepEqual(stats.trafficSources, [
     { label: 'ChatGPT · AI assistant', count: 1 },

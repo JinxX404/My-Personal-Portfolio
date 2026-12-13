@@ -189,5 +189,8 @@ test('audit: /cv records own-collector row; GA ranges are true 7/28 days', async
   assert.ok(cv.includes("method: 'cv_link'"));
   const ga = await readFile(new URL('../../netlify/functions/ga-history.mjs', import.meta.url), 'utf8');
   assert.ok(ga.includes("summary('6daysAgo')") && ga.includes("summary('27daysAgo')"));
-  assert.ok(!ga.includes("'28daysAgo'") && !ga.includes("'7daysAgo'"));
+  // Previous-period summaries (#102) end at 28/7 days ago; the current
+  // windows must never start there (that would span 29/8 days).
+  assert.ok(ga.includes("summary('55daysAgo', '28daysAgo')"));
+  assert.ok(!ga.includes("summary('28daysAgo')") && !ga.includes("summary('7daysAgo')"));
 });

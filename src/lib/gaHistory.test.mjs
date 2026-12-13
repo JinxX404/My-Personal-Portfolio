@@ -219,7 +219,7 @@ test('handler fetches GA reports, falls back on method dimension, caches 1h', as
   assert.ok(body.daily.some((d) => d.date === '2026-12-12'));
   assert.equal(body.events[0].label, 'x');
   const gaCalls = calls.filter((c) => c.url.includes('analyticsdata')).length;
-  assert.equal(gaCalls, 10); // 8 reports + events + events fallback
+  assert.equal(gaCalls, 12); // 10 reports (incl. previous periods) + events + events fallback
 
   clock += 30 * 60 * 1000;
   const second = await handler(request(token));

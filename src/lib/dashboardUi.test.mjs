@@ -33,7 +33,7 @@ test('every data list paginates so cards never stretch the page', () => {
   assert.ok((manager.match(/pageItems\.map/g) || []).length >= 4);
   assert.ok(manager.includes('label={`${title} pages`}'));
   // channels, sources, mini clicked/referrers, journeys
-  for (const label of ['Traffic channels pages', 'Traffic sources pages', 'Clicked elements pages', 'Referrers pages', 'Recent journeys pages']) {
+  for (const label of ['Traffic channels pages', 'Source conversion pages', 'Clicked elements pages', 'Referrers pages', 'Recent journeys pages']) {
     assert.ok(manager.includes(`label="${label}"`) || manager.includes(`label={\`${label}`) || manager.includes(label), label);
   }
   assert.ok(manager.includes('usePagination(sessions, 6, resetKey)'));

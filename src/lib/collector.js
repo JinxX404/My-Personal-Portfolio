@@ -860,7 +860,7 @@ export function collectCustomEvent(name, params = {}) {
     // Allowlisted context params so dashboard can split contact/social/
     // project events by method/network/location like GA does.
     const meta = {};
-    for (const key of ['method', 'language', 'network', 'location', 'link_type']) {
+    for (const key of ['method', 'language', 'network', 'location', 'link_type', 'field', 'outcome']) {
       const value = cleanText(String(params?.[key] ?? ''), 60);
       if (value) meta[key] = value;
     }

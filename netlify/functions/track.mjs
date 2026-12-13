@@ -631,7 +631,7 @@ export function sanitizeEvents(payload, geo = {}) {
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
       meta: cleanJsonObject(
         item.meta,
-        ['title', 'method', 'language', 'network', 'location', 'link_type', 'file_name', 'view_id', 'project_id', 'event_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+        ['title', 'method', 'language', 'network', 'location', 'link_type', 'field', 'outcome', 'file_name', 'view_id', 'project_id', 'event_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
         120,
         {
           numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],

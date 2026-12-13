@@ -35,10 +35,10 @@ export const base64url = (input) => Buffer.from(input)
   .replace(/=+$/, '');
 
 /** JWT claim set for the service-account OAuth2 assertion. Pure. */
-export function assertionClaims(serviceAccount, nowSeconds) {
+export function assertionClaims(serviceAccount, nowSeconds, scope = GA_SCOPE) {
   return {
     iss: serviceAccount.client_email,
-    scope: GA_SCOPE,
+    scope,
     aud: TOKEN_URL,
     iat: nowSeconds,
     exp: nowSeconds + 3600,
@@ -46,9 +46,9 @@ export function assertionClaims(serviceAccount, nowSeconds) {
 }
 
 /** Signed RS256 assertion for the token exchange. */
-export function signAssertion(serviceAccount, nowSeconds, signImpl = createSign) {
+export function signAssertion(serviceAccount, nowSeconds, signImpl = createSign, scope = GA_SCOPE) {
   const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claims = base64url(JSON.stringify(assertionClaims(serviceAccount, nowSeconds)));
+  const claims = base64url(JSON.stringify(assertionClaims(serviceAccount, nowSeconds, scope)));
   const unsigned = `${header}.${claims}`;
   const signer = signImpl('RSA-SHA256');
   signer.update(unsigned);
@@ -235,6 +235,10 @@ export function summarizeGaReports(reports = {}, now = new Date()) {
       today: summaryOf(reports.today),
       last7Days: summaryOf(reports.last7Days),
       last28Days: summaryOf(reports.last28Days),
+      // Previous equal periods, for KPI deltas (#102). Null when the
+      // report was not fetched (older cached payloads).
+      prev7Days: reports.prev7Days ? summaryOf(reports.prev7Days) : null,
+      prev28Days: reports.prev28Days ? summaryOf(reports.prev28Days) : null,
     },
     // GA omits days with no data; zero-fill the full 28-day window
     // (Africa/Cairo, the property timezone) or the chart compresses
@@ -291,8 +295,8 @@ const reportRequest = (body) => body;
 
 /** The runReport bodies this function sends. Pure, for tests. */
 export function gaQueries() {
-  const summary = (startDate) => reportRequest({
-    dateRanges: [{ startDate, endDate: 'today' }],
+  const summary = (startDate, endDate = 'today') => reportRequest({
+    dateRanges: [{ startDate, endDate }],
     metrics: SUMMARY_METRICS.map((name) => ({ name })),
   });
   const breakdown = (dimension, metrics) => reportRequest({
@@ -308,6 +312,8 @@ export function gaQueries() {
     // 8 calendar days, so a true 7-day window starts 6daysAgo.
     last7Days: summary('6daysAgo'),
     last28Days: summary('27daysAgo'),
+    prev7Days: summary('13daysAgo', '7daysAgo'),
+    prev28Days: summary('55daysAgo', '28daysAgo'),
     daily: reportRequest({
       dateRanges: [{ startDate: '27daysAgo', endDate: 'today' }],
       dimensions: [{ name: 'date' }],
@@ -360,7 +366,8 @@ export function jwtPayload(token) {
   }
 }
 
-async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
+/** Shared admin gate (also used by search-console.mjs). */
+export async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
   if (!token) return { ok: false, status: 401, error: 'Sign in required.' };
   if (!supabaseUrl || !anonKey) return { ok: false, status: 500, error: 'Supabase is not configured.' };
   const headers = { apikey: anonKey, Authorization: `Bearer ${token}` };
@@ -486,7 +493,7 @@ export function createHandler({
       });
       const queries = gaQueries();
       const run = (body) => runReport({ fetchImpl, propertyId, accessToken, body });
-      const names = ['today', 'last7Days', 'last28Days', 'daily', 'pages', 'sources', 'countries', 'devices'];
+      const names = ['today', 'last7Days', 'last28Days', 'prev7Days', 'prev28Days', 'daily', 'pages', 'sources', 'countries', 'devices'];
       const settled = await Promise.allSettled(names.map((name) => run(queries[name])));
       const reports = {};
       const warnings = [];
@@ -494,8 +501,8 @@ export function createHandler({
         if (result.status === 'fulfilled') reports[names[i]] = result.value;
         else { reports[names[i]] = {}; warnings.push(names[i]); }
       });
-      if (warnings.length === names.length) throw new Error('GA reports failed');
-      const { today, last7Days, last28Days, daily, pages, sources, countries, devices } = reports;
+      if (warnings.filter((name) => !name.startsWith('prev')).length === names.length - 2) throw new Error('GA reports failed');
+      const { today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices } = reports;
       // customEvent:method only exists once the custom dimension has
       // data; fall back to plain eventName instead of failing the section.
       let events;
@@ -515,7 +522,7 @@ export function createHandler({
         warnings,
         fetchedAt: new Date(now()).toISOString(),
         ...summarizeGaReports({
-          today, last7Days, last28Days, daily, pages, sources, countries, devices, events,
+          today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices, events,
         }),
       };
       cache.set(propertyId, { at: warnings.length ? now() - CACHE_TTL_MS + 60000 : now(), body });
