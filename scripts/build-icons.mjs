@@ -10,8 +10,8 @@ import sharp from 'sharp';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const svg = readFileSync(join(root, 'public/favicon.svg'));
-// Render the 32px viewBox at high density so large sizes stay crisp.
-const render = (size) => sharp(svg, { density: Math.ceil((size / 32) * 96) })
+// Render the 64px viewBox at high density so large sizes stay crisp.
+const render = (size) => sharp(svg, { density: Math.ceil((size / 64) * 96) })
   .resize(size, size)
   .png()
   .toBuffer();
@@ -65,3 +65,12 @@ icoSizes.forEach((size, i) => {
 const ico = Buffer.concat([header, ...icoPngs]);
 writeFileSync(join(root, 'public/favicon.ico'), ico);
 console.log('favicon.ico', icoSizes.join('/'), ico.length);
+
+// Fallback project image (AppImage onError): paper card with the mark.
+import { mkdirSync } from 'node:fs';
+mkdirSync(join(root, 'public/assets/images'), { recursive: true });
+const fallback = await sharp({
+  create: { width: 800, height: 600, channels: 4, background: '#F6F5F1' },
+}).composite([{ input: await render(240), left: 280, top: 180 }]).png().toBuffer();
+writeFileSync(join(root, 'public/assets/images/no_image.png'), fallback);
+console.log('no_image.png', fallback.length);

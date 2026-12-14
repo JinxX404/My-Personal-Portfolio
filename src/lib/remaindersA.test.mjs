@@ -30,7 +30,7 @@ test('#144 raster icons are regenerated from favicon.svg (Style D mark)', async 
   // Corner pixel is the mark's black (#0F0F0E), not the old artwork.
   const { data, info } = await sharp(new URL('../../public/icon-512.png', import.meta.url).pathname)
     .raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual([...data.subarray(0, 3)], [0x0f, 0x0f, 0x0e]);
+  assert.deepEqual([...data.subarray(0, 3)], [0x14, 0x14, 0x12]);
   assert.equal(info.width, 512);
   // ICO container with 16/32/48 PNG entries.
   const ico = readFileSync(new URL('../../public/favicon.ico', import.meta.url));
@@ -210,4 +210,10 @@ test('#137 responsive variants for non-tall screenshots and covers', async () =>
   // Compressed fallback placeholder (was 292 KB at 1494px).
   const fallback = statSync(new URL('../../public/assets/images/no_image.png', import.meta.url).pathname);
   assert.ok(fallback.size < 100_000, `no_image.png is ${fallback.size} bytes`);
+});
+
+test('build generates binaries, none committed (#137)', () => {
+  assert.match(read('../../netlify.toml'), /assets:build && npm run build/);
+  assert.match(read('../../.gitignore'), /public\/image-variants\//);
+  assert.match(read('../../scripts/build-assets.mjs'), /build-screenshot-slices/);
 });

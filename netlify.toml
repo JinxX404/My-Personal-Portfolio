@@ -3,7 +3,7 @@
 # Do not remove that export; this file does not replace it.
 
 [build]
-  command = "npm run build"
+  command = "npm run assets:build && npm run build"
   publish = "dist"
 
 [functions]

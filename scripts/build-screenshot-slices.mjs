@@ -39,7 +39,7 @@ const variantsBackupDir = join(root, 'public/.image-variants-backup');
 const variantsManifestPath = join(root, 'src/data/image-variants.json');
 
 const WEBP = { quality: 88, effort: 5, smartSubsample: true };
-const AVIF = { quality: 60, effort: 4, chromaSubsampling: '4:4:4' };
+const AVIF = { quality: 60, effort: 3, chromaSubsampling: '4:4:4' };
 
 function loadEnv(file) {
   if (!existsSync(file)) return;
@@ -258,9 +258,10 @@ for (const project of projects) {
       variantJobs.push({ src, kind: 'screenshot' });
     }
   }
-  for (const job of variantJobs) {
-    const built = await buildVariant(project, job.src, job.kind);
-    variantImages[built.src] = built.entry;
+  // Encode 4 at a time: sequential AVIF made Netlify builds take minutes.
+  for (let i = 0; i < variantJobs.length; i += 4) {
+    const built = await Promise.all(variantJobs.slice(i, i + 4).map((job) => buildVariant(project, job.src, job.kind)));
+    for (const item of built) variantImages[item.src] = item.entry;
   }
   console.log(`${project.title}: ${variantJobs.length} responsive variants`);
   if (!scrolls.length) {

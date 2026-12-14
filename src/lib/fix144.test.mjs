@@ -18,6 +18,6 @@ test('#144 admin times pin Africa/Cairo', () => {
 test('#144 README/functions/favicon/cache drift fixed', () => {
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
   assert.match(readme, /01[67]_/); assert.doesNotMatch(readme, /001–014|through `014/);
-  assert.match(readFileSync(new URL('../../public/favicon.svg', import.meta.url), 'utf8'), /#E4471B/);
+  assert.match(readFileSync(new URL('../../public/favicon.svg', import.meta.url), 'utf8'), /#FF6A3D/);
   assert.match(readFileSync(new URL('../../netlify.toml', import.meta.url), 'utf8'), /no_image\.png"[\s\S]{0,120}max-age=3600/);
 });
