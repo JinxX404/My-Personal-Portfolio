@@ -274,6 +274,51 @@ export async function recordCvDownload(request, fetchImpl = fetch, now = new Dat
 }
 
 const cvRateLimiter = createRateLimiter({ maxRequests: 60, maxEvents: 60 });
+
+/** Filename browsers show/save for /cv, regardless of the storage name. */
+export const CV_FILENAME = 'Moataz_Mohammed_CV.pdf';
+
+/**
+ * Serve the CV through /cv with a clean filename. A plain redirect to
+ * Supabase storage exposes its timestamped object name
+ * (1787..._Moataz_Mohammed_...pdf) as the tab/download name, and
+ * Supabase's ?download= forces attachment. Proxying inline keeps the
+ * open-in-tab behaviour with Content-Disposition filename set.
+ * Range is forwarded for PDF viewers. Any proxy failure falls back
+ * to the old redirect — /cv must never break. Exported for tests.
+ */
+export async function cvFileResponse(request, target, fetchImpl = fetch) {
+  try {
+    const headers = {};
+    const range = request?.headers?.get?.('range');
+    if (range) headers.Range = range;
+    const upstream = await fetchImpl(target, {
+      method: request?.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers,
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
+    });
+    const type = upstream?.headers?.get?.('content-type') || '';
+    if (!upstream?.ok && upstream?.status !== 206) return null;
+    if (!/pdf|octet-stream/i.test(type)) return null;
+    const out = {
+      'content-type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${CV_FILENAME}"; filename*=UTF-8''${CV_FILENAME}`,
+      'Cache-Control': 'no-store',
+      'Accept-Ranges': 'bytes',
+    };
+    for (const name of ['content-length', 'content-range', 'etag', 'last-modified']) {
+      const value = upstream.headers.get(name);
+      if (value) out[name] = value;
+    }
+    return new Response(request?.method === 'HEAD' ? null : upstream.body, {
+      status: upstream.status === 206 ? 206 : 200,
+      headers: out,
+    });
+  } catch {
+    return null;
+  }
+}
+
 export default async (request, context) => {
   const method = request?.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
@@ -300,6 +345,8 @@ export default async (request, context) => {
     const now = new Date(); // one instant: GA + collector share identity/session bucket
     await Promise.allSettled([pingCvDownload(request, fetch, context, now), recordCvDownload(request, fetch, now, context)]);
   }
+  const file = await cvFileResponse(request, target);
+  if (file) return file;
   return new Response(null, {
     status: 302,
     headers: { Location: target, 'Cache-Control': 'no-store' },
