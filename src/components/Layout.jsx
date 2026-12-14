@@ -119,7 +119,7 @@ const Layout = ({ children }) => {
   // (the edge function already serves the right one in the initial HTML).
   useEffect(() => {
     const link = document.querySelector('link[rel="manifest"]');
-    if (link) link.setAttribute('href', lang === 'ar' ? '/manifest-ar.json' : '/manifest.json');
+    if (link) link.setAttribute('href', lang === 'ar' ? '/manifest-ar.json?v=dark-m-20261214' : '/manifest.json?v=dark-m-20261214');
   }, [lang]);
 
   useEffect(() => {

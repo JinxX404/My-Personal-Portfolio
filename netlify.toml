@@ -133,3 +133,26 @@
   for = "/*.html"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+
+# Favicon/app icons have stable names; never immutable, short revalidate
+# cache so a replaced mark reaches returning visitors (links also carry
+# ?v=dark-m-20261214 cache-busting).
+[[headers]]
+  for = "/favicon*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"
+
+[[headers]]
+  for = "/apple-touch-icon.png"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"
+
+[[headers]]
+  for = "/icon-*.png"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"
+
+[[headers]]
+  for = "/manifest*.json"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"

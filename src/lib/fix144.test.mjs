@@ -21,3 +21,17 @@ test('#144 README/functions/favicon/cache drift fixed', () => {
   assert.match(readFileSync(new URL('../../public/favicon.svg', import.meta.url), 'utf8'), /#FF6A3D/);
   assert.match(readFileSync(new URL('../../netlify.toml', import.meta.url), 'utf8'), /no_image\.png"[\s\S]{0,120}max-age=3600/);
 });
+
+test('favicon links are cache-busted and never immutable', () => {
+  const v = '?v=dark-m-20261214';
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  for (const f of ['favicon.svg','favicon.ico','favicon-32.png','apple-touch-icon.png','manifest.json'])
+    assert.ok(html.includes(`/${f}${v}`), f);
+  for (const m of ['manifest.json','manifest-ar.json']) {
+    const j = JSON.parse(readFileSync(new URL(`../../public/${m}`, import.meta.url), 'utf8'));
+    for (const icon of j.icons) assert.ok(icon.src.endsWith(v), icon.src);
+  }
+  const toml = readFileSync(new URL('../../netlify.toml', import.meta.url), 'utf8');
+  assert.match(toml, /for = "\/favicon\*"\s*\n\s*\[headers\.values\]\s*\n\s*Cache-Control = "public, max-age=3600, must-revalidate"/);
+  assert.ok(!/favicon[^\n]*immutable/.test(toml));
+});
