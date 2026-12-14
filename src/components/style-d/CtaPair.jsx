@@ -8,9 +8,9 @@ import { useContactPanel } from './ContactPanel';
 
 /**
  * One primary, one quiet secondary — never a row of equal buttons.
- * Design 3 (mobile): paper outline bar, label at the start, orange
- * arrow circle at the end. Design 7 (desktop): ink pill with a plain
- * arrow, secondary link beside it. Primary is WhatsApp one-tap with
+ * Chosen design 3 on mobile and desktop alike: paper outline bar,
+ * label at the start, orange arrow circle at the end, quiet
+ * secondary under it. Primary is WhatsApp one-tap with
  * a prefilled opener (contextual per project); secondary is the
  * existing send-a-message form. When no WhatsApp number is saved,
  * the form becomes the primary so the hierarchy never points at a

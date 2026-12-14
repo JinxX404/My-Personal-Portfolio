@@ -708,10 +708,10 @@ html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
   cursor: pointer;
 }
 .d-send:hover { color: var(--acc-text, var(--acc)); }
-/* CTA hierarchy — design 3 mobile / design 7 desktop.
-   Mobile: paper outline bar, label at start, orange arrow circle at
-   end; quiet underlined secondary under it, aligned to the end.
-   Desktop: ink pill with plain arrow, secondary beside it. */
+/* CTA hierarchy — chosen design 3 on mobile and desktop alike:
+   paper outline bar, label at start, orange arrow circle at end;
+   quiet underlined secondary under it, aligned to the end.
+   Desktop contact section is two columns: CTA | contact rows. */
 .d-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 26px; }
 .d-site .d-cta-primary {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -748,21 +748,23 @@ html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, -
 @media (min-width: 901px) {
   .d-cta-label-mobile { display: none; }
   .d-cta-label-desktop { display: inline; }
-  .d-site .d-cta-primary {
-    width: auto; max-width: none; justify-content: flex-start; gap: 10px;
-    background: var(--ink); color: var(--bg);
-    border-radius: 999px; padding: 15px 26px;
+  /* Desktop button is the chosen design 3 too: paper outline bar,
+     orange arrow circle at the end — not an ink pill. */
+  .d-ct .d-cta { flex-direction: column; align-items: stretch; }
+  .d-ct .d-site .d-cta-primary, .d-ct .d-cta-primary { max-width: none; }
+  .d-ct .d-cta-secondary { align-self: flex-end; }
+  /* Desktop: two columns — headline + CTA | contact rows — with the
+     rows stretched in height to fill the whole section. */
+  .d-ct .body { align-items: stretch; }
+  .d-ct .d-clinks { display: flex; flex-direction: column; height: 100%; }
+  .d-ct .d-clinks li { flex: 1; display: flex; }
+  .d-ct .d-clinks a {
+    flex: 1; height: 100%; box-sizing: border-box; align-content: center;
+    padding-top: 24px; padding-bottom: 24px; font-size: 20px;
   }
-  html[dir="rtl"] .d-cta-primary { padding: 15px 26px; }
-  .d-cta-arrow { width: auto; height: auto; background: none; color: inherit; }
-  .d-cta-primary:hover .d-cta-arrow { transform: translate(2px, 0); }
-  html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, 0); }
-  /* Desktop: headline + CTA on top, contact rows stretched full
-     width below them, taller rows taking the whole section. */
-  .d-ct .body { grid-template-columns: 1fr; gap: 36px; }
-  .d-ct .d-clinks { width: 100%; }
-  .d-ct .d-clinks a { padding-top: 24px; padding-bottom: 24px; font-size: 20px; }
-  .d-ct .d-clinks a::after { top: 26px; }
+  .d-ct .d-clinks a::after { top: 50%; transform: translateY(-50%); }
+  .d-ct .d-clinks a:hover::after { transform: translate(3px, calc(-50% - 3px)); }
+  html[dir="rtl"] .d-ct .d-clinks a:hover::after { transform: translate(-3px, calc(-50% - 3px)); }
 }
 .d-project-cta { border-top: 2px solid var(--ink); padding: 36px 0 44px; margin-top: 12px; }
 .d-project-cta h2 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.08; font-weight: 850; letter-spacing: -.02em; }
