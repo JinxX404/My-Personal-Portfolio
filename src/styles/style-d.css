@@ -1393,3 +1393,9 @@ html:not([lang="ar"]) .d-hero.hero-11 .d-big {
 .d-top a, .d-top button { min-height: 44px; display: inline-flex; align-items: center; }
 .d-foot { padding: 24px; border-top: 1px solid var(--line, currentColor); font-size: 13px; }
 .d-foot a { min-height: 24px; display: inline-flex; align-items: center; }
+
+/* Silent loading skeleton shown while a section retries in the
+   background — never a raw error screen for visitors. */
+.d-skeleton{display:grid;gap:12px;padding:24px 0}
+.d-skeleton span{display:block;height:72px;border-radius:12px;background:var(--card,#EDEBE5);opacity:.55;animation:d-pulse 1.6s ease-in-out infinite}
+@keyframes d-pulse{50%{opacity:.25}}

@@ -74,7 +74,7 @@ function errorFromBody(status, body) {
  * - refreshToken: async () => fresh access token or '' (loads the real
  *   supabase client; only called after a 401 with a stored token)
  */
-export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refreshToken, timeoutMs = 10000 }) {
+export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refreshToken, timeoutMs = 15000, retries = 2, retryDelayMs = 800, sleep = (ms) => new Promise((res) => setTimeout(res, ms)) }) {
   const base = String(url || '').replace(/\/+$/, '');
 
   async function request(table, params, { count = false, range = null } = {}, token) {
@@ -118,7 +118,21 @@ export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refr
    */
   async function readRows(table, params = {}, options = {}) {
     const token = getStoredToken ? getStoredToken() : '';
-    let result = await request(table, params, options, token);
+    // Transient failures (timeout/network/5xx — e.g. a cold Supabase or a
+    // slow connection) retry silently with backoff; visitors must never
+    // see a raw "signal timed out" error screen for a hiccup.
+    let result;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        result = await request(table, params, options, token);
+      } catch (err) {
+        if (attempt >= retries) throw err;
+        await sleep(retryDelayMs * 2 ** attempt);
+        continue;
+      }
+      if (result.status < 500 || attempt >= retries) break;
+      await sleep(retryDelayMs * 2 ** attempt);
+    }
     if (result.status === 401 && token) {
       const fresh = refreshToken ? await refreshToken().catch(() => '') : '';
       if (fresh && fresh !== token) {

@@ -138,6 +138,14 @@ export const PortfolioSettingsProvider = ({ children }) => {
     loadSettings();
   }, [loadSettings]);
 
+  // Silent background retry while settings are failing: defaults/cache
+  // stay on screen, fresh data swaps in when the backend recovers.
+  useEffect(() => {
+    if (!error) return undefined;
+    const timer = window.setTimeout(loadSettings, 15000);
+    return () => window.clearTimeout(timer);
+  }, [error, loadSettings]);
+
   // patch holds ONLY the slices the caller edited; untouched slices are not
   // written, so a stale snapshot can no longer roll back newer values saved
   // from another tab/device. Pass { merge: ['site_settings'] } to shallow-

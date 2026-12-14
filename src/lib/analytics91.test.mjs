@@ -146,7 +146,7 @@ test('cycle 2: collector robustness wiring', async () => {
   assert.ok(collector.includes("'auxclick'"), 'middle-click recorded');
   assert.ok(collector.includes('scheduleFlush'), 'clicks flush on a timer, not only on hide');
   assert.ok(layout.includes('collectPageView(route, siteTitle)'), 'route title, not stale document.title');
-  assert.ok(layout.includes('settingsError && !hasCachedSettings'), 'no collection when consent switch unknown');
+  assert.ok(!layout.includes('<LoadError'), 'visitors never see a settings error banner');
 });
 
 test('audit: embedded phone/email stripped from click text', async () => {

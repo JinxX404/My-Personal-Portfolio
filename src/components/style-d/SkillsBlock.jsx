@@ -4,7 +4,6 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { normalizeTechName, resolveStack, stackCaption } from 'lib/styleD.mjs';
 import StackMap from './StackMap';
-import LoadError from 'components/ui/LoadError';
 
 export const SkillTicker = () => {
   const { skillCategories } = useSkills();
@@ -46,7 +45,7 @@ const SkillsBlock = ({ num = '05' }) => {
         <h2 className="cond"><span className="num">{num}</span>{t('d.skills')}</h2>
       </div>
       {error && columns.length === 0 && stack.nodes.length === 0 && !loading && (
-        <LoadError onRetry={() => reloadSkills()} />
+        <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
       )}
       <StackMap nodes={stack.nodes} edges={stack.edges} label={t('d.stackLabel')} />
       {stack.nodes.length > 0 && <div className="d-cap cap mono">{caption}</div>}
