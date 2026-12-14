@@ -601,7 +601,7 @@ html.anim .d-site .d-strip a.d-rv.in img { clip-path: inset(0 0 0 0); }
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
   gap: 48px;
-  align-items: end;
+  align-items: start;
   margin-top: 28px;
 }
 .d-ct .body > * { min-width: 0; }
@@ -708,23 +708,58 @@ html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
   cursor: pointer;
 }
 .d-send:hover { color: var(--acc-text, var(--acc)); }
-/* CTA hierarchy: one filled primary (WhatsApp), one quiet secondary (form). */
-.d-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 22px; }
-.d-cta-primary {
-  display: inline-flex; align-items: center; gap: 9px;
-  background: var(--acc); color: #fff; border: 0; cursor: pointer;
-  font: inherit; font-weight: 750; font-size: 17px; line-height: 1;
-  padding: 15px 24px; border-radius: 999px; text-decoration: none;
-  transition: transform .18s, background .18s;
+/* CTA hierarchy — design 3 mobile / design 7 desktop.
+   Mobile: paper outline bar, label at start, orange arrow circle at
+   end; quiet underlined secondary under it, aligned to the end.
+   Desktop: ink pill with plain arrow, secondary beside it. */
+.d-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 26px; }
+.d-site .d-cta-primary {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  width: 100%; max-width: 460px; box-sizing: border-box;
+  background: transparent; color: var(--ink);
+  border: 1.5px solid var(--ink); border-radius: 14px; cursor: pointer;
+  font: inherit; font-weight: 700; font-size: 17px; line-height: 1.2;
+  padding: 10px 10px 10px 20px; text-decoration: none; text-align: start;
+  transition: transform .18s, background .18s, color .18s;
+}
+html[dir="rtl"] .d-cta-primary { padding: 10px 20px 10px 10px; }
+.d-cta-arrow {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+  background: var(--acc); color: #fff;
+  transition: transform .18s;
 }
 .d-cta-primary:hover { transform: translateY(-1px); }
+.d-cta-primary:hover .d-cta-arrow { transform: translate(2px, -2px); }
+html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, -2px); }
 .d-cta-primary:focus-visible, .d-cta-secondary:focus-visible { outline: 2px solid var(--acc-text, var(--acc)); outline-offset: 3px; }
 .d-cta-secondary {
   background: none; border: 0; padding: 6px 0; cursor: pointer;
-  color: var(--mute); font: inherit; font-weight: 650; font-size: 15px;
+  color: var(--ink); font: inherit; font-weight: 600; font-size: 15px;
   text-decoration: underline; text-underline-offset: 3px;
 }
 .d-cta-secondary:hover { color: var(--acc-text, var(--acc)); }
+.d-cta-label-desktop { display: none; }
+@media (max-width: 900px) {
+  .d-cta { flex-direction: column; align-items: stretch; }
+  .d-site .d-cta-primary { max-width: none; }
+  .d-cta-secondary { align-self: flex-end; }
+}
+@media (min-width: 901px) {
+  .d-cta-label-mobile { display: none; }
+  .d-cta-label-desktop { display: inline; }
+  .d-site .d-cta-primary {
+    width: auto; max-width: none; justify-content: flex-start; gap: 10px;
+    background: var(--ink); color: var(--bg);
+    border-radius: 999px; padding: 15px 26px;
+  }
+  html[dir="rtl"] .d-cta-primary { padding: 15px 26px; }
+  .d-cta-arrow { width: auto; height: auto; background: none; color: inherit; }
+  .d-cta-primary:hover .d-cta-arrow { transform: translate(2px, 0); }
+  html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, 0); }
+  /* Desktop split: contact rows right, hairline divider between. */
+  .d-ct .d-clinks { border-top: 0; border-inline-start: 1px solid var(--line); padding-inline-start: 40px; }
+}
 .d-hero-cta { margin-top: 30px; }
 @media (min-width: 901px) {
   .d-hero.hero-11 .d-hero-cta { max-width: 42em; margin: -36px auto 72px; padding: 0 32px; width: 100%; box-sizing: border-box; }
@@ -1393,9 +1428,3 @@ html:not([lang="ar"]) .d-hero.hero-11 .d-big {
 .d-top a, .d-top button { min-height: 44px; display: inline-flex; align-items: center; }
 .d-foot { padding: 24px; border-top: 1px solid var(--line, currentColor); font-size: 13px; }
 .d-foot a { min-height: 24px; display: inline-flex; align-items: center; }
-
-/* Silent loading skeleton shown while a section retries in the
-   background — never a raw error screen for visitors. */
-.d-skeleton{display:grid;gap:12px;padding:24px 0}
-.d-skeleton span{display:block;height:72px;border-radius:12px;background:var(--card,#EDEBE5);opacity:.55;animation:d-pulse 1.6s ease-in-out infinite}
-@keyframes d-pulse{50%{opacity:.25}}
