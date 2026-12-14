@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
 import { createPageViewTracker, fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
-import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
 import cvHandler, { cvDownloadPayload, cvTargetFromProfile, pingCvDownload } from '../../netlify/functions/cv.mjs';
@@ -89,20 +88,6 @@ test('a filled role shows as the Role row on the project page', async () => {
   assert.ok(view.includes("caseStudy.role && [t('d.role'), caseStudy.role]"), 'the Role row renders when a role is filled');
   assert.ok(editor.includes('label="Role on this project"'), 'the editor has the bilingual role field');
   assert.ok(editor.includes('leave blank to hide the Role row'), 'leaving it blank keeps the row hidden');
-});
-
-test('analytics loads by default, and only after consent when the owner requires it', () => {
-  const store = new Map();
-  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  assert.equal(readConsent(storage), null);
-  assert.equal(shouldLoadAnalytics({ consentRequired: false, consent: null }), true);
-  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: null }), false);
-  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: 'denied' }), false);
-  storeConsent('granted', storage);
-  assert.equal(readConsent(storage), 'granted');
-  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: readConsent(storage) }), true);
-  storeConsent('denied', storage);
-  assert.equal(readConsent(storage), 'denied');
 });
 
 test('the privacy page exists in both languages and is linked for crawlers', async () => {

@@ -2,10 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregateEvents } from './analyticsAggregate.mjs';
 import { buildAnalyticsCsv } from './analyticsCsv.mjs';
-import {
-  consentCookieString,
-  parseConsentCookie,
-} from './privacy.mjs';
 import { cvCountingAllowed } from '../../netlify/functions/cv.mjs';
 import { summarizeGaReports } from '../../netlify/functions/ga-history.mjs';
 
@@ -102,13 +98,6 @@ test('direct-PDF button plus an unrelated shared /cv link count twice (#134)', (
     }),
   ], { days: 0 });
   assert.equal(stats.cvDownloads, 2);
-});
-
-test('consent cookie mirror round-trips (#134)', () => {
-  assert.match(consentCookieString('granted'), /portfolio-consent-analytics=granted/);
-  assert.equal(parseConsentCookie('a=1; portfolio-consent-analytics=denied; b=2'), 'denied');
-  assert.equal(parseConsentCookie('a=1'), null);
-  assert.equal(parseConsentCookie(''), null);
 });
 
 test('/cv counting always on, consent UI removed', () => {

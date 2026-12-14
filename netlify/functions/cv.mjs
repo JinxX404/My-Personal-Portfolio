@@ -10,10 +10,8 @@
 // GA_MEASUREMENT_ID and GA_API_SECRET are set in Netlify, is bounded by a
 // short timeout, and any failure still returns the redirect. Known bots
 // and crawlers hitting /cv redirect without counting (same UA filter as
-// track.mjs; CUBOT phones are not bots). The analytics consent
-// switch (#39) IS honoured (#134): when the owner requires consent, the
-// visit is counted only if the visitor's mirrored consent cookie says
-// granted; the redirect itself always works. The own-
+// track.mjs; CUBOT phones are not bots). Analytics is always on
+// (consent UI removed by owner), so every non-bot visit counts. The own-
 // collector row carries the same coarse geo as track.mjs (country/
 // region/city from Netlify's edge; no IP, no coordinates).
 //
@@ -31,7 +29,6 @@
 
 import { cleanReferrer, clientIpHash, createRateLimiter, deviceFromUserAgent, isBotUserAgent, parseGeo, stableIdentityHash } from './track.mjs';
 import { randomBytes } from 'node:crypto';
-import { parseConsentCookie } from '../../src/lib/privacy.mjs';
 import { resolveSiteOrigin } from '../lib/siteOrigin.mjs';
 
 function readEnv(name) {
@@ -68,37 +65,32 @@ async function loadCvSettings() {
 async function loadCvSettingsInner() {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const anonKey = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
-  if (!supabaseUrl || !anonKey) return { target: '', consentRequired: false };
+  if (!supabaseUrl || !anonKey) return { target: '' };
   try {
-    const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile,seo_settings&order=updated_at.desc&limit=1`, {
+    const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile&order=updated_at.desc&limit=1`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
       // Bounded: a hung Supabase must not hang the /cv redirect itself.
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
     if (!response.ok) {
       console.error(`cv: Supabase HTTP ${response.status}`);
-      return { target: '', consentRequired: false };
+      return { target: '' };
     }
     const rows = await response.json();
     const row = Array.isArray(rows) ? rows[0] : null;
-    return {
-      target: cvTargetFromProfile(row?.profile),
-      consentRequired: row?.seo_settings?.analytics_consent_required === true,
-    };
+    return { target: cvTargetFromProfile(row?.profile) };
   } catch (error) {
     console.error(`cv: ${error instanceof Error ? error.message : 'request failed'}`);
-    return { target: '', consentRequired: false };
+    return { target: '' };
   }
 }
 
 /**
- * Whether this /cv visit may be counted. When the owner does not require
- * consent, counting is on as before (#39). When consent is required, only
- * an explicit granted cookie counts — declined and not-chosen visitors
- * still get the redirect, just no analytics row and no GA ping. Pure.
+ * Whether this /cv visit may be counted: always. Analytics is always
+ * on and the consent UI was removed by the owner. Pure.
  */
 export function cvCountingAllowed() {
-  return true; // analytics always on; consent UI removed by owner
+  return true;
 }
 
 let fallbackSalt = '';
@@ -287,7 +279,7 @@ export default async (request, context) => {
   if (method !== 'GET' && method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
-  const { target, consentRequired } = await loadCvSettings();
+  const { target } = await loadCvSettings();
   if (!target) {
     return new Response('CV not available', {
       status: 404,
