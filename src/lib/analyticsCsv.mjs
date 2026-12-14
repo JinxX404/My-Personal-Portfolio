@@ -66,6 +66,8 @@ export function buildAnalyticsCsv(stats = {}, {
     ['Total events', s.totalEvents ?? 0],
     ['Engagement samples', s.engagementSamples ?? 0],
     ['Scroll samples', s.scrollSamples ?? 0],
+    ['JS errors', s.jsErrors?.count ?? 0],
+    ['JS error sessions', s.jsErrors?.sessions ?? 0],
   ]);
 
   section(lines, 'Daily', ['Day', 'Views', 'Clicks', 'Visitors'],
@@ -124,6 +126,7 @@ export function buildAnalyticsCsv(stats = {}, {
     ['Contact locations', s.contactLocations], ['Project links', s.projectLinks],
     ['Hourly views', s.hourlyViews],
     ['Top exit pages', s.topExitPages], ['Clicked sections', s.topSections],
+    ['JS error messages', s.jsErrors?.topMessages],
   ];
   for (const [title, items] of lists) {
     const rows = listRows(items, scrub);

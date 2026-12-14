@@ -22,9 +22,9 @@ import { messages } from '../i18n/messages.mjs';
 const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
 const migrationsDir = new URL('../../supabase/migrations/', import.meta.url).pathname;
 
-test('#142/#146 static replay of 001-021 is clean and end state is sane', () => {
+test('#142/#146 static replay of 001-022 is clean and end state is sane', () => {
   const files = loadMigrations(migrationsDir);
-  assert.equal(files.length, 21);
+  assert.equal(files.length, 22);
   const result = replayMigrations(files);
   assert.deepEqual(result.errors, []);
   // faqs/tech_stack/blogs captured as dropped (012/013, restated 019);
@@ -69,9 +69,9 @@ test('#146 schema.md is the generated end-state inventory, not runnable SQL', ()
   assert.doesNotMatch(read('supabase/schema.md'), /CREATE POLICY|Allow public insert/i);
 });
 
-test('#142 owner decisions are recorded, not silently taken', () => {
+test('#142 SVG decision and owner-paced upgrades are recorded', () => {
   const readme = read('README.md');
-  assert.match(readme, /image\/svg\+xml.*Owner decision|Owner decision.*image\/svg\+xml/s);
+  assert.match(readme, /image\/svg\+xml[\s\S]*svgSanitize/);
   assert.match(readme, /React 18 → 19/);
   assert.match(readme, /Tailwind CSS 3 → 4/);
   // And the code really has not taken them:

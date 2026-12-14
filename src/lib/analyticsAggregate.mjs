@@ -863,8 +863,35 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     tracked: funnelCounts.started + funnelCounts.attempted > 0,
   };
 
+  // JS errors (#141): custom js_error events from the collector's
+  // window error/unhandledrejection reporting. Count + affected
+  // sessions/visitors + top messages + the latest reports with their
+  // (already sanitised) stack for the dashboard panel.
+  const errorRows = list.filter((r) => r.event_type === 'custom' && r.event_name === 'js_error');
+  const jsErrors = {
+    count: errorRows.length,
+    sessions: new Set(errorRows.map((r) => r.session_id).filter(Boolean)).size,
+    visitors: new Set(errorRows.map((r) => r.visitor_id).filter(Boolean)).size,
+    topMessages: topCounts(errorRows, (r) => r.meta?.error_message || 'Unknown error'),
+    recent: chronological(errorRows).reverse().slice(0, 100).map((r) => ({
+      created_at: r.created_at,
+      path: r.path || '/',
+      lang: r.lang || '',
+      kind: r.meta?.error_kind === 'unhandledrejection' ? 'unhandledrejection' : 'error',
+      message: String(r.meta?.error_message || 'Unknown error'),
+      stack: String(r.meta?.error_stack || ''),
+      source: String(r.meta?.error_source || ''),
+      line: Number.isFinite(r.meta?.error_line) ? r.meta.error_line : 0,
+      col: Number.isFinite(r.meta?.error_col) ? r.meta.error_col : 0,
+      browser: String(r.device?.browser || ''),
+      deviceType: String(r.device?.type || ''),
+      os: String(r.device?.os || ''),
+    })),
+  };
+
   return {
     totalEvents: list.length,
+    jsErrors,
     viewsPerSession: sessions.size ? Math.round((views.length / sessions.size) * 100) / 100 : 0,
     bounceRate: sessionList.length ? Math.round((bounced / sessionList.length) * 100) : null,
     engagedSessions: engaged,
