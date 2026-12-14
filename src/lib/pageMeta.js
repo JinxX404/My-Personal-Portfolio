@@ -191,9 +191,11 @@ export function alternateUrls(pathname = '/') {
 export function personJsonLd(profile, socialLinks) {
   const name = profile?.full_name?.trim();
   if (!name) return null;
-  const sameAs = Object.values(socialLinks || {})
-    .filter((url) => typeof url === 'string' && /^https:\/\//i.test(url.trim()))
-    .map((url) => url.trim());
+  const sameAs = Object.entries(socialLinks || {})
+    .filter(([key, url]) => key.toLowerCase() !== 'leetcode'
+      && typeof url === 'string' && /^https:\/\//i.test(url.trim())
+      && !/(^|[/.])leetcode\.com([/:?#]|$)/i.test(url.trim()))
+    .map(([, url]) => url.trim());
   const person = {
     '@type': 'Person',
     '@id': `${SITE_ORIGIN}/#person`,

@@ -6,14 +6,14 @@ const SocialLinksTabDynamic = ({ settings, onChange }) => {
   const [newLinkLabel, setNewLinkLabel] = useState('');
   const [newLinkUrl, setNewLinkUrl] = useState('');
 
-  const PINNED = ['github', 'leetcode', 'linkedin', 'email'];
+  const PINNED = ['github', 'linkedin', 'email'];
   const pinned = PINNED.map((key) => ({
     key,
     url: settings?.[key] || '',
     platform: detectSocialPlatform(settings?.[key] || '', key),
   }));
   const extras = Object.entries(settings || {})
-    .filter(([key, value]) => value && !PINNED.includes(key) && !/email|mail/i.test(key))
+    .filter(([key, value]) => value && !PINNED.includes(key) && !/email|mail/i.test(key) && key.toLowerCase() !== 'leetcode' && !/(^|[/.])leetcode\.com([/:?#]|$)/i.test(String(value)))
     .map(([key, url]) => ({ key, url, platform: detectSocialPlatform(url, key) }));
   const linksArray = [...pinned, ...extras];
 
