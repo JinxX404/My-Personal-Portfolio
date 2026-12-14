@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
-import ConsentBanner from "components/style-d/ConsentBanner";
-import { CONSENT_CHANGE_EVENT, consentFromStorageEvent, readConsent, shouldLoadAnalytics, storeConsent, syncConsentCookie } from 'lib/privacy.mjs';
 import { ContactProvider } from 'components/style-d/ContactPanel';
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
@@ -66,8 +64,6 @@ const Layout = ({ children }) => {
   // Consent revoked mid-session (another tab) disables both again.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';
   const analyticsOff = isAnalyticsExcludedPath(location.pathname) || /^\/(homepage|portfolio-gallery|case-study-detail(\/|$))/i.test(location.pathname);
-  const consentRequired = seoSettings?.analytics_consent_required === true;
-  const [consent, setConsent] = useState(() => readConsent());
   // Settings are "known" once real (cached or fresh) settings are on
   // screen. A failed fetch with no cache leaves the consent switch
   // unknown (defaults say off): that is settled-unknown, so pending
@@ -77,7 +73,7 @@ const Layout = ({ children }) => {
   const settingsSettledUnknown = settingsReady && Boolean(settingsError) && !hasCachedSettings;
   // Revocation only bites while the owner requires consent: with the
   // owner switch off analytics is always on, whatever is stored.
-  const analyticsAllowed = settingsKnown && shouldLoadAnalytics({ consentRequired, consent });
+  const analyticsAllowed = settingsKnown; // analytics always on (owner removed consent UI)
   const route = location.pathname + location.search;
   // Last route the own collector counted. `confirmed` distinguishes a
   // view already sent/queued active from one still pending pre-settings:
@@ -101,9 +97,6 @@ const Layout = ({ children }) => {
     ? clipMetaTitle(seoTitle)
     : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
   gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
-  const onConsentChoice = (choice) => {
-    setConsent(storeConsent(choice));
-  };
 
   // Consent granted/revoked in another tab: the storage event fires
   // here (never in the tab that made the change), and updating state
@@ -113,7 +106,6 @@ const Layout = ({ children }) => {
   // Mirror the choice to a cookie so the server-side /cv counter can
   // honour it; also covers choices stored before the cookie existed and
   // revocations arriving from another tab.
-  useEffect(() => { syncConsentCookie(consent); }, [consent]);
 
   // Keep the install manifest in the page language on SPA navigation too
   // (the edge function already serves the right one in the initial HTML).
@@ -122,22 +114,6 @@ const Layout = ({ children }) => {
     if (link) link.setAttribute('href', lang === 'ar' ? '/manifest-ar.json?v=dark-m-20261214' : '/manifest.json?v=dark-m-20261214');
   }, [lang]);
 
-  useEffect(() => {
-    const onStorage = (event) => {
-      const { changed, consent: nextConsent } = consentFromStorageEvent(event);
-      if (changed) setConsent(nextConsent);
-    };
-    window.addEventListener('storage', onStorage);
-    // Same-tab changes (Privacy page accept/withdraw) never fire
-    // `storage` here; storeConsent/clearConsent announce them instead,
-    // so withdrawing consent stops analytics without a reload (#147).
-    const onConsentChange = (event) => setConsent(event.detail?.choice ?? null);
-    window.addEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
-    };
-  }, []);
 
   // Arm the own collector's listeners immediately, in pending mode:
   // early page views/clicks queue in memory only (no request, no
@@ -445,12 +421,7 @@ const Layout = ({ children }) => {
           </main>
           <footer className="d-foot">
             <Link to={lp('/privacy')}>{t('nav.privacy')}</Link>
-            {' · '}
-            <Link to={`${lp('/privacy')}#consent`}>{t('consent.label')}</Link>
           </footer>
-          {consentRequired && !analyticsOff && consent === null && (
-            <ConsentBanner onChoice={onConsentChoice} />
-          )}
           </ContactProvider>
         </div>
       )}

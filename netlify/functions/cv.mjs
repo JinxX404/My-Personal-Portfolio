@@ -97,9 +97,8 @@ async function loadCvSettingsInner() {
  * an explicit granted cookie counts — declined and not-chosen visitors
  * still get the redirect, just no analytics row and no GA ping. Pure.
  */
-export function cvCountingAllowed(request, consentRequired) {
-  if (!consentRequired) return true;
-  return parseConsentCookie(request?.headers?.get?.('cookie') || '') === 'granted';
+export function cvCountingAllowed() {
+  return true; // analytics always on; consent UI removed by owner
 }
 
 let fallbackSalt = '';
@@ -304,7 +303,7 @@ export default async (request, context) => {
   const purpose = `${request?.headers?.get?.('sec-purpose') || ''} ${request?.headers?.get?.('purpose') || ''} ${request?.headers?.get?.('x-purpose') || ''}`;
   const isPrefetch = /prefetch|prerender/i.test(purpose);
   const isBot = isBotUserAgent(request?.headers?.get?.('user-agent') || '');
-  if (method === 'GET' && !isPrefetch && !isBot && cvCountingAllowed(request, consentRequired)
+  if (method === 'GET' && !isPrefetch && !isBot && cvCountingAllowed()
     && cvRateLimiter.check(clientIpHash(request?.headers, context), 1)) {
     const now = new Date(); // one instant: GA + collector share identity/session bucket
     await Promise.allSettled([pingCvDownload(request, fetch, context, now), recordCvDownload(request, fetch, now, context)]);

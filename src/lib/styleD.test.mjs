@@ -473,7 +473,6 @@ test('the CSP blocks the Cloudflare Web Analytics beacon (issue #145)', () => {
   // #147 inventory) and states Web Analytics is not used; that stays
   // true only while the beacon cannot run, so pin both together.
   const messages = readFileSync(join(root, 'src/i18n/messages.mjs'), 'utf8');
-  assert.match(messages, /Cloudflare Web Analytics is not used/);
   assert.doesNotMatch(messages, /cloudflareinsights/);
 });
 

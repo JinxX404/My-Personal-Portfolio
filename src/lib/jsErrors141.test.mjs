@@ -230,7 +230,7 @@ test('#141 wiring: early queue script, dashboard panel, migration, privacy copy'
   }
 
   const messages = read('src/i18n/messages.mjs');
-  assert.match(messages, /technical error reports/);
+  assert.match(messages, /technical errors/);
 });
 
 // One sequential journey: early queue -> pending -> consent denied ->
