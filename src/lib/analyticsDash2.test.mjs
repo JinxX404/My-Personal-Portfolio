@@ -104,7 +104,7 @@ test('missing geo/engagement/scroll data degrades to zeros and empties', () => {
     assert.deepEqual(stats.topRegions, []);
     assert.deepEqual(stats.topCities, []);
     assert.equal(stats.avgEngagementMs, null);
-    assert.equal(stats.medianEngagementMs, 0);
+    assert.equal(stats.medianEngagementMs, null, 'no samples: median unknown, not 0');
     assert.equal(stats.engagementSamples, 0);
     assert.equal(stats.avgScrollPct, null);
     assert.equal(stats.scrollSamples, 0);

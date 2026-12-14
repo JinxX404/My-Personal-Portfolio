@@ -9,3 +9,10 @@ test('#150 backup factors listed, category id kept, local sign-out',()=>{
  assert.doesNotMatch(read('src/services/storageService.js'),/31536000/);
  assert.match(read('supabase/migrations/021_contact_force_fields.sql'),/new\.status := 'new'/);
 });
+test('#150 signIn MFA error check is reachable (fail closed, #129)',()=>{
+ const auth=read('src/context/AuthContext.jsx');
+ assert.match(auth,/error: mfaError \} = await mfaStatus/);
+ assert.doesNotMatch(auth,/return \{ success: true, user: data\.user, mfaRequired: true, factorId: factor\.id \};\s+const/);
+ assert.match(read('src/context/PortfolioSettingsContext.jsx'),/no row was updated/);
+ assert.match(read('src/context/SkillsContext.jsx'),/result\.data\?\.id/);
+});

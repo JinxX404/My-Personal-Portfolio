@@ -13,7 +13,7 @@
 // per-IP-hash in-memory rate limit silently drops floods with the same
 // 204, so limits are never surfaced to (or probed by) clients.
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 const INSERT_PATH = '/rest/v1/analytics_events';
 const MAX_EVENTS = 20;
@@ -66,13 +66,24 @@ const stripPhones = (value) => {
     .replace(/\b\d{10,15}\b/g, ' ')
     .replace(/\uE000(\d+)\uE001/g, (_, i) => uuids[Number(i)] || '');
 };
-function cleanId(value) {
+export function cleanId(value) {
   if (typeof value !== 'string') return '';
   const normalized = normalizePii(value).trim();
   if (/[@+\s]/.test(normalized)) return '';
   const digits = normalized.replace(/\D/g, '');
   const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(normalized);
-  if (!isUuid && digits.length >= 10 && /^[\d.,|:_-]+[a-z]?$/i.test(normalized)) return '';
+  if (!isUuid && digits.length >= 10) {
+    // Phone-shaped ids must not slip through with a letter glued on
+    // ("a201133789572", "2011-3378-9572-x", "tel201133789572" all
+    // passed the old trailing-letter-only check and stored the number
+    // as a visitor/session id). A 10+ digit run (separators between
+    // digits ignored), or 10+ digits with only a few letters around
+    // them, is a phone number, not an id. Real ids are UUIDs (above)
+    // or base36 fallbacks whose digit runs are short.
+    const digitRun = normalized.replace(/(\d)[.,|:_\/-]+(?=\d)/g, '$1');
+    const letters = normalized.replace(/[^A-Za-z]/g, '').length;
+    if (/\d{10,}/.test(digitRun) || letters <= 8) return '';
+  }
   if (/^[\w-]+\.[a-z]{2,}$/i.test(normalized)) return '';
   return normalized.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 }
@@ -130,7 +141,12 @@ export function cleanHref(value) {
     if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
       return cleanUrlPath(url.pathname, 300);
     }
-    return cleanUrlPath(`${url.origin}${url.pathname}`, 300);
+    // External hrefs are origin-only, like referrers (#147): the path
+    // identifies a person or account (linkedin.com/in/<name>,
+    // t.me/<user>, a profile/repo slug) and the dashboard only needs
+    // which site was clicked. Project demo/repo identity rides in
+    // project_link_click meta instead.
+    return url.origin;
   } catch {
     return '';
   }
@@ -522,6 +538,42 @@ export function createRateLimiter(options = {}) {
 
 const rateLimiter = createRateLimiter();
 
+/**
+ * Known-bot user-agent check. CUBOT is a phone brand, not a bot: its
+ * UA ("... CUBOT P80 ...") matched /bot/ and every CUBOT visitor was
+ * silently dropped. Strip the brand token before matching; real bots
+ * (Googlebot, bingbot, HeadlessChrome, ...) still match. Pure.
+ */
+export function isBotUserAgent(userAgent = '') {
+  const ua = String(userAgent || '').replace(/cubot/gi, ' ');
+  return /bot|crawler|spider|headless|prerender|lighthouse|pingdom|uptime/i.test(ua);
+}
+
+/**
+ * Stable pseudonymous identity for one connection: HMAC-SHA256 of the
+ * client IP (or UA+language when no IP is visible) under `secret`,
+ * domain-separated by `domain`. Unlike clientIpHash this does NOT
+ * rotate daily and does not depend on a per-instance salt, so the
+ * same visitor keeps the same /cv identity across days and function
+ * instances as long as the secret is unchanged. The IP itself is
+ * never returned, stored or logged. Pure given the secret.
+ */
+export function stableIdentityHash(headers, context, secret, domain = 'cv-identity') {
+  let headerSource = headers;
+  let ip = '';
+  for (const arg of [headers, context]) {
+    if (!arg || typeof arg !== 'object') continue;
+    if (typeof arg.ip === 'string' && arg.ip) ip = arg.ip;
+    if (arg.headers && typeof arg.headers === 'object') headerSource = arg.headers;
+  }
+  if (!ip) ip = headerGet(headerSource, 'x-nf-client-connection-ip');
+  if (!ip) ip = headerGet(headerSource, 'x-forwarded-for').split(',')[0].trim();
+  const identity = ip
+    ? `ip:${ip}`
+    : `ua:${headerGet(headerSource, 'user-agent')}|${headerGet(headerSource, 'accept-language')}`;
+  return createHmac('sha256', String(secret)).update(`${domain}|${identity}`).digest('hex');
+}
+
 /** Normalize a client path; '' when it is not a same-site path at all. */
 function cleanPath(value) {
   if (typeof value !== 'string') return '';
@@ -717,7 +769,7 @@ export default async (req, context) => {
     return new Response(null, { status: 400 });
   }
 
-  if (/bot|crawler|spider|headless|prerender|lighthouse|pingdom|uptime/i.test(req.headers.get('user-agent') || '')) {
+  if (isBotUserAgent(req.headers.get('user-agent') || '')) {
     return new Response(null, { status: 204 }); // known bots are not visitors (#147)
   }
   const rows = sanitizeEvents(payload, parseGeo(req.headers, context));

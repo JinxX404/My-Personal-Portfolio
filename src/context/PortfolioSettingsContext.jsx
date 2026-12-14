@@ -179,6 +179,11 @@ export const PortfolioSettingsProvider = ({ children }) => {
       if (result.error) {
         return { success: false, error: result.error.message };
       }
+      if (!Array.isArray(result.data) || result.data.length === 0) {
+        // RLS filtering / a deleted row answers 200 with no rows: that is
+        // not a save, and must not be reported as one.
+        return { success: false, error: 'Settings were not saved (no row was updated). Sign in again and retry.' };
+      }
 
       setSettings((current) => {
         const next = mergeSettingsState(current, payload);

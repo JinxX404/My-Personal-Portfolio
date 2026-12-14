@@ -8,15 +8,29 @@
 // Protocol), because the redirect loads no page and client-side gtag never
 // sees it. The ping is best-effort only: it runs solely when
 // GA_MEASUREMENT_ID and GA_API_SECRET are set in Netlify, is bounded by a
-// short timeout, and any failure still returns the redirect. Caveats: bots
-// and crawlers hitting /cv will count as downloads. The analytics consent
+// short timeout, and any failure still returns the redirect. Known bots
+// and crawlers hitting /cv redirect without counting (same UA filter as
+// track.mjs; CUBOT phones are not bots). The analytics consent
 // switch (#39) IS honoured (#134): when the owner requires consent, the
 // visit is counted only if the visitor's mirrored consent cookie says
 // granted; the redirect itself always works. The own-
 // collector row carries the same coarse geo as track.mjs (country/
 // region/city from Netlify's edge; no IP, no coordinates).
+//
+// Identity: the visitor/client id is an HMAC of the connection IP
+// (UA+language when no IP is visible) under a server secret, so the
+// same visitor keeps one identity across days and function instances.
+// Secret resolution, first set wins: CV_IDENTITY_SECRET (dedicated,
+// recommended) -> ANALYTICS_IDENTITY_SECRET -> SUPABASE_SERVICE_ROLE_KEY
+// -> GA_API_SECRET. The fallbacks are domain-separated HMAC keys only;
+// the secret itself is never sent or stored, but rotating whichever
+// secret is in use re-identifies every /cv visitor once. With none of
+// them set, a per-instance random salt is used and identity is only
+// stable within that instance's lifetime (documented degradation, not
+// a silent daily rotation).
 
-import { cleanHref, cleanReferrer, clientIpHash, createRateLimiter, deviceFromUserAgent, parseGeo } from './track.mjs';
+import { cleanReferrer, clientIpHash, createRateLimiter, deviceFromUserAgent, isBotUserAgent, parseGeo, stableIdentityHash } from './track.mjs';
+import { randomBytes } from 'node:crypto';
 import { parseConsentCookie } from '../../src/lib/privacy.mjs';
 
 function readEnv(name) {
@@ -87,20 +101,24 @@ export function cvCountingAllowed(request, consentRequired) {
   return parseConsentCookie(request?.headers?.get?.('cookie') || '') === 'granted';
 }
 
-/** Small stable string hash (FNV-1a), returned as an unsigned integer. */
-function hashString(value) {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
+let fallbackSalt = '';
+/** Secret for the /cv identity HMAC; see the header for the fallback
+ * chain and its rotation consequence. Exported for tests. */
+export function cvIdentitySecret(env = readEnv) {
+  for (const name of ['CV_IDENTITY_SECRET', 'ANALYTICS_IDENTITY_SECRET',
+    'SUPABASE_SERVICE_ROLE_KEY', 'GA_API_SECRET']) {
+    const value = env(name);
+    if (value) return { secret: value, source: name };
   }
-  return hash >>> 0;
+  if (!fallbackSalt) fallbackSalt = randomBytes(16).toString('hex');
+  return { secret: fallbackSalt, source: 'per-instance-random' };
 }
 
 /**
- * Measurement Protocol payload for one /cv visit. The client_id is an
- * anonymous daily hash of user-agent + accept-language — no IP address or
- * other personal data is sent or stored. `now` is injectable for tests.
+ * Measurement Protocol payload for one /cv visit. The client_id is a
+ * stable HMAC pseudonym for the connection (see header) — no IP
+ * address or other personal data is sent or stored. `now`, `context`
+ * (for the connection IP) and `secret` are injectable for tests.
  */
 /** UTM tags on the shared /cv link itself (?utm_source=linkedin...),
  * cleaned like the collector's parseUtm. Attribution used to be lost:
@@ -133,24 +151,28 @@ export function cvUtm(request) {
   return utm;
 }
 
-export function cvDownloadPayload(request, now = new Date()) {
+export function cvDownloadPayload(request, now = new Date(), context, secret) {
   const headers = request?.headers;
-  const userAgent = headers?.get?.('user-agent') || '';
-  const language = headers?.get?.('accept-language') || '';
   const utm = cvUtm(request);
   const utmQuery = new URLSearchParams(utm).toString();
-  const day = now.toISOString().slice(0, 10);
-  // Include the daily-salted IP hash (#147): UA+language alone merged
-  // every same-device visitor into one "visitor". The IP itself is
-  // never stored or sent; only its salted hash shapes the id.
-  const ipHash = clientIpHash(headers, undefined, now);
-  const clientId = `${hashString(`${userAgent}|${language}|${day}|${ipHash}`)}.${hashString(`${day}|${language}|${userAgent}|${ipHash}`)}`;
-  // GA4 Measurement Protocol events without a session_id are processed but
-  // do not surface properly in Realtime, so send one: epoch-seconds shaped,
-  // derived from the same anonymous daily hash (stable for the same
-  // user-agent/language within a day, no personal data).
-  const dayStartSeconds = Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000);
-  const sessionId = dayStartSeconds - 86400 + (hashString(`${day}|${userAgent}|${language}|${ipHash}|session`) % 86400); // stable all day, never future-dated
+  // Stable identity (B2): HMAC under a server secret, no day and no
+  // per-instance salt in the input. The old id mixed in the UTC day
+  // plus clientIpHash's random per-instance salt, so one visitor was
+  // a new "visitor" every day and on every cold instance, inflating
+  // visitor counts and breaking returning-visitor math. UA+language
+  // still join the identity when no IP is visible, so same-device
+  // visitors behind one NAT do not all merge into one.
+  const identitySecret = secret || cvIdentitySecret().secret;
+  const identity = stableIdentityHash(headers, context, identitySecret, 'cv-identity-v1');
+  const uaIdentity = stableIdentityHash(headers, undefined, identitySecret, 'cv-ua-v1');
+  const toUint32 = (hex) => parseInt(hex.slice(0, 8), 16) >>> 0;
+  const clientId = `${toUint32(identity)}.${toUint32(uaIdentity)}`;
+  // GA4 Measurement Protocol events without a session_id are processed
+  // but do not surface properly in Realtime, so send one: real epoch
+  // seconds of the current 30-minute session bucket (GA's session
+  // timeout), not a hash squeezed into yesterday. Downloads inside
+  // one bucket share a session; the next bucket is a new session.
+  const sessionId = Math.floor(now.getTime() / 1800000) * 1800;
   return {
     client_id: clientId,
     timestamp_micros: now.getTime() * 1000,
@@ -183,11 +205,11 @@ export function cvDownloadPayload(request, now = new Date()) {
  * is logged (status only, never the secret or full URL) so a silent failure
  * is visible in the Netlify function logs.
  */
-export async function pingCvDownload(request, fetchImpl = fetch) {
+export async function pingCvDownload(request, fetchImpl = fetch, context, now = new Date()) {
   const measurementId = readEnv('GA_MEASUREMENT_ID');
   const apiSecret = readEnv('GA_API_SECRET');
   if (!measurementId || !apiSecret) return false;
-  const body = JSON.stringify(cvDownloadPayload(request));
+  const body = JSON.stringify(cvDownloadPayload(request, now, context));
   const query = `measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(apiSecret)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1500);
@@ -212,14 +234,15 @@ export async function pingCvDownload(request, fetchImpl = fetch) {
  * Count the /cv visit in the own collector too (issue #91 audit):
  * without this, dashboard CV downloads missed every shared /cv link —
  * only CV-button clicks were recorded. Best-effort, no IP/PII; the
- * anonymous daily hash doubles as visitor/session id. Bots count,
- * same caveat as the GA ping.
+ * stable HMAC pseudonym is the visitor id and the session id pairs it
+ * with the epoch session bucket, so two visitors in one bucket are
+ * two sessions (a bare bucket id merged them into one).
  */
 export async function recordCvDownload(request, fetchImpl = fetch, now = new Date(), context) {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
   if (!supabaseUrl || !insertKey) return false;
-  const payload = cvDownloadPayload(request, now);
+  const payload = cvDownloadPayload(request, now, context);
   const acceptLanguage = request?.headers?.get?.('accept-language') || '';
   const row = {
     event_type: 'custom',
@@ -227,7 +250,7 @@ export async function recordCvDownload(request, fetchImpl = fetch, now = new Dat
     path: '/cv',
     // First accept-language range decides, matching the site's ar/en split.
     lang: /^\s*ar\b/i.test(acceptLanguage) && !/^\s*ar[^,]*;\s*q=0(\.0+)?\b/i.test(acceptLanguage) ? 'ar' : 'en',
-    session_id: `cv-${payload.events[0].params.session_id}`,
+    session_id: `cv-${payload.client_id}-${payload.events[0].params.session_id}`,
     visitor_id: payload.client_id,
     referrer: cleanReferrer(request?.headers?.get?.('referer') || ''),
     utm: cvUtm(request),
@@ -279,9 +302,11 @@ export default async (request, context) => {
   // still count; there is no reliable distinguishing signal.
   const purpose = `${request?.headers?.get?.('sec-purpose') || ''} ${request?.headers?.get?.('purpose') || ''} ${request?.headers?.get?.('x-purpose') || ''}`;
   const isPrefetch = /prefetch|prerender/i.test(purpose);
-  if (method === 'GET' && !isPrefetch && cvCountingAllowed(request, consentRequired)
+  const isBot = isBotUserAgent(request?.headers?.get?.('user-agent') || '');
+  if (method === 'GET' && !isPrefetch && !isBot && cvCountingAllowed(request, consentRequired)
     && cvRateLimiter.check(clientIpHash(request?.headers, context), 1)) {
-    await Promise.allSettled([pingCvDownload(request), recordCvDownload(request, fetch, new Date(), context)]);
+    const now = new Date(); // one instant: GA + collector share identity/session bucket
+    await Promise.allSettled([pingCvDownload(request, fetch, context, now), recordCvDownload(request, fetch, now, context)]);
   }
   return new Response(null, {
     status: 302,

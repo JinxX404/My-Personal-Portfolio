@@ -66,7 +66,7 @@ test('R1 malformed anon rows cannot crash aggregation or miscount', () => {
 test('R2 href schemes, whatsapp host, GA tracker return-before-init', () => {
   assert.equal(sanitizeHref('MAILTO:a@example.com'), 'mailto:');
   assert.equal(sanitizeHref('TEL:+2010'), 'tel:');
-  assert.equal(sanitizeHref('https://notwhatsapp.com/send?phone=1'), 'https://notwhatsapp.com/send');
+  assert.equal(sanitizeHref('https://notwhatsapp.com/send?phone=1'), 'https://notwhatsapp.com');
   assert.equal(sanitizeHref('https://chat.whatsapp.com/abc'), 'https://chat.whatsapp.com');
   const tracker = createPageViewTracker('/');
   tracker.noteRoute('/projects');

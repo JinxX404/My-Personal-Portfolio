@@ -13,7 +13,7 @@ const atOrUnder = (pathname, prefix) =>
 
 const ROUTES = [
   {
-    match: (pathname) => pathname === '/' || pathname === '/homepage',
+    match: (pathname) => pathname === '/' || pathname === '/homepage' || pathname === '/index.html',
     page: 'meta.home.page',
     description: 'meta.home.description',
     isHome: true,
@@ -128,6 +128,7 @@ export function formatPageTitle(page, profile, defaults = {}) {
 
 // Old addresses that redirect in the router. Canonical links always use the new one.
 const CANONICAL_ALIASES = [
+  [/^\/index\.html$/, '/'],
   [/^\/homepage\/?$/, '/'],
   [/^\/portfolio-gallery\/?$/, '/projects'],
   [/^\/case-study-detail\/([^/]+)\/?$/, '/projects/$1'],
@@ -135,14 +136,15 @@ const CANONICAL_ALIASES = [
 
 function canonicalBase(pathname) {
   let clean = stripLanguage(pathname.split('?')[0].replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/');
-  // Uppercase UUIDs are duplicates of the lowercase canonical (#151).
-  clean = clean.replace(/^(\/projects\/)([0-9a-fA-F-]{36})$/, (_, pre, id) => pre + id.toLowerCase());
   for (const [pattern, target] of CANONICAL_ALIASES) {
     if (pattern.test(clean)) {
       clean = clean.replace(pattern, target);
       break;
     }
   }
+  // Uppercase UUIDs are duplicates of the lowercase canonical (#151).
+  // After the aliases, so /case-study-detail/<UPPER> lowercases too.
+  clean = clean.replace(/^(\/projects\/)([0-9a-fA-F-]{36})$/, (_, pre, id) => pre + id.toLowerCase());
   return clean;
 }
 

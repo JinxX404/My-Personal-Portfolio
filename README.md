@@ -25,9 +25,9 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 | Layer | Technologies |
 | --- | --- |
-| **Frontend** | React `18.3`, React Router `7`, Vite `5.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
+| **Frontend** | React `18.3`, React Router `7`, Vite `6.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
 | **Backend & DB** | Supabase (`@supabase/supabase-js` `2.75` — PostgreSQL, Auth, Storage, Row Level Security) |
-| **Serverless & Edge** | Netlify Functions (`contact-submit`, `sitemap`, `supabase-keepalive`, `cv`, `track`, `ga-history`, `search-console`, `cv-diagnostic`) & Edge Functions (`link-preview`, `not-found-status`) |
+| **Serverless & Edge** | Netlify Functions (`contact-submit`, `sitemap`, `supabase-keepalive`, `cv`, `track`, `ga-history`, `search-console`) & Edge Functions (`link-preview`, `not-found-status`) |
 | **Email Alerts** | Resend (via `netlify/functions/contact-submit.mjs`) |
 
 ---
@@ -35,7 +35,7 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 ## Dependency advisories
 
 - Production dependencies are kept free of known advisories: `react-router-dom` is on 7.x (the 6.30.6 open-redirect and ReDoS advisories GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w and GHSA-x8j4-g9rr-8j87 are fixed there). All app `Navigate` targets are fixed internal paths, so the open-redirect risk was low even before the upgrade.
-- Dev-only advisories remain in `vite` 5 / `esbuild` and `postcss-selector-parser` (via `@tailwindcss/typography`). They do not ship to production; upgrading Vite is a separate change. Run `npm audit` / `npm audit --omit=dev` to re-check.
+- Dev-only advisories remain in `postcss-selector-parser` (via `@tailwindcss/typography`). They do not ship to production. Run `npm audit` / `npm audit --omit=dev` to re-check.
 
 ---
 
@@ -63,6 +63,11 @@ Personal portfolio website and content management system for **Moataz Mohammed**
    ALERT_EMAIL_TO=
    ALERT_EMAIL_FROM=
    SUPABASE_SERVICE_ROLE_KEY=
+   # Optional but recommended: stable /cv visitor identity HMAC secret.
+   # Without it the identity falls back to SUPABASE_SERVICE_ROLE_KEY, then
+   # GA_API_SECRET (rotating either re-identifies /cv visitors once);
+   # with none set it is only stable per function instance.
+   CV_IDENTITY_SECRET=
    ```
 
 3. **Run database migrations**

@@ -69,3 +69,15 @@ test('redirect rules 404 missing asset prefixes before the SPA fallback', async 
   const toml = await readFile(join(root, 'netlify.toml'), 'utf8');
   assert.match(toml, /from = "\/assets\/\*"\s*\n\s*to = "\/index\.html"\s*\n\s*status = 404/);
 });
+
+test('/index.html stays 200, not a 404 shell (#128/#151)', async () => {
+  const page = shell();
+  assert.equal(await run('/index.html', page), page);
+});
+
+test('Sheet focus trap does not depend on inline onClose identity (#138)', async () => {
+  const src = await readFile(join(root, 'src/components/admin/AdminPrimitives.jsx'), 'utf8');
+  assert.match(src, /onCloseRef\.current = onClose/);
+  assert.match(src, /\}, \[isOpen\]\);/);
+  assert.doesNotMatch(src, /\[isOpen, onClose\]/);
+});

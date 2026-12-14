@@ -112,7 +112,10 @@ const Pager = ({ page, totalPages, onPage, label }) => {
 
 /** Previous-period delta: ▲ +12% vs previous. `invert` when down is good. */
 const Delta = ({ current, previous, invert = false, suffix = '% vs previous', points = false }) => {
-  if (previous == null) return null;
+  // Null/non-finite on either side is unknown, not a delta: a null
+  // current bounce rate (no sessions this period) used to render a
+  // bogus percentage-point drop against the previous period.
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) return null;
   if (previous === 0 && current === 0) return <p className="an-delta an-delta-flat">— vs previous</p>;
   if (previous === 0 && !points) return <p className="an-delta an-delta-good">▲ new vs previous</p>;
   // points: percentage-point / second difference, not percent change.
@@ -134,6 +137,14 @@ const Tile = ({ label, value, hint, delta }) => (
     {hint ? <p className="an-tile-hint">{hint}</p> : null}
     {delta}
   </div>
+);
+
+// Capped breakdowns (top 250 labels) must say so in the panel, not
+// just in the CSV: the pager chip alone read as if 250 were all of it.
+const TruncationNote = ({ items }) => (
+  items?.truncated || (Number.isFinite(items?.labelTotal) && items.labelTotal > items.length)
+    ? <p className="an-tile-hint" role="note">Showing top {num(items.length)} of {num(items.labelTotal)} labels; the rest are omitted, percentages use the full total.</p>
+    : null
 );
 
 const BarList = ({ title, items: rawItems = [], empty = 'Nothing yet', pageSize = PANEL_PAGE_SIZE, resetKey = '', total: totalProp }) => {
@@ -160,6 +171,7 @@ const BarList = ({ title, items: rawItems = [], empty = 'Nothing yet', pageSize 
           </div>
         </div>
       ))}
+      <TruncationNote items={rawItems} />
       <Pager page={page} totalPages={totalPages} onPage={setPage} label={`${title} pages`} />
     </div>
   );
@@ -211,6 +223,7 @@ const ShareList = ({ title, items: rawItems = [], empty = 'Nothing yet', unit = 
           </div>
         );
       })}
+      <TruncationNote items={rawItems} />
       <Pager page={page} totalPages={totalPages} onPage={setPage} label={`${title} pages`} />
     </div>
   );
@@ -230,6 +243,7 @@ const MiniList = ({ items: rawItems = [], empty = 'Nothing yet', label, resetKey
           <strong>{num(item.count)}</strong>
         </div>
       ))}
+      <TruncationNote items={rawItems} />
       <Pager page={page} totalPages={totalPages} onPage={setPage} label={label} />
     </>
   );
@@ -266,10 +280,13 @@ const ChannelList = ({ channels = [], sessions = 0, prevChannels = null, resetKe
   );
 };
 
-const Journeys = ({ sessions = [], titlesById, resetKey = '' }) => {
+const Journeys = ({ sessions = [], totalSessions, titlesById, resetKey = '' }) => {
   const { page, setPage, totalPages, start, pageItems } = usePagination(sessions, 6, resetKey);
   return (
     <>
+      {Number.isFinite(totalSessions) && totalSessions > sessions.length ? (
+        <p className="an-tile-hint" role="note">Showing the latest {num(sessions.length)} of {num(totalSessions)} sessions.</p>
+      ) : null}
       <div className="an-journeys">
         {pageItems.map((s, i) => (
           <div key={`${s.first}-${start + i}`} className="an-journey">
@@ -558,6 +575,9 @@ const GaHistorySection = ({ titlesById }) => {
       label: scrubProjectIds(item.method ? `${item.label} · ${item.method}` : String(item.label ?? ''), titlesById),
       count: safeCount(item.count),
     }));
+  const cappedGa = Object.entries(data?.totals?.rowCounts || {})
+    .filter(([key, count]) => Number.isFinite(count) && count > (key === 'events' ? 100 : 250))
+    .map(([key, count]) => `${key} top ${key === 'events' ? 100 : 250} of ${num(count)}`);
   const perDay = (Array.isArray(data?.daily) ? data.daily : [])
     .filter((d) => d && typeof d === 'object' && typeof d.date === 'string')
     .map((d) => ({ day: d.date, views: safeCount(d.views), clicks: safeCount(d.events) }));
@@ -574,7 +594,7 @@ const GaHistorySection = ({ titlesById }) => {
       {state.error && data ? <p className="an-tile-hint" role="alert">Refresh failed: {state.error} Showing previous data.</p> : null}
       {data?.stale ? <p className="an-tile-hint" role="alert">Google Analytics data is stale (last fetched {formatWhen(data.fetchedAt)}).</p> : null}
       {Array.isArray(data?.warnings) && data.warnings.length ? <p className="an-tile-hint" role="alert">Some GA panels could not load: {data.warnings.join(', ')}.</p> : null}
-      {data?.totals?.truncated ? <p className="an-tile-hint" role="alert">Some GA breakdowns hit their row cap (top 250 pages/sources/countries/devices, top 100 events), so those panels show only the top rows and their percentages use the shown rows as the total.</p> : null}
+      {data?.totals?.truncated ? <p className="an-tile-hint" role="alert">Some GA breakdowns hit their row cap{cappedGa.length ? ` (${cappedGa.join('; ')})` : ' (top 250 pages/sources/countries/devices, top 100 events)'}, so those panels show only the top rows and their percentages use the shown rows as the total.</p> : null}
       {state.status === 'unconfigured' ? (
         <AdminEmpty
           title="Google Analytics history not connected yet"
@@ -845,8 +865,12 @@ const AnalyticsManager = () => {
     [prevRows, loadedDays, truncated, prevTruncated],
   );
   const withListTotal = (source, mapped) => {
-    if (Number.isFinite(source?.total)) {
-      Object.defineProperty(mapped, 'total', { value: source.total, enumerable: false });
+    // Carry the cap metadata too: dropping labelTotal/truncated here
+    // is why capped panels never surfaced their truncation.
+    for (const key of ['total', 'labelTotal', 'truncated']) {
+      if (source?.[key] !== undefined) {
+        Object.defineProperty(mapped, key, { value: source[key], enumerable: false });
+      }
     }
     return mapped;
   };
@@ -940,7 +964,7 @@ const AnalyticsManager = () => {
           <div className="an-bento">
             <Tile
               label="Bounce" value={stats.bounceRate == null ? '—' : `${stats.bounceRate}%`} hint="sessions not engaged"
-              delta={prev && prev.sessions > 0 ? <Delta current={stats.bounceRate} previous={prev.bounceRate} invert suffix="pp vs previous" points /> : null}
+              delta={prev && prev.sessions > 0 && stats.bounceRate != null && prev.bounceRate != null ? <Delta current={stats.bounceRate} previous={prev.bounceRate} invert suffix="pp vs previous" points /> : null}
             />
             <Tile
               label="Avg time" value={formatDuration(stats.avgEngagementMs, stats.engagementSamples)}
@@ -1028,7 +1052,7 @@ const AnalyticsManager = () => {
           {!loading && !error && stats.recentSessions.length > 0 ? (
             <div className="an-panel">
               <p className="an-panel-title">Recent journeys</p>
-              <Journeys sessions={stats.recentSessions} titlesById={titlesById} resetKey={range} />
+              <Journeys sessions={stats.recentSessions} totalSessions={stats.recentSessionsTotal} titlesById={titlesById} resetKey={range} />
             </div>
           ) : null}
 

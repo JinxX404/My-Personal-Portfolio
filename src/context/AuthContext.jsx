@@ -176,14 +176,16 @@ export const AuthProvider = ({ children }) => {
       // Password is right. If a TOTP factor is enrolled the session is only
       // AAL1 — admin access waits for the 6-digit code. No factor means the
       // password-only flow, unchanged.
-      const { factor, factors, currentLevel } = await mfaStatus(supabase);
+      const { factor, factors, currentLevel, error: mfaError } = await mfaStatus(supabase);
       if (needsMfaChallenge(factor, { currentLevel })) {
         setMfaPending({ factorId: factor.id, factors: (factors || [factor]).map((x) => ({ id: x.id, friendly_name: x.friendly_name || '' })) });
-        return { success: true, user: data.user, mfaRequired: true, factorId: factor.id };      const { error: mfaError } = await mfaStatus(supabase);
+        return { success: true, user: data.user, mfaRequired: true, factorId: factor.id };
+      }
       if (mfaError) {
+        // Cannot tell whether a code is owed: fail closed and drop the
+        // half-signed-in session instead of granting admin at AAL1 (#129).
         await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         return { success: false, error: 'Could not verify MFA status. Check your connection and try again.' };
-      }
       }
       setMfaPending(null);
       return { success: true, user: data.user };

@@ -12,7 +12,7 @@ test('collector strips personal data from text and hrefs', () => {
   assert.equal(sanitizeHref('mailto:someone@example.com'), 'mailto:');
   assert.equal(sanitizeHref('tel:+201001234567'), 'tel:');
   assert.equal(sanitizeHref('https://moatazz.site/cv?utm_source=x'), '/cv');
-  assert.equal(sanitizeHref('https://github.com/JinxX404?tab=repos'), 'https://github.com/JinxX404');
+  assert.equal(sanitizeHref('https://github.com/JinxX404?tab=repos'), 'https://github.com', 'external href is origin-only');
 });
 
 test('collector parses utm and device info', () => {
@@ -91,7 +91,7 @@ test('review hardening: dangerous hrefs, query strings, wa.me numbers dropped', 
   assert.equal(sanitizeHref('javascript:alert(1)'), '');
   assert.equal(sanitizeHref('data:text/html;base64,x'), '');
   assert.equal(sanitizeHref('https://wa.me/201001234567?text=hi'), 'https://wa.me');
-  assert.equal(sanitizeHref('https://example.com/p?token=secret#x'), 'https://example.com/p');
+  assert.equal(sanitizeHref('https://example.com/p?token=secret#x'), 'https://example.com');
   const rows = sanitizeEvents([
     { event_type: 'page_view', path: '/projects?token=abc#frag', referrer: 'https://google.com/search?q=a@b.com', element: { href: 'javascript:alert(1)' } },
     { event_type: 'custom', event_name: 'generate_lead', path: '/' },

@@ -150,6 +150,7 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     window: globalThis.window,
     document: globalThis.document,
     navigator: globalThis.navigator,
+    fetch: globalThis.fetch,
     dateNow: Date.now,
   };
   let now = 1_700_000_000_000;
@@ -169,6 +170,7 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     for (const fn of listeners[bucket].get(type) || []) fn({ type, ...event });
   };
   const beacons = [];
+  const transports = [];
   const gtagCalls = [];
 
   const setGlobal = (key, value) => Object.defineProperty(globalThis, key, {
@@ -195,8 +197,16 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
   });
   setGlobal('navigator', {
     userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile',
-    sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; },
+    // Beacon is fallback only now; if it fires, the batch lands in the
+    // same capture list and the keepalive assertion below catches it.
+    sendBeacon: (url, blob) => { transports.push('beacon'); beacons.push({ url, blob, beacon: true }); return true; },
   });
+  // fetch+keepalive is the primary transport.
+  globalThis.fetch = async (url, options) => {
+    transports.push(options.keepalive ? 'fetch-keepalive' : 'fetch');
+    beacons.push({ url, blob: new Blob([options.body]), keepalive: options.keepalive });
+    return { ok: true, status: 204 };
+  };
   const sentEvents = async () => {
     const events = [];
     for (const { blob } of beacons.splice(0)) events.push(...JSON.parse(await blob.text()));
@@ -244,13 +254,14 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     // --- gate passes: pending flushes with identity attached ---
     assert.equal(startCollector(isExcluded), 'active');
     const flushed = await sentEvents();
+    assert.ok(transports.length > 0 && transports.every((t) => t === 'fetch-keepalive'), 'fetch+keepalive primary, beacon unused');
     assert.deepEqual(
       flushed.map((e) => e.event_name),
       ['page_view', 'generate_lead', 'click', 'contact_click', 'scroll_depth', 'scroll_depth', 'page_engagement'],
     );
     assert.equal(flushed[0].meta.is_new_visitor, 1);
     assert.equal(flushed[0].utm.utm_source, 'test');
-    assert.equal(flushed[0].referrer, 'https://www.google.com/search', 'referrer query dropped');
+    assert.equal(flushed[0].referrer, 'https://www.google.com', 'referrer is origin-only');
     assert.ok(flushed[0].visitor_id && flushed[0].session_id, 'identity added at flush time');
     assert.equal(flushed[1].meta.scroll_pct, 100, 'numeric meta clamped');
     assert.equal(flushed[2].element.href, 'https://wa.me', 'phone number never stored');
@@ -358,6 +369,7 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     await sentEvents();
   } finally {
     Date.now = previous.dateNow;
+    globalThis.fetch = previous.fetch;
     for (const key of ['window', 'document', 'navigator']) {
       if (previous[key] === undefined) delete globalThis[key];
       else globalThis[key] = previous[key];

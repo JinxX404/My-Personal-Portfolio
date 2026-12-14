@@ -136,7 +136,7 @@ test('sanitize audit: admin path variants and non-paths dropped', () => {
   ]);
   assert.equal(rows.length, 2);
   assert.equal(rows[0].path, '/projects');
-  assert.equal(rows[1].element.href, 'https://notwhatsapp.com/x');
+  assert.equal(rows[1].element.href, 'https://notwhatsapp.com');
 });
 
 test('rate limiter: request and event windows slide and recover', () => {
