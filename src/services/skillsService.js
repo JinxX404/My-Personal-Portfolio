@@ -11,6 +11,19 @@ import { writeWithArabicFallback, withArabicFlag } from "../lib/arabicWrite";
  * Skills Service - Handles all database operations for skills and tech stack
  */
 
+// Explicit columns instead of select=* (#148), with a select=* retry if a
+// column (title_ar/name_ar on an unmigrated database) is missing.
+const CATEGORY_COLUMNS = 'id,key,title,title_ar,icon,color,order_index';
+const SKILL_COLUMNS = 'id,category_id,name,name_ar,level,icon,order_index';
+
+async function readSkillsTable(table, columns, params) {
+  const result = await readRows(table, { ...params, select: columns });
+  if (result.error && /PGRST204|42703|column/i.test(`${result.error.code || ''} ${result.error.message || ''}`)) {
+    return readRows(table, { ...params, select: '*' });
+  }
+  return result;
+}
+
 // ==================== SKILL CATEGORIES ====================
 
 export const fetchSkillCategories = async () => {
@@ -19,8 +32,7 @@ export const fetchSkillCategories = async () => {
   }
 
   try {
-    const { data, error } = await readRows("skill_categories", {
-      select: "*",
+    const { data, error } = await readSkillsTable("skill_categories", CATEGORY_COLUMNS, {
       order: "order_index.asc",
     });
 
@@ -37,8 +49,7 @@ export const fetchSkillCategoryWithSkills = async (categoryKey) => {
 
   try {
     // First get the category
-    const { data: categories, error: categoryError } = await readRows("skill_categories", {
-      select: "*",
+    const { data: categories, error: categoryError } = await readSkillsTable("skill_categories", CATEGORY_COLUMNS, {
       key: `eq.${categoryKey}`,
       limit: "1",
     });
@@ -52,8 +63,7 @@ export const fetchSkillCategoryWithSkills = async (categoryKey) => {
     }
 
     // Then get its skills
-    const { data: skills, error: skillsError } = await readRows("skills", {
-      select: "*",
+    const { data: skills, error: skillsError } = await readSkillsTable("skills", SKILL_COLUMNS, {
       category_id: `eq.${category.id}`,
       order: "order_index.asc",
     });
@@ -134,10 +144,10 @@ export const fetchSkills = async (categoryId = null) => {
   }
 
   try {
-    const params = { select: "*", order: "order_index.asc" };
+    const params = { order: "order_index.asc" };
     if (categoryId) params.category_id = `eq.${categoryId}`;
 
-    const { data, error } = await readRows("skills", params);
+    const { data, error } = await readSkillsTable("skills", SKILL_COLUMNS, params);
     return formatSupabaseResponse(data, error);
   } catch (error) {
     return { success: false, error: error.message };

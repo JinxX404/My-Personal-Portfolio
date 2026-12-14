@@ -12,6 +12,20 @@
 
 export const ANALYTICS_CONSENT_KEY = 'portfolio-consent:analytics';
 
+// Bump when the privacy inventory materially changes; the stored record
+// carries the version + timestamp of the choice so the Privacy page can
+// show what was agreed to and when (#147). Legacy plain 'granted'/'denied'
+// values (pre-versioning) read back as version 0 with no timestamp and
+// stay valid — re-asking everyone on deploy would punish a choice the
+// visitor already made; a future bump can decide otherwise explicitly.
+export const CONSENT_VERSION = 1;
+
+// Same-tab change signal: the `storage` event only fires in OTHER tabs,
+// so withdrawing consent on the Privacy page would not stop analytics in
+// that tab until reload. storeConsent/clearConsent dispatch this on
+// window; Layout listens and re-runs its gate immediately.
+export const CONSENT_CHANGE_EVENT = 'portfolio-consent-change';
+
 // The choice is also mirrored to a first-party cookie so the server-side
 // /cv function can honour it: localStorage is invisible to the server, and
 // without this /cv counted downloads (own row + GA ping) even for visitors
@@ -52,32 +66,94 @@ export function parseConsentValue(value) {
   return value === 'granted' || value === 'denied' ? value : null;
 }
 
-/** 'granted', 'denied', or null when the visitor has not chosen yet. */
-export function readConsent(storage) {
+/**
+ * Parse a stored consent value into { choice, version, at } or null.
+ * Accepts the current JSON record and the legacy plain string.
+ */
+export function parseConsentRecord(value) {
+  const legacy = parseConsentValue(value);
+  if (legacy) return { choice: legacy, version: 0, at: null };
+  if (typeof value !== 'string' || !value) return null;
   try {
-    const store = storage || (typeof window !== 'undefined' ? window.localStorage : null);
-    return parseConsentValue(store?.getItem(ANALYTICS_CONSENT_KEY));
+    const parsed = JSON.parse(value);
+    const choice = parseConsentValue(parsed?.choice);
+    if (!choice) return null;
+    return {
+      choice,
+      version: Number.isInteger(parsed.version) ? parsed.version : 0,
+      at: typeof parsed.at === 'string' && !Number.isNaN(Date.parse(parsed.at)) ? parsed.at : null,
+    };
   } catch {
     return null;
   }
 }
 
+/** Stored record { choice, version, at }, or null when not chosen yet. */
+export function readConsentRecord(storage) {
+  try {
+    const store = storage || (typeof window !== 'undefined' ? window.localStorage : null);
+    return parseConsentRecord(store?.getItem(ANALYTICS_CONSENT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** 'granted', 'denied', or null when the visitor has not chosen yet. */
+export function readConsent(storage) {
+  return readConsentRecord(storage)?.choice ?? null;
+}
+
+function announceConsentChange(choice) {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function'
+      && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: { choice } }));
+    }
+  } catch {
+    // No window/CustomEvent (tests, SSR): cross-tab storage still works.
+  }
+}
+
 /**
- * Store an explicit choice. Anything other than 'granted'/'denied' is
- * ignored (returns null) rather than silently recording a denial the
- * visitor never made. Returns the stored choice.
+ * Store an explicit choice with the consent version and timestamp.
+ * Anything other than 'granted'/'denied' is ignored (returns null) rather
+ * than silently recording a denial the visitor never made. Returns the
+ * stored choice. `now` is injectable for tests.
  */
-export function storeConsent(choice, storage) {
+export function storeConsent(choice, storage, now = new Date()) {
   const normalized = parseConsentValue(choice);
   if (!normalized) return null;
   try {
     const store = storage || (typeof window !== 'undefined' ? window.localStorage : null);
-    store?.setItem(ANALYTICS_CONSENT_KEY, normalized);
+    store?.setItem(ANALYTICS_CONSENT_KEY, JSON.stringify({
+      choice: normalized,
+      version: CONSENT_VERSION,
+      at: now.toISOString(),
+    }));
     syncConsentCookie(normalized);
   } catch {
     // Storage blocked: the banner just asks again next visit.
   }
+  announceConsentChange(normalized);
   return normalized;
+}
+
+/**
+ * Withdraw a stored choice entirely ("not chosen" again): removes the
+ * record and expires the cookie mirror. The banner asks again on the
+ * next visit when the owner requires consent; until then the gate in
+ * Layout treats null like denied while consent is required.
+ */
+export function clearConsent(storage) {
+  try {
+    const store = storage || (typeof window !== 'undefined' ? window.localStorage : null);
+    store?.removeItem(ANALYTICS_CONSENT_KEY);
+    syncConsentCookie(null);
+  } catch {
+    // Storage blocked: nothing was stored anyway.
+  }
+  announceConsentChange(null);
+  return null;
 }
 
 /**
@@ -91,7 +167,7 @@ export function consentFromStorageEvent(event) {
   if (!event || (event.key !== null && event.key !== ANALYTICS_CONSENT_KEY)) {
     return { changed: false, consent: null };
   }
-  return { changed: true, consent: parseConsentValue(event.newValue) };
+  return { changed: true, consent: parseConsentRecord(event.newValue)?.choice ?? null };
 }
 
 /**

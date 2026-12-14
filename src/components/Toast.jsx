@@ -18,11 +18,7 @@ const Toast = () => {
   const visibleToasts = toasts.slice(-5);
 
   return (
-    <div
-      className="fixed bottom-4 end-4 z-50 flex flex-col gap-2 pointer-events-none"
-      role="status"
-      aria-live="polite"
-    >
+    <div className="fixed bottom-4 end-4 z-50 flex flex-col gap-2 pointer-events-none">
       {visibleToasts.map((toast) => {
         const markColor = ACCENT_BY_TYPE[toast.type] || ACCENT_BY_TYPE.info;
         return (
@@ -43,7 +39,17 @@ const Toast = () => {
               style={{ background: markColor }}
               aria-hidden="true"
             />
-            <p dir="auto" className="flex-1 text-sm font-medium">{toast.message}</p>
+            {/* Live region is the message only (#138): errors interrupt
+                (role=alert), the rest are polite; the dismiss button is
+                outside it so it is not announced as part of the toast. */}
+            <p
+              dir="auto"
+              className="flex-1 text-sm font-medium"
+              role={toast.type === 'error' ? 'alert' : 'status'}
+              aria-atomic="true"
+            >
+              {toast.message}
+            </p>
             <button
               type="button"
               onClick={() => removeToast(toast.id)}

@@ -19,3 +19,15 @@ node_modules
 # Slices build staging/backup (scripts/build-screenshot-slices.mjs)
 public/.screenshot-slices-staging/
 public/.screenshot-slices-backup/
+public/.image-variants-staging/
+public/.image-variants-backup/
+
+# Generated at build time (scripts/build-assets.mjs) — no binaries in git
+public/image-variants/
+public/favicon-32.png
+public/favicon.ico
+public/apple-touch-icon.png
+public/icon-192.png
+public/icon-512.png
+public/icon-maskable-512.png
+public/assets/images/no_image.png

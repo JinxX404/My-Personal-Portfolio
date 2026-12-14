@@ -130,7 +130,8 @@ html[dir="rtl"] .d-prog { transform-origin: 100% 50%; }
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 18px 32px;
+  /* 8px block padding + 44px link targets = the old 60px header height. */
+  padding: 8px 32px;
 }
 .d-top a, .d-top button {
   font: 500 13px 'JetBrains Mono', monospace;
@@ -1166,7 +1167,8 @@ html[lang="ar"] .d-about-page > .d-tagline {
 .d-note { color: var(--mute); margin-top: 12px; }
 
 @media (max-width: 900px) {
-  .d-top { padding: 12px 14px; gap: 8px; flex-wrap: nowrap; }
+  /* 2px block padding + 44px targets = the old 48px mobile header. */
+  .d-top { padding: 2px 14px; gap: 8px; flex-wrap: nowrap; }
   .d-top .r { gap: 10px; flex-wrap: nowrap; }
   .d-top a, .d-top button,
   html[lang="ar"] .d-top a, html[lang="ar"] .d-top button { font-size: 11px; letter-spacing: .02em; }
@@ -1361,6 +1363,7 @@ html:not([lang="ar"]) .d-hero.hero-11 .d-big {
   padding-bottom: 0.06em;
 }
 
-.d-top a, .d-top button { min-height: 24px; display: inline-flex; align-items: center; }
+/* 44px touch targets (#138); header block padding shrank to compensate. */
+.d-top a, .d-top button { min-height: 44px; display: inline-flex; align-items: center; }
 .d-foot { padding: 24px; border-top: 1px solid var(--line, currentColor); font-size: 13px; }
 .d-foot a { min-height: 24px; display: inline-flex; align-items: center; }

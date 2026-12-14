@@ -3,7 +3,9 @@
 /assets/* /index.html 404
 /fonts/* /index.html 404
 /screenshot-slices/* /index.html 404
+/image-variants/* /index.html 404
 /ar/sitemap.xml /sitemap.xml 301
 /SITEMAP.XML /sitemap.xml 301
 /sitemap.xml/ /sitemap.xml 301
+/.netlify/functions/* /index.html 404
 /* /index.html 200

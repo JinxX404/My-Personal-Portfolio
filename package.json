@@ -16,9 +16,11 @@
   "scripts": {
     "start": "vite",
     "build": "vite build",
-    "test": "node --test src/lib/screenshotLayout.test.mjs src/lib/screenshotSlices.test.mjs src/lib/validation.screenshots.test.mjs src/i18n/paths.test.mjs src/lib/pageMeta.test.mjs src/i18n/content.test.mjs src/lib/phase4.test.mjs src/lib/phase5.test.mjs src/lib/styleD.test.mjs src/lib/mfa.test.mjs src/lib/restRead.test.mjs src/lib/analytics91.test.mjs src/lib/gaHistory.test.mjs src/lib/analyticsServer.test.mjs src/lib/collector2.test.mjs src/lib/analyticsDash2.test.mjs src/lib/analyticsRound34.test.mjs src/lib/browserDetect.test.mjs src/lib/dashboardUi.test.mjs src/lib/analyticsValidate4.test.mjs src/lib/analyticsExhaust6.test.mjs src/lib/analyticsUnlimited.test.mjs src/lib/analyticsExtras.test.mjs src/lib/contactInsert.test.mjs src/lib/notFoundEdge.test.mjs src/lib/safeStorage.test.mjs src/lib/adminSave.test.mjs src/lib/analytics134.test.mjs src/lib/sitemap135.test.mjs src/lib/fix144.test.mjs src/lib/fix146.test.mjs src/lib/fix147.test.mjs src/lib/fix148.test.mjs src/lib/fix149.test.mjs src/lib/fix150.test.mjs src/lib/fix151.test.mjs src/lib/verifyD.test.mjs",
+    "test": "node --test src/lib/screenshotLayout.test.mjs src/lib/screenshotSlices.test.mjs src/lib/validation.screenshots.test.mjs src/i18n/paths.test.mjs src/lib/pageMeta.test.mjs src/i18n/content.test.mjs src/lib/phase4.test.mjs src/lib/phase5.test.mjs src/lib/styleD.test.mjs src/lib/mfa.test.mjs src/lib/restRead.test.mjs src/lib/analytics91.test.mjs src/lib/gaHistory.test.mjs src/lib/analyticsServer.test.mjs src/lib/collector2.test.mjs src/lib/analyticsDash2.test.mjs src/lib/analyticsRound34.test.mjs src/lib/browserDetect.test.mjs src/lib/dashboardUi.test.mjs src/lib/analyticsValidate4.test.mjs src/lib/analyticsExhaust6.test.mjs src/lib/analyticsUnlimited.test.mjs src/lib/analyticsExtras.test.mjs src/lib/contactInsert.test.mjs src/lib/notFoundEdge.test.mjs src/lib/safeStorage.test.mjs src/lib/adminSave.test.mjs src/lib/analytics134.test.mjs src/lib/sitemap135.test.mjs src/lib/fix144.test.mjs src/lib/fix146.test.mjs src/lib/fix147.test.mjs src/lib/fix148.test.mjs src/lib/fix149.test.mjs src/lib/fix150.test.mjs src/lib/fix151.test.mjs src/lib/verifyD.test.mjs src/lib/remaindersC.test.mjs src/lib/remaindersA.test.mjs src/lib/remaindersB.test.mjs",
     "slices:build": "node scripts/build-screenshot-slices.mjs",
-    "serve": "vite preview"
+    "serve": "vite preview",
+    "icons:build": "node scripts/build-icons.mjs",
+    "assets:build": "node scripts/build-assets.mjs"
   },
   "browserslist": {
     "production": [
@@ -33,8 +35,6 @@
     ]
   },
   "devDependencies": {
-    "@tailwindcss/aspect-ratio": "^0.4.2",
-    "@tailwindcss/typography": "^0.5.16",
     "@vitejs/plugin-react": "4.3.4",
     "autoprefixer": "10.4.2",
     "postcss": "^8.5.32",

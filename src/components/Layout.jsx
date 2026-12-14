@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
 import ConsentBanner from "components/style-d/ConsentBanner";
-import { consentFromStorageEvent, readConsent, shouldLoadAnalytics, storeConsent, syncConsentCookie } from 'lib/privacy.mjs';
+import { CONSENT_CHANGE_EVENT, consentFromStorageEvent, readConsent, shouldLoadAnalytics, storeConsent, syncConsentCookie } from 'lib/privacy.mjs';
 import { ContactProvider } from 'components/style-d/ContactPanel';
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
@@ -13,6 +13,7 @@ import { stripLanguage } from 'i18n/paths.mjs';
 import {
   absoluteHttpsUrl,
   alternateUrls,
+  clipMetaTitle,
   canonicalUrl,
   defaultShareImage,
   formatPageTitle,
@@ -25,6 +26,7 @@ import {
   cleanUtmQuery,
   createGaViewQueue,
   flushPendingGaEvents,
+  gaLoadRetryDelay,
   setGaEnabled,
 } from 'lib/analytics.js';
 import {
@@ -96,7 +98,7 @@ const Layout = ({ children }) => {
   const seoTitle = pick(seoSettings, 'meta_title', lang);
   const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
   const siteTitle = routeMeta.isHome && seoTitle
-    ? seoTitle
+    ? clipMetaTitle(seoTitle)
     : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
   gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
   const onConsentChoice = (choice) => {
@@ -113,13 +115,28 @@ const Layout = ({ children }) => {
   // revocations arriving from another tab.
   useEffect(() => { syncConsentCookie(consent); }, [consent]);
 
+  // Keep the install manifest in the page language on SPA navigation too
+  // (the edge function already serves the right one in the initial HTML).
+  useEffect(() => {
+    const link = document.querySelector('link[rel="manifest"]');
+    if (link) link.setAttribute('href', lang === 'ar' ? '/manifest-ar.json' : '/manifest.json');
+  }, [lang]);
+
   useEffect(() => {
     const onStorage = (event) => {
       const { changed, consent: nextConsent } = consentFromStorageEvent(event);
       if (changed) setConsent(nextConsent);
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    // Same-tab changes (Privacy page accept/withdraw) never fire
+    // `storage` here; storeConsent/clearConsent announce them instead,
+    // so withdrawing consent stops analytics without a reload (#147).
+    const onConsentChange = (event) => setConsent(event.detail?.choice ?? null);
+    window.addEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
+    };
   }, []);
 
   // Arm the own collector's listeners immediately, in pending mode:
@@ -198,11 +215,15 @@ const Layout = ({ children }) => {
           window.__portfolioGaLoadDeferred = gaId;
           return;
         }
+        if (window.__portfolioGaLoading === gaId) return; // retry timer + route change must not double-append
         delete window.__portfolioGaLoadDeferred;
+        window.__portfolioGaLoading = gaId;
         const script = document.createElement('script');
         script.async = true;
         script.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
         script.onload = () => {
+          delete window.__portfolioGaLoading;
+          delete window.__portfolioGaLoadAttempts;
           if (gateRef.current.analyticsOff || !gateRef.current.analyticsAllowed) {
             // Tag finished loading on an excluded/denied route:
             // ga-disable suppresses enhanced measurement; queued
@@ -225,8 +246,20 @@ const Layout = ({ children }) => {
           gaCountedRef.current = gateRef.current.route;
         };
         script.onerror = () => {
+          delete window.__portfolioGaLoading;
           window.__portfolioGaLoadFailed = gaId;
           script.remove();
+          // Retry on a timer with capped backoff (#147) instead of
+          // waiting for the next route change; loadTag re-checks the
+          // consent/route gate, so a retry after revocation or on an
+          // admin route defers instead of loading.
+          const attempt = (window.__portfolioGaLoadAttempts || 0) + 1;
+          window.__portfolioGaLoadAttempts = attempt;
+          const delay = gaLoadRetryDelay(attempt);
+          if (delay !== null) {
+            window.clearTimeout(window.__portfolioGaRetryTimer);
+            window.__portfolioGaRetryTimer = window.setTimeout(loadTag, delay);
+          }
         };
         document.head.appendChild(script);
       };
@@ -412,6 +445,8 @@ const Layout = ({ children }) => {
           </main>
           <footer className="d-foot">
             <Link to={lp('/privacy')}>{t('nav.privacy')}</Link>
+            {' · '}
+            <Link to={`${lp('/privacy')}#consent`}>{t('consent.label')}</Link>
           </footer>
           {consentRequired && !analyticsOff && consent === null && (
             <ConsentBanner onChoice={onConsentChoice} />

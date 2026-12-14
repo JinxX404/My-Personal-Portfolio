@@ -6,6 +6,9 @@ import ScrollToTop from "components/ScrollToTop";
 import ErrorBoundary from "components/ErrorBoundary";
 import { adminLoaders, pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
 import { I18nProvider, useI18n } from "i18n/I18nContext";
+import { SkillsProvider } from "context/SkillsContext";
+import { ProjectsProvider } from "context/ProjectsContext";
+import { dataNeedsForPath } from "lib/providerRoutes.mjs";
 
 // Admin shell, auth gate and auth provider are lazy: importing them here
 // used to pull admin-d.css (and the admin sidebar) into the main bundle
@@ -81,6 +84,18 @@ const localizedRoutes = (prefix) => [
   <Route caseSensitive key={`${prefix}privacy`} path={`${prefix}/privacy`} element={<PrivacyPage />} />,
 ];
 
+// Providers stay mounted across navigation (state survives) but only fetch
+// when a route that needs their data is visited (#148).
+const DataProviders = ({ children }) => {
+  const { pathname } = useLocation();
+  const needs = dataNeedsForPath(pathname);
+  return (
+    <SkillsProvider enabled={needs.skills}>
+      <ProjectsProvider enabled={needs.projects}>{children}</ProjectsProvider>
+    </SkillsProvider>
+  );
+};
+
 const Routes = () => {
   useEffect(() => {
     prefetchPublicPagesWhenIdle();
@@ -88,6 +103,7 @@ const Routes = () => {
 
   return (
     <BrowserRouter>
+      <DataProviders>
       <I18nProvider>
       <ErrorBoundary>
         <ScrollToTop />
@@ -149,6 +165,7 @@ const Routes = () => {
         </Layout>
       </ErrorBoundary>
       </I18nProvider>
+      </DataProviders>
     </BrowserRouter>
   );
 };

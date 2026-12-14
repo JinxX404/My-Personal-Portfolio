@@ -9,15 +9,36 @@ import {
 // instead of shipping with every public page.
 const loadValidation = () => import("../lib/validation");
 import { writeWithArabicFallback, withArabicFlag } from "../lib/arabicWrite";
-import {
-  screenshotLimitMessage,
-  screenshotsWithinLimit,
-} from "../lib/screenshotLayout.mjs";
 import { isUuid } from "../lib/styleD.mjs";
 
 /**
  * Projects Service - Handles all database operations for projects
  */
+
+// Explicit column list instead of select=* (#148): only columns the site
+// and admin actually read. If a column is missing on an unmigrated
+// database, the read retries once with select=* (same defensive pattern
+// as the share-image columns in the link-preview edge function).
+export const PROJECT_COLUMNS = [
+  'id', 'title', 'title_ar', 'description', 'description_ar', 'category',
+  'client', 'client_ar', 'technologies', 'tags', 'demo_url', 'repository_url',
+  'publishing_status', 'featured', 'visibility', 'hero_images', 'screenshots',
+  'content_sections', 'meta_title', 'meta_title_ar', 'meta_description',
+  'meta_description_ar', 'share_image', 'share_image_ar', 'home_placement',
+  'home_order', 'role', 'role_ar', 'project_type', 'start_date', 'end_date',
+  'created_at', 'updated_at', 'published_at',
+].join(',');
+
+const isMissingColumnError = (error) =>
+  Boolean(error) && /PGRST204|42703|column/i.test(`${error.code || ''} ${error.message || ''}`);
+
+async function readProjects(params, options) {
+  const result = await readRows('projects', { ...params, select: PROJECT_COLUMNS }, options);
+  if (result.error && isMissingColumnError(result.error)) {
+    return readRows('projects', { ...params, select: '*' }, options);
+  }
+  return result;
+}
 
 // ==================== FETCH OPERATIONS ====================
 
@@ -29,7 +50,7 @@ export const fetchProjects = async (filters = {}) => {
   try {
     // Plain REST read: a public visitor never downloads supabase-js for
     // this (see lib/restRead.mjs). Filters map to PostgREST eq. params.
-    const params = { select: "*", order: "created_at.desc" };
+    const params = { order: "created_at.desc" };
     if (filters.category) params.category = `eq.${filters.category}`;
     if (filters.featured !== undefined) params.featured = `eq.${filters.featured}`;
     if (filters.publishing_status) params.publishing_status = `eq.${filters.publishing_status}`;
@@ -38,7 +59,7 @@ export const fetchProjects = async (filters = {}) => {
     // Page past PostgREST's 1000-row cap instead of silently truncating.
     const rows = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await readRows("projects", params, { range: { from, to: from + 999 } });
+      const { data, error } = await readProjects(params, { range: { from, to: from + 999 } });
       if (error) return formatSupabaseResponse(null, error);
       rows.push(...(data || []));
       if (!data || data.length < 1000) break;
@@ -56,8 +77,7 @@ export const fetchPublishedProjects = async (options = {}) => {
   }
 
   try {
-    const { data, error, count } = await readRows("projects", {
-      select: "*",
+    const { data, error, count } = await readProjects({
       publishing_status: "in.(published,in_progress)",
       visibility: "eq.public",
       order: "created_at.desc",
@@ -89,8 +109,7 @@ export const fetchProjectById = async (projectId) => {
   }
 
   try {
-    const { data, error } = await readRows("projects", {
-      select: "*",
+    const { data, error } = await readProjects({
       id: `eq.${id}`,
       limit: "1",
     });
@@ -134,21 +153,9 @@ export const createProject = async (projectData) => {
     return { success: false, error: "Supabase not configured" };
   }
 
-  if (!screenshotsWithinLimit(projectData?.screenshots)) {
-    const message = screenshotLimitMessage();
-    return { success: false, error: message, errors: { screenshots: message } };
-  }
-
-  // Validate input
-  const { projectCreateSchema, validate } = await loadValidation();
-  const validation = validate(projectCreateSchema, projectData);
-  if (!validation.success) {
-    return {
-      success: false,
-      error: Object.values(validation.errors)[0],
-      errors: validation.errors,
-    };
-  }
+  const { validateProjectPayload } = await loadValidation();
+  const validation = validateProjectPayload(projectData, { isEditing: false });
+  if (!validation.success) return validation;
 
   try {
     const supabase = await getSupabase();
@@ -169,21 +176,9 @@ export const updateProject = async (projectId, updates) => {
     return { success: false, error: "Supabase not configured" };
   }
 
-  if (!screenshotsWithinLimit(updates?.screenshots)) {
-    const message = screenshotLimitMessage();
-    return { success: false, error: message, errors: { screenshots: message } };
-  }
-
-  // Validate input
-  const { projectUpdateSchema, validate } = await loadValidation();
-  const validation = validate(projectUpdateSchema, updates);
-  if (!validation.success) {
-    return {
-      success: false,
-      error: Object.values(validation.errors)[0],
-      errors: validation.errors,
-    };
-  }
+  const { validateProjectPayload } = await loadValidation();
+  const validation = validateProjectPayload(updates, { isEditing: true });
+  if (!validation.success) return validation;
 
   try {
     const supabase = await getSupabase();

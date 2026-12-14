@@ -109,6 +109,7 @@ const Sidebar = ({ isOpen, onClose }) => {
         </a>
         <button
           type="button"
+          data-leave-guard="true"
           onClick={handleSignOut}
           className="a-btn a-btn-ghost w-full justify-between !px-2"
         >

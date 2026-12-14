@@ -1,6 +1,12 @@
 import { getSupabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
 
 const BUCKET_NAME = 'project-images';
+// Every upload path is unique (timestamp + random, or share stamp), so a
+// replaced image is a new URL and a day of caching is safe (#150). A
+// year-long value was served malformed by storage; 86400 normalizes to
+// a well-formed max-age. Existing objects keep their old header until
+// re-uploaded/regenerated.
+export const STORAGE_CACHE_CONTROL = '86400';
 
 export const uploadImage = async (file, projectId, folder) => {
   if (!isSupabaseConfigured()) {
@@ -15,7 +21,7 @@ export const uploadImage = async (file, projectId, folder) => {
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
       .upload(fileName, file, {
-        cacheControl: '3600',
+        cacheControl: STORAGE_CACHE_CONTROL,
         upsert: false
       });
 
@@ -57,7 +63,7 @@ export const uploadBlob = async (blob, path, contentType = 'image/png') => {
     const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
-      .upload(path, blob, { cacheControl: '3600', contentType, upsert: false }); // a year value served malformed (#150); 3600 normalizes to max-age
+      .upload(path, blob, { cacheControl: STORAGE_CACHE_CONTROL, contentType, upsert: false });
     if (error) throw error;
     const { data: { publicUrl } } = supabase.storage.from(BUCKET_NAME).getPublicUrl(data.path);
     return { success: true, data: publicUrl, path: data.path };

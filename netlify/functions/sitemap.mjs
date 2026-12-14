@@ -2,7 +2,9 @@
 // the anon key (the same rows the public site can already read). If Supabase is
 // unreachable it still answers with the fixed pages, so crawlers never get a 5xx.
 
-const siteOrigin = () => (readEnv('SITE_ORIGIN') || 'https://moatazz.site').replace(/\/+$/, '');
+import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from '../lib/siteOrigin.mjs';
+
+const siteOrigin = () => resolveSiteOrigin(readEnv);
 const STATIC_PATHS = [
   '/',
   '/projects',
@@ -57,7 +59,7 @@ export function staticLastmodFor({ settingsUpdatedAt, projects = [] } = {}) {
 
 // Every page is listed in English and Arabic (/ar), each with hreflang links to
 // both versions plus x-default (English), as Google asks for bilingual sites.
-export function buildSitemap(projects = [], { staticLastmod = '', origin = 'https://moatazz.site' } = {}) {
+export function buildSitemap(projects = [], { staticLastmod = '', origin = DEFAULT_SITE_ORIGIN } = {}) {
   const pages = [
     ...STATIC_PATHS.map((path) => ({ path, lastmod: staticLastmod })),
     ...projects
@@ -132,7 +134,9 @@ export default async (request) => {
   if (method !== 'GET' && method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
-  if (sitemapCache && Date.now() - sitemapCache.at < 5 * 60 * 1000) return sitemapCache.response.clone();
+  if (sitemapCache && Date.now() - sitemapCache.at < 5 * 60 * 1000) {
+    return headAware(sitemapCache.response.clone(), method);
+  }
   const [projects, settingsRows] = await Promise.all([
     loadProjectRows(),
     loadRows(SETTINGS_PATH),
@@ -164,8 +168,18 @@ export default async (request) => {
   if (projects.length > 0 || settingsRows.length > 0) {
     sitemapCache = { at: Date.now(), response: response.clone() };
   }
-  return response;
+  return headAware(response, method);
 };
+
+// HEAD answers with the GET headers (incl. content-length) and no body,
+// instead of relying on the platform to strip it (#149).
+async function headAware(response, method) {
+  if (method !== 'HEAD') return response;
+  const body = await response.text();
+  const headers = new Headers(response.headers);
+  headers.set('content-length', String(new TextEncoder().encode(body).length));
+  return new Response(null, { status: response.status, headers });
+}
 
 // Takes precedence over public/sitemap.xml, which stays as the offline fallback.
 export const config = {

@@ -51,7 +51,7 @@ const writeCache = (rows) => {
   }
 };
 
-export const ProjectsProvider = ({ children }) => {
+export const ProjectsProvider = ({ children, enabled = true }) => {
   const [useSupabase] = useState(isSupabaseConfigured());
   const [cached] = useState(() => (useSupabase ? readCache() : null));
   const [projects, setProjects] = useState(() => cached || []);
@@ -84,9 +84,15 @@ export const ProjectsProvider = ({ children }) => {
     }
   }, [useSupabase]);
 
+  // Fetch only once a route that needs projects is visited (#148);
+  // /privacy, /login and 404s never trigger the request. The provider
+  // stays mounted, so navigating to a project route loads then.
+  const startedRef = useRef(false);
   useEffect(() => {
+    if (!enabled || startedRef.current) return;
+    startedRef.current = true;
     loadProjects();
-  }, [loadProjects]);
+  }, [enabled, loadProjects]);
 
   const getPublishedProjects = useCallback(async () => {
     if (!useSupabase) return { success: true, data: projectsRef.current.filter(p => p.publishing_status === 'published') };

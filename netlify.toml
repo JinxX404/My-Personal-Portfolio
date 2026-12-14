@@ -3,7 +3,7 @@
 # Do not remove that export; this file does not replace it.
 
 [build]
-  command = "npm run build"
+  command = "npm run assets:build && npm run build"
   publish = "dist"
 
 [functions]
@@ -32,6 +32,19 @@
 
 [[redirects]]
   from = "/screenshot-slices/*"
+  to = "/index.html"
+  status = 404
+
+[[redirects]]
+  from = "/image-variants/*"
+  to = "/index.html"
+  status = 404
+
+# Unknown function names are a real 404, not the SPA shell (#144). Real
+# functions are served before this rewrite (no force flag), so only misses
+# match; this also covers non-GET requests, which the edge function skips.
+[[redirects]]
+  from = "/.netlify/functions/*"
   to = "/index.html"
   status = 404
 
@@ -83,6 +96,11 @@
 
 [[headers]]
   for = "/screenshot-slices/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/image-variants/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 

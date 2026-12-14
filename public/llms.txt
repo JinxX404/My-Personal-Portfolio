@@ -18,12 +18,20 @@
 - Privacy: https://moatazz.site/privacy
 - Sitemap (all project pages): https://moatazz.site/sitemap.xml
 
+## Projects (English)
+
+- Sitemap (all project pages): https://moatazz.site/sitemap.xml
+
 ## Pages (Arabic)
 
 - Home: https://moatazz.site/ar
 - Projects: https://moatazz.site/ar/projects
 - About: https://moatazz.site/ar/about-story
 - Privacy: https://moatazz.site/ar/privacy
+
+## Projects (Arabic)
+
+- Sitemap (all project pages): https://moatazz.site/sitemap.xml
 
 ## Profiles
 
