@@ -340,6 +340,21 @@ test('stack lines connect front end, C# and databases', () => {
   assert.ok(custom.some(([from, to]) => (from === 'a' && to === 'b') || (from === 'b' && to === 'a')));
 });
 
+test('every live skill is connected on the canvas, no orphans', () => {
+  const names = ['HTML', 'Bootstrap', 'AJAX', 'React', 'Angular', 'ASP.NET MVC', 'Entity Framework Core', 'LINQ', 'PostgreSQL', 'Redis', 'Django', 'Docker', 'Git', 'Node.js', 'Design Patterns', 'Tailwind CSS', 'TypeScript', 'JavaScript', 'SQL Server', 'GitHub', 'SOLID Principles', 'ASP.NET Core Web API', 'CSS'];
+  const nodes = names.map((label) => ({ id: label, label, group: 'ops' }));
+  const edges = defaultStackEdges(nodes);
+  const connected = new Set(edges.flat());
+  assert.deepEqual(names.filter((name) => !connected.has(name)), []);
+  const pair = (a, b) => edges.some(([from, to]) => (from === a && to === b) || (from === b && to === a));
+  assert.ok(pair('Git', 'GitHub'));
+  assert.ok(pair('ASP.NET Core Web API', 'React'));
+  assert.ok(pair('Tailwind CSS', 'Bootstrap') || pair('CSS', 'Tailwind CSS'));
+  // Unknown future skill still gets a line via its group.
+  const future = defaultStackEdges([...nodes, { id: 'x', label: 'Rust', group: 'ops' }]);
+  assert.ok(new Set(future.flat()).has('x'));
+});
+
 test('saved stack links win, and an empty map derives them', () => {
   const saved = resolveStack({
     nodes: [{ id: 'a', label: 'React', group: 'fe' }, { id: 'b', label: 'HTML', group: 'fe' }],

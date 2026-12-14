@@ -510,7 +510,9 @@ export function resolveStack(stackMap, categories) {
       .filter((edge) => edge && ids.has(edge[0]) && ids.has(edge[1]) && edge[0] !== edge[1]);
     return {
       nodes,
-      edges: savedEdges.length ? savedEdges : defaultStackEdges(nodes),
+      // Saved lines are kept, then known-family lines fill any gaps so no
+      // node is left unconnected on the canvas.
+      edges: defaultStackEdges(nodes, savedEdges),
       caption: String(stackMap?.caption || '').trim(),
       captionAr: String(stackMap?.caption_ar || '').trim(),
     };
@@ -540,16 +542,34 @@ export function resolveStack(stackMap, categories) {
 }
 
 const STACK_ORDERS = [
-  ['html', 'css3', 'css', 'javascript', 'typescript', 'react', 'angular', 'tailwindcss', 'tailwind', 'bootstrap'],
-  ['asp.net mvc', 'asp.net api', 'asp.net core', 'entity framework core', 'linq'],
+  ['html', 'css', 'css3', 'javascript', 'typescript', 'react', 'angular', 'tailwind css', 'tailwindcss', 'tailwind', 'bootstrap', 'ajax'],
+  ['asp.net mvc', 'asp.net core web api', 'asp.net api', 'asp.net core', 'entity framework core', 'linq', 'design patterns', 'solid principles'],
   ['postgresql', 'postgres', 'sql server', 'redis'],
+  ['node.js', 'django'],
+  ['git', 'github', 'docker'],
 ];
 
 const STACK_BRIDGES = [
   ['entity framework core', 'sql server'],
+  ['entity framework core', 'postgresql'],
+  ['asp.net core web api', 'react'],
+  ['asp.net core web api', 'angular'],
   ['asp.net api', 'react'],
   ['asp.net api', 'angular'],
   ['javascript', 'ajax'],
+  ['javascript', 'node.js'],
+  ['typescript', 'angular'],
+  ['css', 'tailwind css'],
+  ['css', 'bootstrap'],
+  ['django', 'postgresql'],
+  ['node.js', 'react'],
+  ['docker', 'asp.net core web api'],
+  ['docker', 'postgresql'],
+  ['github', 'docker'],
+  ['solid principles', 'design patterns'],
+  ['design patterns', 'asp.net mvc'],
+  ['linq', 'entity framework core'],
+  ['redis', 'asp.net core web api'],
 ];
 
 function stackKey(label) {
@@ -557,7 +577,7 @@ function stackKey(label) {
 }
 
 /** Lines between related tools. A node can name its own `related` labels. Otherwise the known families are linked in order. */
-export function defaultStackEdges(nodes) {
+export function defaultStackEdges(nodes, presetEdges = []) {
   const list = Array.isArray(nodes) ? nodes : [];
   const byKey = new Map();
   list.forEach((node) => {
@@ -578,6 +598,9 @@ export function defaultStackEdges(nodes) {
     seen.add(key);
     edges.push([from, to]);
   };
+  (Array.isArray(presetEdges) ? presetEdges : []).forEach((edge) => {
+    if (Array.isArray(edge)) add(edge[0], edge[1]);
+  });
   list.forEach((node) => {
     (Array.isArray(node.related) ? node.related : []).forEach((other) => add(node.id, idFor(other)));
   });
@@ -587,6 +610,18 @@ export function defaultStackEdges(nodes) {
   };
   STACK_ORDERS.forEach(linkOrder);
   STACK_BRIDGES.forEach(([from, to]) => add(byKey.get(from), byKey.get(to)));
+  // Guarantee: no orphan nodes, whatever skills exist now or later. Any
+  // still-unconnected node links to the next node in its group (or the
+  // first other node), so every box on the canvas has a clear line.
+  const connected = new Set(edges.flat());
+  list.forEach((node) => {
+    if (connected.has(node.id) || list.length < 2) return;
+    const partner = list.find((other) => other.id !== node.id && other.group === node.group)
+      || list.find((other) => other.id !== node.id);
+    add(node.id, partner?.id);
+    connected.add(node.id);
+    if (partner) connected.add(partner.id);
+  });
   return edges;
 }
 
