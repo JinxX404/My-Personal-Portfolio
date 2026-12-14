@@ -26,6 +26,21 @@
 //              its page view; scroll/engagement accrued before the
 //              revocation is discarded, not carried over.
 //
+// JS error reporting (issue #141): window 'error' + 'unhandledrejection'
+// are recorded as custom js_error events on this same collector — no
+// third-party error service. Same gates as everything else: captured
+// into the pending queue before consent/settings are known, dropped
+// with it if the gate fails, never on admin/login paths, and cleared
+// on revocation. public/error-init.js queues errors that fire before
+// this module loads (in memory only, capped); prepareCollector drains
+// that queue through the same path. Message/stack/source are stripped
+// of emails, phone numbers, URL query strings and secret-shaped
+// key=value pairs, then truncated, here and again in track.mjs.
+// Client-side rate limit: identical errors dedupe for a minute, at
+// most 5 reports per rolling minute and 20 per page load, so an error
+// loop cannot flood the collector (the endpoint has its own stricter
+// per-IP error limit on top of the general one).
+//
 // Scroll depth + engagement (per page view, reset by collectPageView):
 // max scroll % is tracked on scroll/resize, milestones 25/50/75/90 fire
 // once each as scroll_depth custom events, and page_engagement fires on
@@ -114,6 +129,130 @@ export function sanitizeHref(href) {
   } catch {
     return '';
   }
+}
+
+// --- JS error reporting (#141) -------------------------------------------
+// Caps keep the whole meta object inside the endpoint's 1000-byte jsonb
+// budget (message + stack + source + ids), so the server shrink loop
+// does not have to halve the stack on ordinary reports.
+export const MAX_ERROR_MESSAGE_CHARS = 160;
+export const MAX_ERROR_STACK_CHARS = 520;
+export const MAX_ERROR_SOURCE_CHARS = 120;
+
+/**
+ * Error message/stack safe to store. Unlike cleanText this preserves
+ * stack line breaks and Firefox's fn@file:line frames, so it cannot
+ * reuse cleanText's whitespace collapse or blanket @-token removal.
+ * Strips: URL query/hash (tokens ride there), secret-shaped
+ * key=value pairs, bearer/JWT tokens, emails, phone numbers (via
+ * stripPhones, which protects UUIDs). Mirrored by cleanErrorText in
+ * netlify/functions/track.mjs — keep the two in step. Pure.
+ */
+export function sanitizeErrorText(value, max = MAX_ERROR_MESSAGE_CHARS, multiline = false) {
+  if (typeof value !== 'string' || !value) return '';
+  let text = normalizeDigits(value.slice(0, 4000))
+    // Query strings/fragments on absolute and root-relative URLs.
+    .replace(/(https?:\/\/[^\s'")\]]+?)[?#][^\s'")\]]*/gi, '$1')
+    .replace(/(^|[\s('"])(\/[A-Za-z0-9._~%/-]*)\?[^\s'")\]]*/g, '$1$2')
+    // Secret-shaped assignments and credentials, before email/phone
+    // stripping so a token containing @ or digits is already gone.
+    .replace(/\b(token|secret|password|passwd|api[_-]?key|auth|authorization|cookie|session)\b(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[redacted]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g, '[redacted]')
+    .replace(/[\w.+-]+\s*(?:\[at\]|\(at\))\s*[\w-]+\s*(?:\[dot\]|\(dot\)|\.)\s*[\w.]+/gi, ' ')
+    // Email, but not a Firefox stack frame (fn@file.js:10:5): the
+    // :line:col after the "TLD" is what tells them apart.
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+(?![\w.]|\s*:\d)/g, ' ');
+  text = stripPhones(text).replace(/[<>"'`\\]/g, ' ');
+  if (multiline) {
+    text = text.split(/\r\n|\r|\n/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .slice(0, 12)
+      .join('\n');
+  } else {
+    text = text.replace(/\s+/g, ' ').trim();
+  }
+  text = text.slice(0, max).trim().replace(/[\ud800-\udbff]$/, '');
+  // Pure email/phone only: a stack legitimately contains @ (Firefox
+  // frames) and long digit runs (line:col), so looksLikeEmail's
+  // any-@ check would drop every Firefox stack.
+  if (!text || /^[\w.+-]+@[\w-]+\.[\w.]+$/.test(text) || looksLikePhone(text)) return '';
+  return text;
+}
+
+/**
+ * Script URL safe to store: origin + path for http(s) (the file is
+ * the point, unlike referrers), path only for same-site relative
+ * URLs, bare scheme for blob:/data:/extension sources. Query/hash
+ * never survive. Mirrored by cleanErrorSource in track.mjs. Pure.
+ */
+export function sanitizeErrorSource(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const raw = value.trim().slice(0, 2000);
+  try {
+    const url = new URL(raw, 'https://moatazz.site');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return url.protocol;
+    const path = stripPhones(normalizeDigits(url.pathname)
+      .replace(/[\w.+-]+@[^/\s]*/g, ''))
+      .replace(/[\s<>"'`\\]/g, '');
+    const isOwn = url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site';
+    return `${isOwn ? '' : url.origin}${path}`.slice(0, MAX_ERROR_SOURCE_CHARS)
+      .replace(/[\ud800-\udbff]$/, '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Client error rate gate. allow(signature, now) records and returns
+ * true only when the report may go out: same signature at most once
+ * per dedupe window, at most maxPerWindow reports per rolling
+ * window, at most maxTotal per page load. Pure apart from its own
+ * state; `now` is injectable for tests.
+ */
+export function createErrorRateGate({
+  windowMs = 60_000, maxPerWindow = 5, maxTotal = 20, dedupeMs = 60_000,
+} = {}) {
+  const timestamps = [];
+  const lastBySignature = new Map();
+  let total = 0;
+  return {
+    allow(signature, now = Date.now()) {
+      if (total >= maxTotal) return false;
+      const last = lastBySignature.get(signature);
+      if (last != null && now - last < dedupeMs) return false;
+      while (timestamps.length && timestamps[0] <= now - windowMs) timestamps.shift();
+      if (timestamps.length >= maxPerWindow) return false;
+      timestamps.push(now);
+      lastBySignature.set(signature, now);
+      // Bound the signature map on a long-lived SPA session.
+      if (lastBySignature.size > 100) {
+        for (const [key, at] of lastBySignature) {
+          if (now - at >= dedupeMs) lastBySignature.delete(key);
+        }
+      }
+      total += 1;
+      return true;
+    },
+    snapshot: () => ({ total, inWindow: timestamps.length }),
+  };
+}
+
+/** Report fields from an unhandledrejection reason. Arbitrary objects
+ *  are never serialised (they can carry form values/PII); only a
+ *  string message/name is taken. Pure. */
+export function errorReportFromReason(reason) {
+  if (reason instanceof Error) {
+    return { message: reason.message || reason.name || '', stack: reason.stack || '' };
+  }
+  if (typeof reason === 'string') return { message: reason, stack: '' };
+  if (reason && typeof reason === 'object') {
+    const message = typeof reason.message === 'string' ? reason.message : '';
+    const stack = typeof reason.stack === 'string' ? reason.stack : '';
+    if (message || stack) return { message, stack };
+  }
+  return { message: `Unhandled rejection (${reason === null ? 'null' : typeof reason})`, stack: '' };
 }
 
 export function parseUtm(search = '') {
@@ -315,6 +454,7 @@ let scrollScheduled = false;
 // the route across a disable so re-enabling can resume timing for it.
 let pageState = null;
 let suspendedPage = null;
+const errorRateGate = createErrorRateGate();
 
 function getIdentity() {
   if (!identity) {
@@ -719,6 +859,31 @@ function installListeners() {
       // Silent.
     }
   };
+  // JS errors (#141). Setting the flag retires error-init.js's early
+  // queue: from here this listener is the only capture path, so an
+  // error is never queued raw AND reported. Resource-load errors
+  // (img/script) do not bubble to window and are not JS errors; the
+  // target guard keeps any that arrive out. collectClientError
+  // applies the mode/exclusion/rate-limit gates.
+  window.__portfolioErrorCollectorActive = true;
+  window.addEventListener('error', (event) => {
+    try {
+      if (event.target && event.target !== window) return;
+      collectClientError({
+        kind: 'error',
+        message: event.message || event.error?.message || '',
+        stack: event.error?.stack || '',
+        source: event.filename || '',
+        line: event.lineno,
+        col: event.colno,
+      });
+    } catch { /* silent */ }
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    try {
+      collectClientError({ kind: 'unhandledrejection', ...errorReportFromReason(event.reason) });
+    } catch { /* silent */ }
+  });
   document.addEventListener('click', onClick, { capture: true, passive: true });
   document.addEventListener('auxclick', onClick, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
@@ -780,9 +945,10 @@ function installListeners() {
 export function prepareCollector(isExcludedPath) {
   if (typeof window === 'undefined') return mode;
   if (isExcludedPath) isExcludedPathFn = isExcludedPath;
-  if (mode === 'disabled') return mode;
+  if (mode === 'disabled') { clearEarlyErrors(); return mode; }
   if (mode === 'idle') mode = 'pending';
   installListeners();
+  drainEarlyErrors(); // pre-load errors (#141) join the pending queue
   return mode;
 }
 
@@ -812,6 +978,7 @@ export function startCollector(isExcludedPath) {
     }
     suspendedPage = null;
   }
+  drainEarlyErrors(); // in case start ran without prepare (#141)
   if (pendingQueue.length) {
     const pending = pendingQueue.splice(0, pendingQueue.length);
     for (const descriptor of pending) enqueue(materialize(descriptor));
@@ -830,6 +997,7 @@ export function startCollector(isExcludedPath) {
 export function setCollectorEnabled(enabled) {
   if (enabled) return startCollector();
   collectorGeneration += 1; // invalidate in-flight batches
+  clearEarlyErrors(); // raw pre-load errors leave no trace on revocation
   if (mode === 'disabled') return mode;
   if (pageState) {
     const droppedMilestones = new Set(queue
@@ -869,6 +1037,7 @@ export function stopCollector() {
 export function dropPendingCollector() {
   const dropped = pendingQueue.length;
   pendingQueue = [];
+  clearEarlyErrors();
   if (mode === 'pending' || mode === 'idle') {
     pageState = null;
     suspendedPage = null;
@@ -917,6 +1086,88 @@ export function collectCustomEvent(name, params = {}) {
   } catch {
     return false; // Silent: called from click handlers; never break navigation.
   }
+}
+
+// Known browser noise with no actionable signal: ResizeObserver loop
+// warnings fire on healthy pages, and a bare cross-origin "Script
+// error." carries no message, stack or source to act on.
+const isNoiseError = (message, stack, source) => (
+  /^ResizeObserver loop (limit exceeded|completed with undelivered notifications)/.test(message)
+  || (/^Script error\.?$/.test(message) && !stack && !source)
+);
+
+/**
+ * Record one JS error as a custom js_error event (#141). Goes through
+ * the same record() path as page views/clicks, so consent gating is
+ * identical: pending in memory before the gate passes, dropped while
+ * disabled or on an excluded admin/login path (checked against the
+ * path the error happened on, which the early queue preserves).
+ * Sanitised + rate-limited here; track.mjs re-sanitises and applies
+ * its own per-IP error limit. Returns whether it was recorded.
+ */
+export function collectClientError(input = {}) {
+  if (typeof window === 'undefined' || mode === 'disabled') return false;
+  try {
+    const pathname = String(input.path || window.location?.pathname || '/').split(/[?#]/)[0] || '/';
+    if (isExcludedPathFn?.(pathname)) return false;
+    const kind = input.kind === 'unhandledrejection' ? 'unhandledrejection' : 'error';
+    const stack = sanitizeErrorText(
+      typeof input.stack === 'string' ? input.stack : '', MAX_ERROR_STACK_CHARS, true,
+    );
+    const source = sanitizeErrorSource(typeof input.source === 'string' ? input.source : '');
+    let message = sanitizeErrorText(
+      typeof input.message === 'string' ? input.message : '', MAX_ERROR_MESSAGE_CHARS,
+    );
+    if (isNoiseError(message, stack, source)) return false;
+    if (!message && !stack) return false;
+    if (!message) message = 'Unknown error';
+    const line = Number.isFinite(input.line) && input.line > 0 ? Math.round(input.line) : 0;
+    const col = Number.isFinite(input.col) && input.col > 0 ? Math.round(input.col) : 0;
+    const signature = `${kind}|${message}|${source}|${line}`;
+    if (!errorRateGate.allow(signature)) return false;
+    const meta = { error_kind: kind, error_message: message };
+    if (stack) meta.error_stack = stack;
+    if (source) meta.error_source = source;
+    if (line) meta.error_line = line;
+    if (col) meta.error_col = col;
+    // Early-queue errors keep their original time (bounded: a stale
+    // or future timestamp from a tampered queue must not distort
+    // ordering); record() stamps client_ts itself when absent.
+    const ts = Number(input.ts);
+    if (Number.isFinite(ts) && ts > 0 && ts <= Date.now() + 60_000) meta.client_ts = ts;
+    return record({
+      ...snapshotContext(pathname),
+      event_type: 'custom',
+      event_name: 'js_error',
+      meta,
+    });
+  } catch {
+    return false; // Silent: error reporting must never throw.
+  }
+}
+
+/**
+ * Drain public/error-init.js's in-memory queue of errors that fired
+ * before this module loaded. Each entry re-enters through
+ * collectClientError, so consent/exclusion/rate-limit rules apply
+ * exactly as for live errors. The queue is always cleared, including
+ * when the gate later fails (dropPendingCollector/setCollectorEnabled
+ * clear it too, so a denied visitor's early errors leave no trace).
+ */
+function drainEarlyErrors() {
+  if (typeof window === 'undefined') return 0;
+  const early = window.__portfolioEarlyErrors;
+  if (!Array.isArray(early) || !early.length) return 0;
+  window.__portfolioEarlyErrors = [];
+  let recorded = 0;
+  for (const entry of early.slice(0, 5)) {
+    if (entry && typeof entry === 'object' && collectClientError(entry)) recorded += 1;
+  }
+  return recorded;
+}
+
+function clearEarlyErrors() {
+  if (typeof window !== 'undefined') window.__portfolioEarlyErrors = [];
 }
 
 /** Diagnostics/tests: current mode and queue depths. */

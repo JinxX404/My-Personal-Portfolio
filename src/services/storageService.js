@@ -1,4 +1,5 @@
 import { getSupabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
+import { isSvgFile, sanitizeSvgBlob } from '../lib/svgSanitize.mjs';
 
 const BUCKET_NAME = 'project-images';
 // Every upload path is unique (timestamp + random, or share stamp), so a
@@ -14,15 +15,31 @@ export const uploadImage = async (file, projectId, folder) => {
   }
 
   try {
-    const fileExt = file.name.split('.').pop();
+    // SVG is allowed in the bucket (#142) but never uploaded raw: it is
+    // rebuilt from an allowlist first (script/handlers/external refs
+    // stripped), and refused outright when it cannot be sanitized.
+    // Uploads are admin-only, so this guards against untrusted file
+    // content the owner picks up, not against the admin.
+    let body = file;
+    let contentType;
+    let fileExt = file.name.split('.').pop();
+    if (isSvgFile(file)) {
+      body = await sanitizeSvgBlob(file);
+      if (!body) {
+        return { success: false, error: 'That SVG could not be sanitized and was not uploaded.' };
+      }
+      contentType = 'image/svg+xml';
+      fileExt = 'svg';
+    }
     const fileName = `${folder}/${projectId || 'draft'}/${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`;
 
     const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
-      .upload(fileName, file, {
+      .upload(fileName, body, {
         cacheControl: STORAGE_CACHE_CONTROL,
-        upsert: false
+        upsert: false,
+        ...(contentType ? { contentType } : {})
       });
 
     if (error) throw error;
@@ -60,10 +77,19 @@ export const uploadBlob = async (blob, path, contentType = 'image/png') => {
     return { success: false, error: 'Supabase not configured' };
   }
   try {
+    // Same SVG rule as uploadImage (#142): sanitize, never upload raw.
+    let body = blob;
+    if (contentType === 'image/svg+xml' || /\.svg$/i.test(path)) {
+      body = await sanitizeSvgBlob(blob);
+      if (!body) {
+        return { success: false, error: 'That SVG could not be sanitized and was not uploaded.' };
+      }
+      contentType = 'image/svg+xml';
+    }
     const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
-      .upload(path, blob, { cacheControl: STORAGE_CACHE_CONTROL, contentType, upsert: false });
+      .upload(path, body, { cacheControl: STORAGE_CACHE_CONTROL, contentType, upsert: false });
     if (error) throw error;
     const { data: { publicUrl } } = supabase.storage.from(BUCKET_NAME).getPublicUrl(data.path);
     return { success: true, data: publicUrl, path: data.path };

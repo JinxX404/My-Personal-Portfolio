@@ -737,6 +737,7 @@ const recentDetailRaw = (row, titlesById) => {
     if (row.meta?.project_id) bits.push(projectPathLabel(`/projects/${row.meta.project_id}`, titlesById).label);
     if (row.meta?.location) bits.push(row.meta.location);
     if (row.meta?.file_name) bits.push(row.meta.file_name);
+    if (row.event_name === 'js_error' && row.meta?.error_message) bits.push(row.meta.error_message);
     if (row.event_name === 'scroll_depth' && row.meta?.scroll_pct != null) bits.push(`${row.meta.scroll_pct}%`);
     if (row.event_name === 'page_engagement') {
       if (row.meta?.engagement_ms != null) bits.push(formatDuration(row.meta.engagement_ms, 1));
@@ -745,6 +746,78 @@ const recentDetailRaw = (row, titlesById) => {
     return `${bits.join(' · ')} · ${pathLabel}`;
   }
   return `${pathLabel}${row.meta?.title ? ` · ${row.meta.title}` : ''}`;
+};
+
+// JS errors (#141): reports from the collector's window
+// error/unhandledrejection capture, stored as js_error events.
+// Message/stack/source were stripped of PII before storage and are
+// scrubbed again here (project UUIDs never render). Paginated like
+// every other data list.
+const JsErrorsPanel = ({ jsErrors, prevCount = null, titlesById, resetKey = '' }) => {
+  const recent = Array.isArray(jsErrors?.recent) ? jsErrors.recent : [];
+  const { page, setPage, totalPages, start, pageItems } = usePagination(recent, PANEL_PAGE_SIZE, resetKey);
+  const count = safeCount(jsErrors?.count);
+  const scrubStack = (stack) => String(stack || '')
+    .split('\n')
+    .map((line) => scrubProjectIds(line, titlesById))
+    .join('\n');
+  return (
+    <div className="an-panel">
+      <p className="an-panel-title">
+        <span>JavaScript errors</span>
+        <span className="an-chip">
+          {num(count)} in range
+          {jsErrors?.sessions ? ` · ${num(jsErrors.sessions)} sessions` : ''}
+          {prevCount != null ? ` · ${num(prevCount)} previous` : ''}
+        </span>
+      </p>
+      {count === 0 ? (
+        <p style={{ fontSize: 13, opacity: 0.7 }}>
+          No JavaScript errors reported in this range. Visitor errors are
+          captured by the site&apos;s own collector (same consent gate as
+          analytics) with personal data stripped before storage.
+        </p>
+      ) : (
+        <>
+          {pageItems.map((item, i) => (
+            <div key={`${item.created_at}-${start + i}`} style={{ padding: '8px 0', borderTop: i === 0 ? 'none' : '1px solid color-mix(in srgb, var(--ink) 9%, transparent)' }}>
+              <div className="an-bar-head">
+                <span className="an-bar-label" title={scrubProjectIds(item.message, titlesById)}>
+                  {scrubProjectIds(item.message, titlesById)}
+                </span>
+                <strong style={{ whiteSpace: 'nowrap' }}>{formatWhen(item.created_at)}</strong>
+              </div>
+              <p className="an-tile-hint" style={{ margin: '2px 0 0' }}>
+                {item.kind === 'unhandledrejection' ? 'unhandled rejection' : 'error'}
+                {' · '}{projectPathLabel(item.path, titlesById).label}
+                {item.browser ? ` · ${scrubProjectIds(item.browser, titlesById)}` : ''}
+                {item.deviceType ? ` · ${scrubProjectIds(item.deviceType, titlesById)}` : ''}
+                {item.source ? ` · ${scrubProjectIds(item.source, titlesById)}${item.line ? `:${item.line}${item.col ? `:${item.col}` : ''}` : ''}` : ''}
+              </p>
+              {item.stack ? (
+                <details>
+                  <summary style={{ fontSize: 12, cursor: 'pointer', opacity: 0.75 }}>Stack trace</summary>
+                  <pre style={{
+                    fontSize: 11, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+                    opacity: 0.85, margin: '6px 0 0', maxHeight: 220, overflow: 'auto',
+                  }}
+                  >
+                    {scrubStack(item.stack)}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
+          ))}
+          {count > recent.length ? (
+            <p className="an-tile-hint" role="note">
+              Showing the latest {num(recent.length)} of {num(count)} errors in this range.
+            </p>
+          ) : null}
+          <Pager page={page} totalPages={totalPages} onPage={setPage} label="JavaScript errors pages" />
+        </>
+      )}
+    </div>
+  );
 };
 
 const AnalyticsManager = () => {
@@ -1006,6 +1079,7 @@ const AnalyticsManager = () => {
             <Tile label="Clicks" value={stats.clicks} hint="every link/button" delta={<Delta current={stats.clicks} previous={prev?.clicks} />} />
             <Tile label="CV downloads" value={stats.cvDownloads} hint="/cv + CV buttons" delta={<Delta current={stats.cvDownloads} previous={prev?.cvDownloads} />} />
             <Tile label="Views / session" value={stats.viewsPerSession} delta={prev ? <Delta current={Math.round(stats.viewsPerSession * 100)} previous={Math.round(prev.viewsPerSession * 100)} suffix="% vs previous" /> : null} />
+            <Tile label="JS errors" value={stats.jsErrors?.count ?? 0} hint="visitor error reports" delta={<Delta current={stats.jsErrors?.count ?? 0} previous={prev?.jsErrors?.count} invert />} />
           </div>
 
           <div className="an-panel">
@@ -1055,6 +1129,13 @@ const AnalyticsManager = () => {
               <Journeys sessions={stats.recentSessions} totalSessions={stats.recentSessionsTotal} titlesById={titlesById} resetKey={range} />
             </div>
           ) : null}
+
+          <JsErrorsPanel
+            jsErrors={stats.jsErrors}
+            prevCount={prev ? (prev.jsErrors?.count ?? 0) : null}
+            titlesById={titlesById}
+            resetKey={range}
+          />
 
           <div className="an-grid">
             <BarList resetKey={range} title="Top clicked elements" items={labelClicks(stats.topClicks)} />

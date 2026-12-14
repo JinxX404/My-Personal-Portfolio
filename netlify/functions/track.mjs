@@ -1,5 +1,7 @@
 // Analytics collector endpoint (issue #91, phase 1). The browser batches
-// page views + clicks here; rows land in Supabase analytics_events
+// page views + clicks (+ JS error reports as custom js_error events,
+// #141, re-sanitised and sub-rate-limited below) here; rows land in
+// Supabase analytics_events
 // (migration 015) for the admin dashboard. Inserts use
 // SUPABASE_SERVICE_ROLE_KEY when set, otherwise the anon key relying on
 // the RLS insert-only policy — same env pattern as contact-submit.
@@ -161,6 +163,60 @@ export function cleanReferrer(value) {
 }
 
 /**
+ * JS error message/stack safe to store (#141). Mirrors
+ * sanitizeErrorText in src/lib/collector.js — keep the two in step.
+ * Preserves stack line breaks and Firefox fn@file:line frames (so
+ * clean()'s whitespace collapse and blanket @-token removal cannot
+ * be reused); strips URL query/hash, secret-shaped key=value pairs,
+ * bearer/JWT tokens, emails and phone numbers. normalizePii also
+ * percent-decodes, so encoded PII cannot slip past. Pure.
+ */
+export function cleanErrorText(value, max, multiline = false) {
+  if (typeof value !== 'string' || !value) return '';
+  let text = normalizePii(value.slice(0, 4000))
+    .replace(/(https?:\/\/[^\s'")\]]+?)[?#][^\s'")\]]*/gi, '$1')
+    .replace(/(^|[\s('"])(\/[A-Za-z0-9._~%/-]*)\?[^\s'")\]]*/g, '$1$2')
+    .replace(/\b(token|secret|password|passwd|api[_-]?key|auth|authorization|cookie|session)\b(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[redacted]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g, '[redacted]')
+    .replace(/[\w.+-]+\s*(?:\[at\]|\(at\))\s*[\w-]+\s*(?:\[dot\]|\(dot\)|\.)\s*[\w.]+/gi, ' ')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+(?![\w.]|\s*:\d)/g, ' ');
+  text = stripPhones(text).replace(/[<>"'`\\]/g, ' ');
+  if (multiline) {
+    text = text.split(/\r\n|\r|\n/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .slice(0, 12)
+      .join('\n');
+  } else {
+    text = text.replace(/\s+/g, ' ').trim();
+  }
+  text = text.slice(0, max).trim().replace(/[\ud800-\udbff]$/, '');
+  // Pure email/phone only: a stack legitimately contains @ (Firefox
+  // frames) and long digit runs (line:col), so looksLikeEmail's
+  // any-@ check would drop every Firefox stack.
+  if (!text || /^[\w.+-]+@[\w-]+\.[\w.]+$/.test(text) || looksLikePhone(text)) return '';
+  return text;
+}
+
+/** Script URL safe to store (#141): origin + path, query/hash never.
+ *  Mirrors sanitizeErrorSource in collector.js. Pure. */
+export function cleanErrorSource(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const raw = value.trim().slice(0, 2000);
+  try {
+    const url = new URL(raw, 'https://moatazz.site');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return url.protocol;
+    const path = cleanUrlPath(url.pathname, 300);
+    const isOwn = url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site';
+    return `${isOwn ? '' : url.origin}${path}`.slice(0, 120)
+      .replace(/[\ud800-\udbff]$/, '');
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Allowlisted jsonb fields. Numbers are only kept for keys declared
  * numeric (with a per-key cap, default 100000 — screen widths and the
  * like); a number under a text key is stringified and cleaned instead
@@ -201,6 +257,14 @@ function cleanJsonObject(value, allowedKeys, maxValue = 120, options = {}) {
           .replace(/[^\p{L}\p{N} .()\-]/gu, '').trim().slice(0, 100)
         : '';
       if (name) out[key] = name;
+    } else if (key === 'error_message' || key === 'error_stack') {
+      // #141: dedicated cleaner (stack lines / Firefox frames survive,
+      // PII/secrets/URL queries do not). Caps match collector.js.
+      const text = cleanErrorText(raw, key === 'error_stack' ? 520 : 160, key === 'error_stack');
+      if (text) out[key] = text;
+    } else if (key === 'error_source') {
+      const source = cleanErrorSource(raw);
+      if (source) out[key] = source;
     } else if (key === 'href') {
       const href = cleanHref(raw);
       if (href) out[key] = href;
@@ -537,6 +601,31 @@ export function createRateLimiter(options = {}) {
 }
 
 const rateLimiter = createRateLimiter();
+// JS errors (#141) get a much stricter sub-limit than general events
+// (30/min per IP hash vs 600): a broken deploy or an error loop must
+// not be able to fill analytics_events, and legitimate error volume
+// from one visitor is a handful. Excess error rows are trimmed from
+// the batch; page views/clicks in the same batch still land.
+const errorRateLimiter = createRateLimiter({ maxRequests: Number.MAX_SAFE_INTEGER, maxEvents: 30 });
+
+/**
+ * Trim js_error rows to what the error limiter allows for `key`,
+ * keeping every non-error row and the earliest allowed errors.
+ * A rejected allowEvents records nothing, so probing down from the
+ * full count finds the largest allowance that fits. Pure apart from
+ * the limiter's state.
+ */
+export function trimErrorRows(rows, limiter, key) {
+  const errorCount = rows.filter((r) => r.event_name === 'js_error').length;
+  if (!errorCount) return rows;
+  let allowed = 0;
+  for (let n = errorCount; n > 0; n -= 1) {
+    if (limiter.allowEvents(key, n)) { allowed = n; break; }
+  }
+  if (allowed >= errorCount) return rows;
+  let kept = 0;
+  return rows.filter((r) => r.event_name !== 'js_error' || (kept += 1) <= allowed);
+}
 
 /**
  * Known-bot user-agent check. CUBOT is a phone brand, not a bot: its
@@ -656,7 +745,7 @@ export function sanitizeEvents(payload, geo = {}) {
     const eventName = eventType !== 'custom'
       ? eventType
       : (/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(rawName) ? rawName : 'custom');
-    rows.push({
+    const row = {
       event_type: eventType,
       event_name: eventName,
       path,
@@ -669,21 +758,38 @@ export function sanitizeEvents(payload, geo = {}) {
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
       meta: cleanJsonObject(
         item.meta,
-        ['title', 'method', 'language', 'network', 'location', 'link_type', 'field', 'outcome', 'file_name', 'view_id', 'project_id', 'event_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+        ['title', 'method', 'language', 'network', 'location', 'link_type', 'field', 'outcome', 'file_name', 'view_id', 'project_id', 'event_id', 'is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts', 'error_kind', 'error_message', 'error_stack', 'error_source', 'error_line', 'error_col'],
         120,
         {
-          numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts'],
+          numericKeys: ['is_new_visitor', 'scroll_pct', 'engagement_ms', 'client_ts', 'error_line', 'error_col'],
           idKeys: ['view_id', 'project_id', 'event_id'],
           // scroll_pct is a percentage; engagement_ms may legitimately
           // exceed the default 100000 cap, so allow up to one hour.
           // client_ts is epoch ms, capped at year 2100.
           numericCaps: {
             is_new_visitor: 1, scroll_pct: 100, engagement_ms: 3_600_000,
-            client_ts: 4_102_444_800_000,
+            client_ts: 4_102_444_800_000, error_line: 10_000_000, error_col: 10_000_000,
           },
         },
       ),
-    });
+    };
+    if (eventName === 'js_error') {
+      // #141: an error row with neither message nor stack after
+      // cleaning is noise/spam, not a report. Kind is allowlisted,
+      // and element data has no place on an error row.
+      if (!row.meta.error_message && !row.meta.error_stack) continue;
+      if (!row.meta.error_message) row.meta.error_message = 'Unknown error';
+      row.meta.error_kind = row.meta.error_kind === 'unhandledrejection'
+        ? 'unhandledrejection' : 'error';
+      row.element = {};
+    } else {
+      // Error fields only ever ride js_error rows, so no other event
+      // name becomes a free-text channel into the dashboard.
+      for (const key of ['error_kind', 'error_message', 'error_stack', 'error_source', 'error_line', 'error_col']) {
+        delete row.meta[key];
+      }
+    }
+    rows.push(row);
   }
   for (const row of rows) {
     for (const field of ['utm', 'device', 'element', 'meta']) {
@@ -772,7 +878,9 @@ export default async (req, context) => {
   if (isBotUserAgent(req.headers.get('user-agent') || '')) {
     return new Response(null, { status: 204 }); // known bots are not visitors (#147)
   }
-  const rows = sanitizeEvents(payload, parseGeo(req.headers, context));
+  const rows = trimErrorRows(
+    sanitizeEvents(payload, parseGeo(req.headers, context)), errorRateLimiter, bucketKey,
+  );
   if (!rows.length) return new Response(null, { status: 204 });
   if (!rateLimiter.allowEvents(bucketKey, rows.length)) {
     return new Response(null, { status: 204 });

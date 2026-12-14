@@ -107,6 +107,13 @@
 # theme-init.js is render-blocking by design (theme/language before first
 # paint); a short cache with stale-while-revalidate keeps repeat visits
 # from revalidating it on the critical path.
+# error-init.js queues early JS errors in memory for the collector
+# (#141); same short-cache treatment as theme-init.js.
+[[headers]]
+  for = "/error-init.js"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, stale-while-revalidate=86400"
+
 [[headers]]
   for = "/theme-init.js"
   [headers.values]
