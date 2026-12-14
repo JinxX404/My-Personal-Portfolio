@@ -691,7 +691,7 @@ const SearchConsoleSection = ({ titlesById }) => {
       {data && !data.connected ? (
         <AdminEmpty
           title="Search Console not connected yet"
-          description={`One-time setup: (1) In Google Cloud (project moatazz-analytics) enable the Google Search Console API. (2) In Search Console, Settings, Users and permissions, add the GA service account email (ga-dashboard-reader@moatazz-analytics.iam.gserviceaccount.com) as a user on the moatazz.site property — Restricted access is enough. (3) Only if the property is URL-prefix rather than domain, set SEARCH_CONSOLE_SITE_URL in Netlify. Then press Refresh here. ${data.reason === 'forbidden' ? 'Google answered 403: the API is not enabled yet or the service account is not on the property.' : data.reason === 'property_not_found' ? `Google could not find the property ${data.siteUrl || ''}.` : ''}`}
+          description={`One-time setup: (1) In Google Cloud (project moatazz-analytics) enable the Google Search Console API and create an OAuth client. (2) Mint a refresh token in OAuth Playground (scope webmasters.readonly, signed in as the property owner). (3) Store GSC_OAUTH_CLIENT_ID, GSC_OAUTH_CLIENT_SECRET and GSC_OAUTH_REFRESH_TOKEN in Netlify env. Then press Refresh here. ${data.reason === 'forbidden' ? 'Google answered 403: the API is not enabled yet or the authorized account has no access to the property.' : data.reason === 'property_not_found' ? `Google could not find the property ${data.siteUrl || ''}.` : ''}`}
         />
       ) : null}
       {data?.connected ? (

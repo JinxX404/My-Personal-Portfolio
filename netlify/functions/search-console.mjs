@@ -1,14 +1,18 @@
 // Search Console queries for the admin analytics dashboard (#108).
 // Same gate as ga-history (Supabase admin session, AAL2 when TOTP is
-// enrolled) and the same Google service account
-// (GA_SERVICE_ACCOUNT_JSON), with the webmasters.readonly scope.
+// enrolled). Auth: owner Google OAuth refresh token preferred
+// (GSC_OAUTH_CLIENT_ID / GSC_OAUTH_CLIENT_SECRET /
+// GSC_OAUTH_REFRESH_TOKEN, scope webmasters.readonly) because Search
+// Console rejects the service-account email as "not found" (#108);
+// GA_SERVICE_ACCOUNT_JSON remains a fallback.
 //
 // One-time owner setup (cannot be done from here):
 //   1. Google Cloud console (project moatazz-analytics): enable the
-//      "Google Search Console API".
-//   2. Search Console > Settings > Users and permissions: add the
-//      service account email (ga-dashboard-reader@...) as a user
-//      (Restricted is enough) on the moatazz.site property.
+//      "Google Search Console API", create an OAuth client, mint a
+//      refresh token (OAuth Playground, webmasters.readonly scope,
+//      signed in as the property owner).
+//   2. Store the three GSC_OAUTH_* values in Netlify env (secret,
+//      Functions scope) — never in chat or the repo.
 //   3. Optional: set SEARCH_CONSOLE_SITE_URL in Netlify if the property
 //      is a URL-prefix property instead of the default domain property
 //      sc-domain:moatazz.site.
@@ -24,6 +28,14 @@ const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
  * property for SITE_ORIGIN's host (#149). Pure given env. */
 export function defaultSiteUrl(env) {
   return env('SEARCH_CONSOLE_SITE_URL') || `sc-domain:${resolveSiteHost(env)}`;
+}
+/** Owner OAuth credentials from env, or null unless all three set. Pure. */
+export function oauthCredentials(env) {
+  const clientId = env('GSC_OAUTH_CLIENT_ID');
+  const clientSecret = env('GSC_OAUTH_CLIENT_SECRET');
+  const refreshToken = env('GSC_OAUTH_REFRESH_TOKEN');
+  if (!clientId || !clientSecret || !refreshToken) return null;
+  return { clientId, clientSecret, refreshToken };
 }
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
@@ -102,9 +114,10 @@ export function createHandler({
     const verified = await verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token });
     if (!verified.ok) return jsonResponse(verified.status, { error: verified.error });
 
-    const serviceAccount = parseServiceAccount(env('GA_SERVICE_ACCOUNT_JSON'));
-    if (!serviceAccount) {
-      return jsonResponse(200, { configured: false, connected: false, reason: 'no_service_account' });
+    const oauth = oauthCredentials(env);
+    const serviceAccount = oauth ? null : parseServiceAccount(env('GA_SERVICE_ACCOUNT_JSON'));
+    if (!oauth && !serviceAccount) {
+      return jsonResponse(200, { configured: false, connected: false, reason: 'no_credentials' });
     }
     const siteUrl = defaultSiteUrl(env);
 
@@ -116,16 +129,23 @@ export function createHandler({
     }
 
     try {
-      const assertion = signAssertion(
-        serviceAccount, Math.floor(now() / 1000), undefined, GSC_SCOPE,
-      );
+      const tokenParams = oauth
+        ? {
+          grant_type: 'refresh_token',
+          client_id: oauth.clientId,
+          client_secret: oauth.clientSecret,
+          refresh_token: oauth.refreshToken,
+        }
+        : {
+          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          assertion: signAssertion(
+            serviceAccount, Math.floor(now() / 1000), undefined, GSC_SCOPE,
+          ),
+        };
       const tokenResponse = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-          assertion,
-        }).toString(),
+        body: new URLSearchParams(tokenParams).toString(),
       });
       if (!tokenResponse.ok) throw new Error('token exchange failed');
       const tokenBody = await tokenResponse.json();
@@ -145,7 +165,7 @@ export function createHandler({
         },
       );
       if (!response.ok) {
-        // 403: API not enabled or service account not added to the
+        // 403: API not enabled or the authorized account has no access to the
         // property. 404: wrong property id. Both are setup states,
         // not dashboard errors — say so honestly.
         const reason = response.status === 403 ? 'forbidden'
