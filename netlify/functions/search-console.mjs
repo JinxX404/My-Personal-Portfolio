@@ -16,10 +16,15 @@
 // the dashboard shows those steps instead of an error. Search Console
 // data lags ~2-3 days, so the window ends 3 days ago.
 import { parseServiceAccount, signAssertion, verifyAdmin } from './ga-history.mjs';
+import { resolveSiteHost } from '../lib/siteOrigin.mjs';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
-const DEFAULT_SITE_URL = 'sc-domain:moatazz.site';
+/** Property id: explicit SEARCH_CONSOLE_SITE_URL, else the domain
+ * property for SITE_ORIGIN's host (#149). Pure given env. */
+export function defaultSiteUrl(env) {
+  return env('SEARCH_CONSOLE_SITE_URL') || `sc-domain:${resolveSiteHost(env)}`;
+}
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
 
@@ -101,7 +106,7 @@ export function createHandler({
     if (!serviceAccount) {
       return jsonResponse(200, { configured: false, connected: false, reason: 'no_service_account' });
     }
-    const siteUrl = env('SEARCH_CONSOLE_SITE_URL') || DEFAULT_SITE_URL;
+    const siteUrl = defaultSiteUrl(env);
 
     let refresh = false;
     try { refresh = new URL(req.url).searchParams.get('refresh') === '1'; } catch { /* no url */ }

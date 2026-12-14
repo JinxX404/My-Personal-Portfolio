@@ -60,7 +60,9 @@ test('project images carry fetch priority, dimensions and async decoding', async
   assert.ok(view.includes('fetchpriority="high"'), 'the case-study hero is the LCP element');
   assert.ok(view.includes('decoding="async"'), 'case-study images decode off the main thread');
   assert.ok(view.includes('width={image.width || undefined}'), 'gallery images reserve their aspect ratio when dimensions are stored');
-  assert.ok(work.includes('decoding="async"'), 'home strip images decode off the main thread');
+  assert.ok(work.includes('ResponsiveImage'), 'home strip images use responsive derivatives (#137)');
+  const responsive = await readFile(new URL('../components/ResponsiveImage.jsx', import.meta.url), 'utf8');
+  assert.ok(responsive.includes('decoding="async"'), 'responsive images decode off the main thread');
 });
 
 test('the lightbox shows the screenshot caption when one is filled in', async () => {

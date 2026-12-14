@@ -10,6 +10,7 @@ import {
   absoluteHttpsUrl,
   alternateUrls,
   canonicalUrl,
+  clipMetaTitle,
   defaultShareImage,
   formatPageTitle,
   personJsonLd,
@@ -133,7 +134,7 @@ export function buildPreview({ pathname = '/', settings = null, project, project
   }
 
   const title = (!projectId && route.isHome && seo.meta_title)
-    ? seo.meta_title
+    ? clipMetaTitle(seo.meta_title)
     : formatPageTitle(page, titledProfile, defaults);
 
   // Public projects for the crawler summary, titled in the page language.
@@ -228,6 +229,11 @@ export function injectHead(html, preview) {
   const head = `${HEAD_START}\n    ${renderHeadTags(preview)}\n    `;
   let out = html.slice(0, start) + head + html.slice(end);
   out = out.replace(/<html\b[^>]*>/i, `<html lang="${preview.lang}" dir="${preview.dir}">`);
+  // Arabic pages install from /ar with Arabic name/dir (#139); the static
+  // index.html link stays the English manifest.
+  if (preview.lang === 'ar') {
+    out = out.replace('href="/manifest.json"', 'href="/manifest-ar.json"');
+  }
   // Inside #root so React replaces it on mount. Crawlers that skip JS still see the heading.
   if (out.includes('<div id="root">') && !out.includes('id="crawler-summary"')) {
     out = out.replace('<div id="root">', `<div id="root"><div id="crawler-summary">${crawlerMarkup(preview)}</div>`);

@@ -1,6 +1,8 @@
-// Download each published full-page screenshot and write sliced AVIF/WebP
-// derivatives into public/screenshot-slices, plus a manifest the gallery
-// uses. Screenshots that are not listed keep using their original URL.
+// Download each published screenshot/cover and write AVIF/WebP derivatives:
+// full-page (scroll) screenshots are sliced into public/screenshot-slices,
+// every other screenshot and each hero/cover gets responsive widths in
+// public/image-variants (#137). Manifests the gallery/home use are written
+// to src/data/. Images that are not listed keep using their original URL.
 //
 // Requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (public client env).
 // Image transforms are not enabled on this Supabase project, and the anon
@@ -18,6 +20,11 @@ import {
   SLICE_HEIGHT,
   planSliceSpans,
 } from '../src/lib/screenshotSlices.mjs';
+import {
+  HERO_VARIANT_WIDTHS,
+  VARIANT_WIDTHS,
+  variantWidthsFor,
+} from '../src/lib/imageVariants.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'public/screenshot-slices');
@@ -26,6 +33,10 @@ const outDir = join(root, 'public/screenshot-slices');
 const stagingDir = join(root, 'public/.screenshot-slices-staging');
 const backupDir = join(root, 'public/.screenshot-slices-backup');
 const manifestPath = join(root, 'src/data/screenshot-slices.json');
+const variantsDir = join(root, 'public/image-variants');
+const variantsStagingDir = join(root, 'public/.image-variants-staging');
+const variantsBackupDir = join(root, 'public/.image-variants-backup');
+const variantsManifestPath = join(root, 'src/data/image-variants.json');
 
 const WEBP = { quality: 88, effort: 5, smartSubsample: true };
 const AVIF = { quality: 60, effort: 4, chromaSubsampling: '4:4:4' };
@@ -53,7 +64,7 @@ async function fetchProjects(url, key) {
   const rows = [];
   for (let from = 0; ; from += 1000) {
     const response = await fetch(
-      `${url}/rest/v1/projects?select=id,title,screenshots&publishing_status=in.(published,in_progress)&visibility=eq.public&order=id`,
+      `${url}/rest/v1/projects?select=id,title,hero_images,screenshots&publishing_status=in.(published,in_progress)&visibility=eq.public&order=id`,
       {
         headers: { apikey: key, Authorization: `Bearer ${key}`, Range: `${from}-${from + 999}` },
         signal: AbortSignal.timeout(30000),
@@ -165,6 +176,47 @@ async function buildOne(project, item) {
   };
 }
 
+/** Responsive widths for one non-tall screenshot or hero/cover. */
+async function buildVariant(project, src, kind) {
+  const response = await fetch(src, { signal: AbortSignal.timeout(60000) });
+  if (!response.ok) throw new Error(`Download failed ${response.status} ${src}`);
+  const input = Buffer.from(await response.arrayBuffer());
+  const meta = await sharp(input).metadata();
+  const widths = variantWidthsFor(meta.width, kind === 'hero' ? HERO_VARIANT_WIDTHS : VARIANT_WIDTHS);
+  const dir = join(variantsStagingDir, project.id);
+  mkdirSync(dir, { recursive: true });
+  const sources = [];
+  for (const width of widths) {
+    const height = Math.max(1, Math.round(meta.height * (width / meta.width)));
+    const resized = sharp(input).resize(width, height, { fit: 'fill' });
+    const webp = await resized.clone().webp(WEBP).toBuffer();
+    const avif = await resized.clone().avif(AVIF).toBuffer();
+    for (const [type, ext, bytes] of [['image/avif', 'avif', avif], ['image/webp', 'webp', webp]]) {
+      const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 8);
+      const name = `${hash}-${width}.${ext}`;
+      writeFileSync(join(dir, name), bytes);
+      sources.push({
+        type,
+        src: `/image-variants/${project.id}/${name}`,
+        width,
+        height,
+        bytes: bytes.length,
+      });
+    }
+  }
+  return {
+    src,
+    entry: {
+      projectId: project.id,
+      kind,
+      width: meta.width,
+      height: meta.height,
+      originalBytes: input.length,
+      sources,
+    },
+  };
+}
+
 loadEnv(join(root, '.env.local'));
 loadEnv(join(root, '.env'));
 
@@ -177,14 +229,40 @@ if (!supabaseUrl || !supabaseKey) {
 const projects = await fetchProjects(supabaseUrl, supabaseKey);
 rmSync(stagingDir, { recursive: true, force: true });
 mkdirSync(stagingDir, { recursive: true });
+rmSync(variantsStagingDir, { recursive: true, force: true });
+mkdirSync(variantsStagingDir, { recursive: true });
 mkdirSync(dirname(manifestPath), { recursive: true });
 
 const images = {};
+const variantImages = {};
 const rows = [];
 try {
 for (const project of projects) {
   const shots = Array.isArray(project.screenshots) ? project.screenshots : [];
   const scrolls = shots.filter((item) => explicitLayout(item) === 'scroll' && screenshotUrl(item));
+  // Non-tall screenshots get responsive widths; heroes/covers get the
+  // wider set. A URL already sliced (or already built) is not rebuilt.
+  const variantJobs = [];
+  const seen = new Set();
+  // Heroes first: a cover that is also a screenshot gets the wider set.
+  // A hero that is also a scroll screenshot still gets variants (the case
+  // hero is a 16/9 crop, not the sliced stack).
+  for (const item of Array.isArray(project.hero_images) ? project.hero_images : []) {
+    const src = screenshotUrl(item);
+    if (src && !seen.has(src)) { seen.add(src); variantJobs.push({ src, kind: 'hero' }); }
+  }
+  for (const item of shots) {
+    const src = screenshotUrl(item);
+    if (src && !seen.has(src) && explicitLayout(item) !== 'scroll') {
+      seen.add(src);
+      variantJobs.push({ src, kind: 'screenshot' });
+    }
+  }
+  for (const job of variantJobs) {
+    const built = await buildVariant(project, job.src, job.kind);
+    variantImages[built.src] = built.entry;
+  }
+  console.log(`${project.title}: ${variantJobs.length} responsive variants`);
   if (!scrolls.length) {
     console.warn(`No full-page screenshot for ${project.title}`);
     continue;
@@ -207,18 +285,23 @@ for (const project of projects) {
 
 } catch (error) {
   rmSync(stagingDir, { recursive: true, force: true });
+  rmSync(variantsStagingDir, { recursive: true, force: true });
   throw error;
 }
-// Swap staging into place; the old tree survives until the new one is ready.
-rmSync(backupDir, { recursive: true, force: true });
-if (existsSync(outDir)) renameSync(outDir, backupDir);
-try {
-  renameSync(stagingDir, outDir);
-} catch (error) {
-  if (existsSync(backupDir)) renameSync(backupDir, outDir);
-  throw error;
+// Swap staging into place; the old trees survive until the new ones are ready.
+function swapIntoPlace(staging, out, backup) {
+  rmSync(backup, { recursive: true, force: true });
+  if (existsSync(out)) renameSync(out, backup);
+  try {
+    renameSync(staging, out);
+  } catch (error) {
+    if (existsSync(backup)) renameSync(backup, out);
+    throw error;
+  }
+  rmSync(backup, { recursive: true, force: true });
 }
-rmSync(backupDir, { recursive: true, force: true });
+swapIntoPlace(stagingDir, outDir, backupDir);
+swapIntoPlace(variantsStagingDir, variantsDir, variantsBackupDir);
 
 const manifest = {
   sliceHeight: SLICE_HEIGHT,
@@ -230,6 +313,19 @@ const manifest = {
 };
 writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(manifest)}\n`);
 renameSync(`${manifestPath}.tmp`, manifestPath);
+
+const variantsManifest = {
+  widths: VARIANT_WIDTHS,
+  heroWidths: HERO_VARIANT_WIDTHS,
+  webpQuality: WEBP.quality,
+  avifQuality: AVIF.quality,
+  images: variantImages,
+};
+writeFileSync(`${variantsManifestPath}.tmp`, `${JSON.stringify(variantsManifest)}\n`);
+renameSync(`${variantsManifestPath}.tmp`, variantsManifestPath);
+const variantBytes = Object.values(variantImages)
+  .reduce((sum, entry) => sum + entry.sources.reduce((n, source) => n + source.bytes, 0), 0);
+console.log(`Variants: ${Object.keys(variantImages).length} images, ${variantBytes} derivative bytes`);
 
 console.log('\nProject | original | desktop AVIF | phone AVIF | first desktop | first phone');
 for (const row of rows) {

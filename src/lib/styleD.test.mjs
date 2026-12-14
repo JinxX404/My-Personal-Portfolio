@@ -469,10 +469,12 @@ test('the CSP blocks the Cloudflare Web Analytics beacon (issue #145)', () => {
   // Turnstile is a different Cloudflare service and stays allowed.
   assert.match(policy, /script-src[^;]*https:\/\/challenges\.cloudflare\.com/);
   assert.match(policy, /connect-src[^;]*https:\/\/challenges\.cloudflare\.com/);
-  // Privacy/consent copy names only GA + own analytics; that is true
-  // again only while the beacon cannot run, so pin both together.
+  // Privacy copy now names Cloudflare as a processor (DNS + Turnstile,
+  // #147 inventory) and states Web Analytics is not used; that stays
+  // true only while the beacon cannot run, so pin both together.
   const messages = readFileSync(join(root, 'src/i18n/messages.mjs'), 'utf8');
-  assert.doesNotMatch(messages, /[Cc]loudflare/);
+  assert.match(messages, /Cloudflare Web Analytics is not used/);
+  assert.doesNotMatch(messages, /cloudflareinsights/);
 });
 
 test('HSTS forces HTTPS on subdomains too, without preload', () => {

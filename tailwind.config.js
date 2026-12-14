@@ -215,9 +215,11 @@ module.exports = {
       },
     },
   },
-  // typography (prose) and aspect-ratio plugins removed: no prose/aspect-*
-  // classes anywhere in src; they only added dead CSS. forms stays: its
-  // base input styles are relied on implicitly.
+  // typography (prose) and aspect-ratio plugins removed (#143, packages
+  // dropped too): no prose/aspect-* classes anywhere in src; they only
+  // added dead CSS. forms stays deliberately: its base input styles are
+  // relied on implicitly by admin/public forms, so removing it is a visual
+  // change that needs a design pass, not a deps cleanup.
   plugins: [
     require('@tailwindcss/forms'),
   ],

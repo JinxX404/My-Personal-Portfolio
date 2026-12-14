@@ -9,6 +9,8 @@ import { describeMissing, missingArabic, PROJECT_SPEC } from '../../i18n/content
 import { ArabicMissingBadge } from 'components/admin/BilingualField';
 import { SectionHeader, StatusMark } from 'components/admin/AdminPrimitives';
 import { resolvePublishingStatus, shouldStampPublishedAt } from 'lib/adminSave.mjs';
+import { validateProjectPayload } from 'lib/validation';
+import { shouldGuardNavigation, UNSAVED_LEAVE_MESSAGE } from 'lib/unsavedGuard.mjs';
 
 import BasicInformation from './components/BasicInformation';
 import VisualAssets from './components/VisualAssets';
@@ -90,6 +92,57 @@ const ProjectManager = () => {
     const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty, isSaving]);
+
+  // In-app navigation guard (#140): BrowserRouter has no useBlocker, so
+  // intercept link clicks (sidebar, "All Projects", sign-out) in the
+  // capture phase and confirm before discarding unsaved edits. A
+  // same-URL history sentinel gives Back/Forward the same confirm.
+  const guardPushedRef = useRef(false);
+  useEffect(() => {
+    if (!isDirty) { guardPushedRef.current = false; return undefined; }
+    if (isSaving) return undefined;
+    if (!guardPushedRef.current) {
+      guardPushedRef.current = true;
+      window.history.pushState(
+        { ...(window.history.state || {}), unsavedGuard: true },
+        '',
+        window.location.href,
+      );
+    }
+    const onClick = (event) => {
+      const leaveEl = event.target.closest?.('[data-leave-guard]');
+      const anchor = event.target.closest?.('a[href]');
+      const leaves = leaveEl || (anchor && shouldGuardNavigation({
+        href: anchor.getAttribute('href'),
+        currentUrl: window.location.href,
+        target: anchor.getAttribute('target') || '',
+        button: event.button,
+        modifierKey: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+      }));
+      if (leaves && !window.confirm(UNSAVED_LEAVE_MESSAGE)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const onPopState = () => {
+      if (window.confirm(UNSAVED_LEAVE_MESSAGE)) {
+        window.removeEventListener('popstate', onPopState);
+        window.history.back();
+      } else {
+        window.history.pushState(
+          { ...(window.history.state || {}), unsavedGuard: true },
+          '',
+          window.location.href,
+        );
+      }
+    };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('popstate', onPopState);
+    };
   }, [isDirty, isSaving]);
 
   useEffect(() => {
@@ -219,6 +272,71 @@ const ProjectManager = () => {
     }
 
     try {
+      // Build the exact payload first and run the service-layer zod
+      // validation BEFORE uploading anything (#140): a validation
+      // failure used to orphan the just-uploaded files in storage and
+      // a retry re-uploaded them. Files not yet uploaded stand in as
+      // placeholder entries; only their count is validated.
+      const pendingImages = (images) => (images || []).map((img) => (
+        typeof img === 'string'
+          ? toStoredScreenshot(img, null)
+          : toStoredScreenshot(img?.file ? 'pending-upload' : (img?.url || img?.preview || ''), img)
+      )).filter(Boolean);
+
+      const nextStatus = resolvePublishingStatus({
+        isDraft,
+        isEditing,
+        selected: formData.publishingStatus,
+      });
+      const projectData = {
+        title: formData.title,
+        description: formData.description,
+        category: formData.category || 'Uncategorized',
+        technologies: formData.technologies?.length > 0 ? formData.technologies : [],
+        publishing_status: nextStatus,
+        ...(shouldStampPublishedAt({
+          nextStatus,
+          previousStatus: formData.originalStatus,
+          publishedAt: formData.publishedAt,
+        })
+          ? { published_at: new Date().toISOString() }
+          : {}),
+        featured: formData.featured || false,
+        home_placement: formData.homePlacement === 'list' || formData.homePlacement === 'strip' ? formData.homePlacement : null,
+        home_order: formData.homeOrder === '' || formData.homeOrder === null || formData.homeOrder === undefined
+          ? null
+          : Number(formData.homeOrder),
+        client: formData.client || null,
+        role: formData.role?.trim() ? formData.role.trim() : null,
+        project_type: formData.projectType || null,
+        start_date: formData.startDate || null,
+        end_date: formData.endDate || null,
+        repository_url: formData.repositoryUrl || null,
+        demo_url: formData.demoUrl || null,
+        visibility: formData.visibility || 'public',
+        tags: formData.tags?.length > 0 ? formData.tags : [],
+        meta_title: formData.metaTitle || null,
+        meta_description: formData.metaDescription || null,
+        hero_images: pendingImages(formData.heroImages),
+        screenshots: pendingImages(formData.screenshots),
+        content_sections: formData.content_sections || [],
+        title_ar: arabicOrNull(formData.title_ar),
+        description_ar: arabicOrNull(formData.description_ar),
+        client_ar: arabicOrNull(formData.client_ar),
+        role_ar: arabicOrNull(formData.role_ar),
+        meta_title_ar: arabicOrNull(formData.meta_title_ar),
+        meta_description_ar: arabicOrNull(formData.meta_description_ar),
+      };
+
+
+      const preValidation = validateProjectPayload(projectData, { isEditing });
+      if (!preValidation.success) {
+        setFormErrors(preValidation.errors || {});
+        setIsSaving(false);
+        showError(preValidation.error || 'Please fix the highlighted fields before saving.');
+        return;
+      }
+
       const uploadImages = async (images, folder) => {
         const stored = [];
         const failures = [];
@@ -255,50 +373,8 @@ const ProjectManager = () => {
         uploadImages(formData.screenshots || [], 'screenshots'),
       ]);
 
-      const nextStatus = resolvePublishingStatus({
-        isDraft,
-        isEditing,
-        selected: formData.publishingStatus,
-      });
-      const projectData = {
-        title: formData.title,
-        description: formData.description,
-        category: formData.category || 'Uncategorized',
-        technologies: formData.technologies?.length > 0 ? formData.technologies : [],
-        publishing_status: nextStatus,
-        ...(shouldStampPublishedAt({
-          nextStatus,
-          previousStatus: formData.originalStatus,
-          publishedAt: formData.publishedAt,
-        })
-          ? { published_at: new Date().toISOString() }
-          : {}),
-        featured: formData.featured || false,
-        home_placement: formData.homePlacement === 'list' || formData.homePlacement === 'strip' ? formData.homePlacement : null,
-        home_order: formData.homeOrder === '' || formData.homeOrder === null || formData.homeOrder === undefined
-          ? null
-          : Number(formData.homeOrder),
-        client: formData.client || null,
-        role: formData.role?.trim() ? formData.role.trim() : null,
-        project_type: formData.projectType || null,
-        start_date: formData.startDate || null,
-        end_date: formData.endDate || null,
-        repository_url: formData.repositoryUrl || null,
-        demo_url: formData.demoUrl || null,
-        visibility: formData.visibility || 'public',
-        tags: formData.tags?.length > 0 ? formData.tags : [],
-        meta_title: formData.metaTitle || null,
-        meta_description: formData.metaDescription || null,
-        hero_images: heroImages,
-        screenshots,
-        content_sections: formData.content_sections || [],
-        title_ar: arabicOrNull(formData.title_ar),
-        description_ar: arabicOrNull(formData.description_ar),
-        client_ar: arabicOrNull(formData.client_ar),
-        role_ar: arabicOrNull(formData.role_ar),
-        meta_title_ar: arabicOrNull(formData.meta_title_ar),
-        meta_description_ar: arabicOrNull(formData.meta_description_ar),
-      };
+      projectData.hero_images = heroImages;
+      projectData.screenshots = screenshots;
 
       const result = isEditing
         ? await editProject(editId, projectData)

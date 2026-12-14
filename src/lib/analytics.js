@@ -120,6 +120,19 @@ export function cleanUtmQuery(route) {
 }
 
 export const MAX_PENDING_GA_EVENTS = 50;
+
+// gtag.js load retries (#147): a failed tag download (flaky network,
+// blocker that later relents) used to wait for the next route change to
+// retry, losing the whole visit's GA data on a single-page read. Layout
+// now retries on a timer with capped exponential backoff; after the cap
+// it stops (a hard blocker will never relent, and retrying forever
+// would just burn requests). Attempt counting is 1-based: the delay
+// before retry #1, #2, ... or null when no retry is left.
+export const MAX_GA_LOAD_RETRIES = 4;
+export function gaLoadRetryDelay(attempt) {
+  if (!Number.isInteger(attempt) || attempt < 1 || attempt > MAX_GA_LOAD_RETRIES) return null;
+  return Math.min(2000 * 2 ** (attempt - 1), 30000);
+}
 let gaEnabled = true; // pending mode until Layout's gate decides
 let pendingGaEvents = [];
 

@@ -32,6 +32,7 @@
 import { cleanReferrer, clientIpHash, createRateLimiter, deviceFromUserAgent, isBotUserAgent, parseGeo, stableIdentityHash } from './track.mjs';
 import { randomBytes } from 'node:crypto';
 import { parseConsentCookie } from '../../src/lib/privacy.mjs';
+import { resolveSiteOrigin } from '../lib/siteOrigin.mjs';
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -151,7 +152,7 @@ export function cvUtm(request) {
   return utm;
 }
 
-export function cvDownloadPayload(request, now = new Date(), context, secret) {
+export function cvDownloadPayload(request, now = new Date(), context, secret, env = readEnv) {
   const headers = request?.headers;
   const utm = cvUtm(request);
   const utmQuery = new URLSearchParams(utm).toString();
@@ -190,7 +191,7 @@ export function cvDownloadPayload(request, now = new Date(), context, secret) {
         // thresholds, so send a full second rather than 1ms.
         session_id: String(sessionId),
         engagement_time_msec: 1000,
-        page_location: `https://moatazz.site/cv${utmQuery ? `?${utmQuery}` : ''}`,
+        page_location: `${resolveSiteOrigin(env)}/cv${utmQuery ? `?${utmQuery}` : ''}`,
         page_title: 'CV download',
         ...utm,
       },

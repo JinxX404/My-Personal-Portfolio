@@ -118,12 +118,25 @@ export function resolveRouteMeta(pathname) {
   return ROUTES.find((route) => route.match(base)) || NOT_FOUND;
 }
 
+export const MAX_META_TITLE = 60; // search-result title length (#148)
+
+/** Clip a title to MAX_META_TITLE at a word boundary, with an ellipsis. */
+export function clipMetaTitle(value, max = MAX_META_TITLE) {
+  const clean = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, Math.max(1, max - 1));
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
 /** `page` is the already-translated page name; null/undefined for home. */
 export function formatPageTitle(page, profile, defaults = {}) {
   const name = profile?.full_name?.trim() || defaults.name || 'Moataz Mohammed';
   const role = displayRole(profile?.title, defaults.role || CANONICAL_ROLE);
-  if (!page) return `${name} | ${role}`;
-  return `${page} | ${name}`;
+  if (!page) return clipMetaTitle(`${name} | ${role}`);
+  // Long project titles clip, the " | Name" suffix always survives.
+  const suffix = ` | ${name}`;
+  return `${clipMetaTitle(page, Math.max(10, MAX_META_TITLE - suffix.length))}${suffix}`;
 }
 
 // Old addresses that redirect in the router. Canonical links always use the new one.

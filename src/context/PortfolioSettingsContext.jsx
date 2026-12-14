@@ -103,7 +103,8 @@ export const PortfolioSettingsProvider = ({ children }) => {
     try {
       setIsLoading(true);
       const { data, error: fetchError } = await readRows('portfolio_settings', {
-        select: '*',
+        // Only the slices the site reads (#148), not select=*.
+        select: 'profile,social_links,site_settings,seo_settings,career_data',
         order: 'updated_at.desc',
         limit: '1',
       });
@@ -147,7 +148,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
       const supabase = await getSupabase();
       const { data: existing, error: fetchError } = await supabase
         .from('portfolio_settings')
-        .select('*')
+        .select('id,profile,social_links,site_settings,seo_settings,career_data')
         .order('updated_at', { ascending: false })
         .limit(1);
 

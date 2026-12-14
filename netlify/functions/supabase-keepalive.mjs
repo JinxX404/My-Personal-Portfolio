@@ -1,5 +1,9 @@
 // Daily read against Supabase so the free-tier project is not paused for inactivity.
 // The schedule lives on this function (export const config below).
+// Failures also email the owner through the existing Resend alert
+// configuration when it is set (#141) — console.error alone meant a
+// paused project was only noticed when the site broke.
+import { sendOpsAlert } from '../lib/contactAlert.mjs';
 
 const SETTINGS_PATH = '/rest/v1/portfolio_settings?select=id&order=updated_at.desc&limit=1';
 
@@ -19,20 +23,34 @@ function json(body, status) {
   });
 }
 
-export default async () => {
-  const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
-  const anonKey = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+export function createKeepaliveHandler({
+  fetchImpl = fetch,
+  env = readEnv,
+  alert = (failure) => sendOpsAlert({
+    subject: `Supabase keepalive failed: ${failure}`,
+    text: `The daily Supabase keepalive failed (${failure}). `
+      + 'If this repeats, the free-tier project may pause for inactivity. '
+      + 'Check the Netlify function logs for supabase-keepalive.',
+  }, env),
+} = {}) {
+  return async () => {
+  const fail = async (failure, body, status) => {
+    await alert(failure).catch(() => {});
+    return json(body, status);
+  };
+  const supabaseUrl = (env('VITE_SUPABASE_URL') || env('SUPABASE_URL')).replace(/\/+$/, '');
+  const anonKey = env('VITE_SUPABASE_ANON_KEY') || env('SUPABASE_ANON_KEY');
 
   if (!supabaseUrl || !anonKey) {
     console.error(
       'Supabase keepalive failed: missing Supabase URL or anon key. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for the Functions scope, or SUPABASE_URL and SUPABASE_ANON_KEY.'
     );
-    return json({ ok: false, error: 'missing_supabase_env' }, 500);
+    return fail('missing Supabase env vars', { ok: false, error: 'missing_supabase_env' }, 500);
   }
 
   let response;
   try {
-    response = await fetch(`${supabaseUrl}${SETTINGS_PATH}`, {
+    response = await fetchImpl(`${supabaseUrl}${SETTINGS_PATH}`, {
       method: 'GET',
       signal: AbortSignal.timeout(10000),
       headers: {
@@ -44,23 +62,26 @@ export default async () => {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'request_failed';
     console.error(`Supabase keepalive failed: network error (${message})`);
-    return json({ ok: false, error: 'network_error' }, 500);
+    return fail(`network error (${message})`, { ok: false, error: 'network_error' }, 500);
   }
 
   if (!response.ok) {
     const detail = (await response.text()).replace(/\s+/g, ' ').slice(0, 300);
     console.error(`Supabase keepalive failed: HTTP ${response.status}${detail ? ` ${detail}` : ''}`);
-    return json({ ok: false, status: response.status }, 502);
+    return fail(`HTTP ${response.status}`, { ok: false, status: response.status }, 502);
   }
 
   const rows = await response.json().catch(() => null);
   if (!Array.isArray(rows) || rows.length === 0) {
     console.error('Supabase keepalive failed: settings row missing');
-    return json({ ok: false, error: 'settings_missing' }, 502);
+    return fail('settings row missing', { ok: false, error: 'settings_missing' }, 502);
   }
   console.log(`Supabase keepalive succeeded: HTTP ${response.status}`);
   return json({ ok: true, status: response.status }, 200);
-};
+  };
+}
+
+export default createKeepaliveHandler();
 
 export const config = {
   schedule: '@daily',

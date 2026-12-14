@@ -1,8 +1,9 @@
 // Email alert for a new contact message, sent through Resend.
 // Pure helpers (buildAlertEmail) are unit tested; sendContactAlert never
 // throws and never blocks the message from being saved.
+import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from './siteOrigin.mjs';
+
 const RESEND_URL = 'https://api.resend.com/emails';
-const SITE = 'https://moatazz.site';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -30,14 +31,14 @@ export function alertConfig(readEnv) {
 }
 
 /** Resend payload for one saved contact row. */
-export function buildAlertEmail(row, { from, to }) {
+export function buildAlertEmail(row, { from, to, siteOrigin = DEFAULT_SITE_ORIGIN }) {
   const fields = [
     ['Name', row.name],
     ['Email', row.email],
     ['Phone', row.phone],
   ].filter(([, value]) => typeof value === 'string' && value.trim());
 
-  const inbox = `${SITE}/admin/messages`;
+  const inbox = `${siteOrigin}/admin/messages`;
   const text = [
     `New message from the portfolio contact form.`,
     '',
@@ -82,7 +83,7 @@ export async function sendContactAlert(row, readEnv, { fetchImpl = fetch, timeou
     const response = await fetchImpl(RESEND_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify(buildAlertEmail(row, config)),
+      body: JSON.stringify(buildAlertEmail(row, { ...config, siteOrigin: resolveSiteOrigin(readEnv) })),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
@@ -92,6 +93,37 @@ export async function sendContactAlert(row, readEnv, { fetchImpl = fetch, timeou
     return 'sent';
   } catch (error) {
     console.warn('contact alert failed:', error?.name || 'error');
+    return 'failed';
+  }
+}
+
+/**
+ * Operational alert (e.g. keepalive failure, #141) through the same
+ * Resend configuration as contact alerts. Returns 'sent', 'skipped'
+ * (alerts not configured) or 'failed'. Never throws.
+ */
+export async function sendOpsAlert({ subject, text }, readEnv, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+  const config = alertConfig(readEnv);
+  if (!config) return 'skipped';
+  try {
+    const response = await fetchImpl(RESEND_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: config.from,
+        to: config.to,
+        subject: oneLine(subject),
+        text: String(text ?? ''),
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      console.warn('ops alert: Resend returned', response.status);
+      return 'failed';
+    }
+    return 'sent';
+  } catch (error) {
+    console.warn('ops alert failed:', error?.name || 'error');
     return 'failed';
   }
 }

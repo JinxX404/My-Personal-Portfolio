@@ -15,6 +15,7 @@ import { normalizeGalleryImages } from 'lib/projectMedia';
 import { screenshotAlt, screenshotCaption } from 'lib/screenshotLayout.mjs';
 import { framePartsFor, NARROW_MEDIA } from 'lib/screenshotSlices.mjs';
 import sliceManifest from 'data/screenshot-slices.json';
+import ResponsiveImage from 'components/ResponsiveImage';
 
 // Gallery screenshot: tall originals that have pre-sliced derivatives render
 // as stacked <picture> slices (AVIF/WebP, srcset + sizes, narrow file capped
@@ -25,12 +26,14 @@ const GalleryImage = ({ image, alt, wide }) => {
   const sizes = wide ? '(max-width: 900px) 100vw, 880px' : '(max-width: 900px) 100vw, 440px';
   const parts = framePartsFor(image.src, sliceManifest);
   if (!parts?.length) {
+    // Non-tall screenshot: responsive AVIF/WebP derivatives (#137), or the
+    // original when this upload has none yet.
     return (
-      <img
+      <ResponsiveImage
         src={image.src}
         alt={alt}
+        sizes={sizes}
         loading="lazy"
-        decoding="async"
         width={image.width || undefined}
         height={image.height || undefined}
       />
@@ -348,7 +351,14 @@ const CaseStudyView = ({
         )}
         {caseStudy.heroImage && (
           <div className="d-case-hero">
-            <img src={caseStudy.heroImage} alt={title} width="1200" height="675" fetchpriority="high" decoding="async" />
+            <ResponsiveImage
+              src={caseStudy.heroImage}
+              alt={title}
+              sizes="(max-width: 900px) 100vw, 1056px"
+              width="1200"
+              height="675"
+              fetchpriority="high"
+            />
           </div>
         )}
       </div>

@@ -100,7 +100,8 @@ Personal portfolio website and content management system for **Moataz Mohammed**
    process or change `server.port` in `vite.config.mjs`). Plain Vite does
    not run Netlify Functions/Edge Functions, so `/cv`, `/sitemap.xml`, link
    previews and 404 statuses will not behave like production locally — use
-   `npx netlify dev` for the full stack.
+   `npx --yes netlify-cli dev` for the full stack (netlify-cli is
+   intentionally not a devDependency; npx fetches it on demand).
 
 ## Mobile performance
 
@@ -131,6 +132,9 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
   It lists files no project or settings row references, including content-section text. Delete only after checking the list, with `--delete --yes`.
 - TOTP MFA is enrolled for the admin account (#80) and enforced in the admin UI and Netlify functions. Leaked-password protection is a Supabase Pro feature; on the Free plan it is an accepted risk (#44), mitigated by a long unique admin password.
 - The "duplicate permissive SELECT policies" warning on `projects` and `services` is recorded as accepted: migrations 006 and 009 already replaced the old any-authenticated policies with one public policy (published rows) plus one admin policy (`is_admin()`). The remaining overlap is intentional, so a signed-in admin browsing the public site still sees published rows.
+- Fresh-database proof (#142/#146): `node scripts/migration-replay-audit.mjs` statically replays migrations 001–021 in order and fails on ordering/existence mistakes (trigger on a dropped table, function used before it is defined, sequence gaps). It does not execute SQL — applying 001–021 to a scratch Supabase project and booting the app against it is still the full proof, and has not been done. `supabase/schema.md` is the generated end-state inventory from that replay (`--schema-md`); it is not runnable SQL.
+- Owner decision, not yet taken (#142): `image/svg+xml` is still an allowed MIME type in the public `project-images` bucket (migration 002). Uploads are admin-only, but an SVG served from the bucket origin can carry script. Removing it is one `update storage.buckets` statement; it stays until the owner confirms no SVG upload is wanted, because removing it would break uploading one.
+- Owner-paced upgrades, deliberately not done (#142): React 18 → 19 and Tailwind CSS 3 → 4 are major upgrades with breaking changes (React 19 ref/prop and hydration changes across the admin; Tailwind 4 replaces `tailwind.config.js`/PostCSS setup with CSS-first config and affects `@tailwindcss/forms`, `typography` and `aspect-ratio`). They are scheduled by the owner, one at a time with visual checks in EN/AR, not folded into a fix batch.
 
 ## Scripts
 

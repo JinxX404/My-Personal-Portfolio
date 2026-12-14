@@ -5,11 +5,15 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import { coverForProject } from 'lib/projectMedia';
+import ResponsiveImage from 'components/ResponsiveImage';
+import { variantUrlFor } from 'lib/imageVariants.mjs';
+import variantManifest from 'data/image-variants.json';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
+import LoadError from 'components/ui/LoadError';
 
 const WorkBlock = ({ num = '01' }) => {
-  const { projects } = useProjects();
+  const { projects, error, loading, loadProjects } = useProjects();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang, lp, dir } = useI18n();
   const prevGlyph = dir === 'rtl' ? '→' : '←';
@@ -27,13 +31,16 @@ const WorkBlock = ({ num = '01' }) => {
         <h2 className="cond"><span className="num">{num}</span>{t('d.work')}</h2>
         {total > 0 && <Link to={lp('/projects')}>{t('d.allCount', { n: total })}</Link>}
       </div>
+      {error && total === 0 && !loading && (
+        <LoadError onRetry={() => loadProjects()} />
+      )}
       <div className="d-pl pl">
         {list.map((project, index) => {
           const title = projectTitle(project, lang) || t('project.untitled');
           const meta = projectMetaLine(project, lang);
           const summary = pick(project, 'description', lang);
           return (
-            <Link key={project.id} to={lp(`/projects/${project.id}`)} data-img={coverForProject(project)}>
+            <Link key={project.id} to={lp(`/projects/${project.id}`)} data-img={variantUrlFor(coverForProject(project), variantManifest, 880) || coverForProject(project)}>
               <span className="n">{String(index + 1).padStart(2, '0')}</span>
               <h3><bdi>{title}</bdi></h3>
               <div className="m">
@@ -69,7 +76,7 @@ const WorkBlock = ({ num = '01' }) => {
                   className={index < list.length ? 'sel' : undefined}
                   to={lp(`/projects/${project.id}`)}
                 >
-                  <img src={coverForProject(project)} alt="" loading="lazy" decoding="async" width="640" height="400" />
+                  <ResponsiveImage src={coverForProject(project)} alt="" sizes="300px" loading="lazy" width="640" height="400" />
                   <h3><bdi>{title}</bdi><span className="mono">{projectYear(project)}</span></h3>
                   {summary && <p>{lang === 'ar' ? <BidiText text={summary} /> : summary}</p>}
                 </Link>

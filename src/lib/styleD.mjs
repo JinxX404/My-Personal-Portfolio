@@ -708,13 +708,13 @@ const APP_ROUTES = [
 const STATIC_EXTENSIONS = new Set(['js','mjs','css','map','json','xml','txt','png','jpg','jpeg','gif','svg','webp','avif','ico','woff','woff2','ttf','otf','pdf','mp4','webm','mp3','wav','html','htm','webmanifest']);
 export function isStaticAssetPath(pathname = '/') {
   const path = String(pathname).split('?')[0];
-  if (path.startsWith('/assets/') || path.startsWith('/screenshot-slices/') || path.startsWith('/fonts/') || path.startsWith('/.netlify/')) return true;
+  if (path.startsWith('/assets/') || path.startsWith('/screenshot-slices/') || path.startsWith('/image-variants/') || path.startsWith('/fonts/') || path.startsWith('/.netlify/')) return true;
   // Only known asset extensions at known roots; dotted junk (/foo.json,
   // /.env, /cv.txt) is a 404, not an indexable shell (#151). Real root
   // files (robots.txt, sitemap.xml, favicon.svg, manifest.json...) pass.
   const match = /^\/[^/]+\.([a-z0-9]{1,12})$/i.exec(path);
   return Boolean(match && STATIC_EXTENSIONS.has(match[1].toLowerCase())
-    && ['robots.txt','sitemap.xml','favicon.svg','favicon.ico','favicon-32.png','apple-touch-icon.png','icon-192.png','icon-512.png','manifest.json','llms.txt','theme-init.js','fonts-deferred.css','og-image.jpg','og-image-ar.jpg','index.html'].includes(path.slice(1).toLowerCase()));
+    && ['robots.txt','sitemap.xml','favicon.svg','favicon.ico','favicon-32.png','apple-touch-icon.png','icon-192.png','icon-512.png','manifest.json','manifest-ar.json','icon-maskable-512.png','llms.txt','theme-init.js','fonts-deferred.css','og-image.jpg','og-image-ar.jpg','index.html'].includes(path.slice(1).toLowerCase()));
 }
 
 export function isAppRoute(pathname = '/') {
@@ -731,6 +731,10 @@ export function isAppRoute(pathname = '/') {
  * a real asset answers with its own content type.
  */
 export function shouldServeNotFound(pathname = '/') {
+  // /.netlify/* is never a page: an unknown function name must answer 404,
+  // not the SPA shell (#144). Real functions answer non-HTML (redirect,
+  // JSON, text), which the edge function passes through untouched.
+  if (String(pathname).split('?')[0].startsWith('/.netlify/')) return true;
   // Real static files / asset prefixes are not pages (#151); the edge
   // function still plain-404s them when the answer is the HTML shell (#128).
   return !isAppRoute(pathname) && !isStaticAssetPath(pathname);

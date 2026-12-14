@@ -183,3 +183,28 @@ export const safeParse = (schema, data) => {
   const result = schema.safeParse(data);
   return result.success ? result.data : null;
 };
+
+/**
+ * Validate a project payload exactly as the save service will, so the
+ * editor can reject it BEFORE uploading any images (#140: a validation
+ * failure after upload orphaned files in storage and retry re-uploaded).
+ * Returns { success, error?, errors? } in the service's shape.
+ */
+export const validateProjectPayload = (projectData, { isEditing = false } = {}) => {
+  if (!screenshotsWithinLimit(projectData?.screenshots)) {
+    const message = screenshotLimitMessage();
+    return { success: false, error: message, errors: { screenshots: message } };
+  }
+  const validation = validate(
+    isEditing ? projectUpdateSchema : projectCreateSchema,
+    projectData,
+  );
+  if (!validation.success) {
+    return {
+      success: false,
+      error: Object.values(validation.errors)[0],
+      errors: validation.errors,
+    };
+  }
+  return { success: true };
+};

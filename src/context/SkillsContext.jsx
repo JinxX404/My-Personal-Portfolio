@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   fetchAllSkillsData,
   createSkillCategory,
@@ -40,7 +40,7 @@ export const useSkills = () => {
   }, [context, lang]);
 };
 
-export const SkillsProvider = ({ children }) => {
+export const SkillsProvider = ({ children, enabled = true }) => {
   // Corrupt/blocked storage must not white-screen the site (#130): this
   // provider sits outside the ErrorBoundary. A bad cached value parses
   // to {} and is overwritten by the save effect once data loads.
@@ -95,10 +95,14 @@ export const SkillsProvider = ({ children }) => {
     }
   }, [useSupabase]);
 
-  // Fetch data from Supabase on mount
+  // Fetch only once a route that needs skills is visited (#148: home and
+  // admin render them; /privacy, /login, project pages do not).
+  const startedRef = useRef(false);
   useEffect(() => {
+    if (!enabled || startedRef.current) return;
+    startedRef.current = true;
     loadData();
-  }, [loadData]);
+  }, [enabled, loadData]);
 
   // Save to localStorage whenever data changes (fallback)
   useEffect(() => {
@@ -267,8 +271,9 @@ export const SkillsProvider = ({ children }) => {
     addSkill,
     updateSkill,
     deleteSkill,
-    resyncFromDatabase
-  }), [skillCategories, loading, error, useSupabase, addCategory, updateCategory, deleteCategory, addSkill, updateSkill, deleteSkill, resyncFromDatabase]);
+    resyncFromDatabase,
+    reloadSkills: loadData
+  }), [skillCategories, loading, error, useSupabase, addCategory, updateCategory, deleteCategory, addSkill, updateSkill, deleteSkill, resyncFromDatabase, loadData]);
 
   return (
     <SkillsContext.Provider value={value}>
