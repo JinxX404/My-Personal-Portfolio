@@ -704,7 +704,8 @@ html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
   font: inherit;
   font-weight: 700;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 0.38em;
+  text-decoration-skip-ink: auto;
   cursor: pointer;
 }
 .d-send:hover { color: var(--acc-text, var(--acc)); }
@@ -723,6 +724,10 @@ html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
   transition: transform .18s, background .18s, color .18s;
 }
 html[dir="rtl"] .d-cta-primary { padding: 10px 20px 10px 10px; }
+/* Alexandria needs more leading than Archivo or dots/shadda crowd the
+   border; keep the same font, just room to breathe. */
+html[lang="ar"] .d-cta-primary { line-height: 1.55; }
+html[lang="ar"] .d-cta-secondary { line-height: 1.9; }
 .d-cta-arrow {
   display: inline-flex; align-items: center; justify-content: center;
   width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
@@ -734,9 +739,13 @@ html[dir="rtl"] .d-cta-primary { padding: 10px 20px 10px 10px; }
 html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, -2px); }
 .d-cta-primary:focus-visible, .d-cta-secondary:focus-visible { outline: 2px solid var(--acc-text, var(--acc)); outline-offset: 3px; }
 .d-cta-secondary {
-  background: none; border: 0; padding: 6px 0; cursor: pointer;
+  background: none; border: 0; padding: 6px 4px; cursor: pointer;
   color: var(--ink); font: inherit; font-weight: 600; font-size: 15px;
-  text-decoration: underline; text-underline-offset: 3px;
+  line-height: 1.7;
+  /* Deep offset + skip-ink: at 3px the underline cut through Arabic
+     descenders/dots and read as a line through the word. */
+  text-decoration: underline; text-underline-offset: 0.38em;
+  text-decoration-skip-ink: auto; text-decoration-thickness: 1px;
 }
 .d-cta-secondary:hover { color: var(--acc-text, var(--acc)); }
 .d-cta-label-desktop { display: none; }
