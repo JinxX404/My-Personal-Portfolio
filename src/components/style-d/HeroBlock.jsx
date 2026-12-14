@@ -3,7 +3,6 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { pick } from 'i18n/content.mjs';
 import AboutExcerpt from './AboutExcerpt';
-import CtaPair from './CtaPair';
 import {
   heroBio,
   heroFacts,
@@ -136,7 +135,6 @@ const HeroBlock = () => {
           </div>
         )}
       </div>
-      <CtaPair location="hero" className="d-hero-cta" />
       <div className="d-hero-row hero-row">
         <span className="role" style={{ '--i': 0 }}><bdi>{role}</bdi></span>
         {mobileLine && <span className="mono" style={{ '--i': 1 }}>{mobileLine}</span>}

@@ -51,6 +51,9 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
             </p>
           )}
           <h3 className="lead">{lang === 'ar' ? <BidiText text={headline} /> : headline}</h3>
+          {/* CTA before the contact rows on mobile; left half of the
+              desktop split (design 7), rows on the right. */}
+          <CtaPair location="contact" className="d-contact-cta" />
         </div>
         {rows.length > 0 && (
           <ul className="d-clinks">
@@ -76,7 +79,6 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
             })}
           </ul>
         )}
-        <CtaPair location="contact" />
       </div>
     </section>
   );

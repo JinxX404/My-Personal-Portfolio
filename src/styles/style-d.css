@@ -601,7 +601,7 @@ html.anim .d-site .d-strip a.d-rv.in img { clip-path: inset(0 0 0 0); }
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
   gap: 48px;
-  align-items: end;
+  align-items: start;
   margin-top: 28px;
 }
 .d-ct .body > * { min-width: 0; }
@@ -704,30 +704,76 @@ html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
   font: inherit;
   font-weight: 700;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 0.38em;
+  text-decoration-skip-ink: auto;
   cursor: pointer;
 }
 .d-send:hover { color: var(--acc-text, var(--acc)); }
-/* CTA hierarchy: one filled primary (WhatsApp), one quiet secondary (form). */
-.d-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 22px; }
-.d-cta-primary {
-  display: inline-flex; align-items: center; gap: 9px;
-  background: var(--acc); color: #fff; border: 0; cursor: pointer;
-  font: inherit; font-weight: 750; font-size: 17px; line-height: 1;
-  padding: 15px 24px; border-radius: 999px; text-decoration: none;
-  transition: transform .18s, background .18s;
+/* CTA hierarchy — chosen design 3 on mobile and desktop alike:
+   paper outline bar, label at start, orange arrow circle at end;
+   quiet underlined secondary under it, aligned to the end.
+   Desktop contact section is two columns: CTA | contact rows. */
+.d-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 26px; }
+.d-site .d-cta-primary {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  width: 100%; max-width: 460px; box-sizing: border-box;
+  background: transparent; color: var(--ink);
+  border: 1.5px solid var(--ink); border-radius: 14px; cursor: pointer;
+  font: inherit; font-weight: 700; font-size: 17px; line-height: 1.2;
+  padding: 10px 10px 10px 20px; text-decoration: none; text-align: start;
+  transition: transform .18s, background .18s, color .18s;
+}
+html[dir="rtl"] .d-cta-primary { padding: 10px 20px 10px 10px; }
+/* Alexandria needs more leading than Archivo or dots/shadda crowd the
+   border; keep the same font, just room to breathe. */
+html[lang="ar"] .d-cta-primary { line-height: 1.55; }
+html[lang="ar"] .d-cta-secondary { line-height: 1.9; }
+.d-cta-arrow {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+  background: var(--acc); color: #fff;
+  transition: transform .18s;
 }
 .d-cta-primary:hover { transform: translateY(-1px); }
+.d-cta-primary:hover .d-cta-arrow { transform: translate(2px, -2px); }
+html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, -2px); }
 .d-cta-primary:focus-visible, .d-cta-secondary:focus-visible { outline: 2px solid var(--acc-text, var(--acc)); outline-offset: 3px; }
 .d-cta-secondary {
-  background: none; border: 0; padding: 6px 0; cursor: pointer;
-  color: var(--mute); font: inherit; font-weight: 650; font-size: 15px;
-  text-decoration: underline; text-underline-offset: 3px;
+  background: none; border: 0; padding: 6px 4px; cursor: pointer;
+  color: var(--ink); font: inherit; font-weight: 600; font-size: 15px;
+  line-height: 1.7;
+  /* Deep offset + skip-ink: at 3px the underline cut through Arabic
+     descenders/dots and read as a line through the word. */
+  text-decoration: underline; text-underline-offset: 0.38em;
+  text-decoration-skip-ink: auto; text-decoration-thickness: 1px;
 }
 .d-cta-secondary:hover { color: var(--acc-text, var(--acc)); }
-.d-hero-cta { margin-top: 30px; }
+.d-cta-label-desktop { display: none; }
+@media (max-width: 900px) {
+  .d-cta { flex-direction: column; align-items: stretch; }
+  .d-site .d-cta-primary { max-width: none; }
+  .d-cta-secondary { align-self: flex-end; }
+}
 @media (min-width: 901px) {
-  .d-hero.hero-11 .d-hero-cta { max-width: 42em; margin: -36px auto 72px; padding: 0 32px; width: 100%; box-sizing: border-box; }
+  .d-cta-label-mobile { display: none; }
+  .d-cta-label-desktop { display: inline; }
+  /* Desktop button is the chosen design 3 too: paper outline bar,
+     orange arrow circle at the end — not an ink pill. */
+  .d-ct .d-cta { flex-direction: column; align-items: stretch; }
+  .d-ct .d-site .d-cta-primary, .d-ct .d-cta-primary { max-width: none; }
+  .d-ct .d-cta-secondary { align-self: flex-end; }
+  /* Desktop: two columns — headline + CTA | contact rows — with the
+     rows stretched in height to fill the whole section. */
+  .d-ct .body { align-items: stretch; }
+  .d-ct .d-clinks { display: flex; flex-direction: column; height: 100%; }
+  .d-ct .d-clinks li { flex: 1; display: flex; }
+  .d-ct .d-clinks a {
+    flex: 1; height: 100%; box-sizing: border-box; align-content: center;
+    padding-top: 24px; padding-bottom: 24px; font-size: 20px;
+  }
+  .d-ct .d-clinks a::after { top: 50%; transform: translateY(-50%); }
+  .d-ct .d-clinks a:hover::after { transform: translate(3px, calc(-50% - 3px)); }
+  html[dir="rtl"] .d-ct .d-clinks a:hover::after { transform: translate(-3px, calc(-50% - 3px)); }
 }
 .d-project-cta { border-top: 2px solid var(--ink); padding: 36px 0 44px; margin-top: 12px; }
 .d-project-cta h2 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.08; font-weight: 850; letter-spacing: -.02em; }
@@ -1391,11 +1437,3 @@ html:not([lang="ar"]) .d-hero.hero-11 .d-big {
 
 /* 44px touch targets (#138); header block padding shrank to compensate. */
 .d-top a, .d-top button { min-height: 44px; display: inline-flex; align-items: center; }
-.d-foot { padding: 24px; border-top: 1px solid var(--line, currentColor); font-size: 13px; }
-.d-foot a { min-height: 24px; display: inline-flex; align-items: center; }
-
-/* Silent loading skeleton shown while a section retries in the
-   background — never a raw error screen for visitors. */
-.d-skeleton{display:grid;gap:12px;padding:24px 0}
-.d-skeleton span{display:block;height:72px;border-radius:12px;background:var(--card,#EDEBE5);opacity:.55;animation:d-pulse 1.6s ease-in-out infinite}
-@keyframes d-pulse{50%{opacity:.25}}

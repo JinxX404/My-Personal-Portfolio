@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageCircle } from 'lucide-react';
+import { ArrowUpLeft, ArrowUpRight } from 'lucide-react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { whatsappCtaHref } from 'lib/cta.mjs';
@@ -8,10 +8,13 @@ import { useContactPanel } from './ContactPanel';
 
 /**
  * One primary, one quiet secondary — never a row of equal buttons.
- * Primary: WhatsApp one-tap with a prefilled opener (contextual per
- * project). Secondary: the existing send-a-message form. When no
- * WhatsApp number is saved, the form becomes the primary so the
- * hierarchy never points at a dead action.
+ * Chosen design 3 on mobile and desktop alike: paper outline bar,
+ * label at the start, orange arrow circle at the end, quiet
+ * secondary under it. Primary is WhatsApp one-tap with
+ * a prefilled opener (contextual per project); secondary is the
+ * existing send-a-message form. When no WhatsApp number is saved,
+ * the form becomes the primary so the hierarchy never points at a
+ * dead action.
  */
 const CtaPair = ({ location = 'hero', projectTitle = '', className = '' }) => {
   const { settings } = usePortfolioSettings();
@@ -20,12 +23,21 @@ const CtaPair = ({ location = 'hero', projectTitle = '', className = '' }) => {
   const profile = settings?.profile || {};
   const href = whatsappCtaHref(profile, lang, projectTitle);
   const track = () => trackContactRow('whatsapp', { location, language: lang, href });
+  const Arrow = lang === 'ar' ? ArrowUpLeft : ArrowUpRight;
+
+  const label = (mobileKey, desktopKey) => (
+    <>
+      <span className="d-cta-label-mobile">{t(mobileKey)}</span>
+      <span className="d-cta-label-desktop">{t(desktopKey)}</span>
+    </>
+  );
 
   if (!href) {
     return (
       <div className={`d-cta ${className}`.trim()}>
         <button type="button" className="d-cta-primary" onClick={openContact}>
-          {t('d.sendMessage')}
+          <span>{t('d.sendMessage')}</span>
+          <span className="d-cta-arrow" aria-hidden="true"><Arrow size={18} strokeWidth={2.25} /></span>
         </button>
       </div>
     );
@@ -41,11 +53,11 @@ const CtaPair = ({ location = 'hero', projectTitle = '', className = '' }) => {
         onClick={track}
         onAuxClick={(event) => { if (event.button === 1) track(); }}
       >
-        <MessageCircle size={18} strokeWidth={2} aria-hidden="true" />
-        <span>{t('d.whatsappCta')}<span className="sr-only"> {t('common.newTab')}</span></span>
+        <span>{label('d.whatsappCta', 'd.whatsappCtaDesktop')}<span className="sr-only"> {t('common.newTab')}</span></span>
+        <span className="d-cta-arrow" aria-hidden="true"><Arrow size={18} strokeWidth={2.25} /></span>
       </a>
       <button type="button" className="d-cta-secondary" onClick={openContact}>
-        {t('d.preferForm')}
+        {label('d.preferForm', 'd.preferFormDesktop')}
       </button>
     </div>
   );
