@@ -391,7 +391,7 @@ test('round4: /cv utm, referrer, device and method fuzz', async () => {
     };
     const head = await cvHandler(new Request('https://moatazz.site/cv', { method: 'HEAD' }), {});
     assert.equal(head.status, 302);
-    assert.equal(fetchCalls, 1, 'HEAD only resolves the target, no insert');
+    assert.equal(fetchCalls, 2, 'HEAD resolves target + file headers, no insert');
     const post = await cvHandler(new Request('https://moatazz.site/cv', { method: 'POST' }), {});
     assert.equal(post.status, 405);
   } finally {

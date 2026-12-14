@@ -7,7 +7,7 @@ import {
   parseGeo,
   sanitizeEvents,
 } from '../../netlify/functions/track.mjs';
-import cvHandler, { cvTargetFromProfile, recordCvDownload } from '../../netlify/functions/cv.mjs';
+import cvHandler, { CV_FILENAME, cvFileResponse, cvTargetFromProfile, recordCvDownload } from '../../netlify/functions/cv.mjs';
 
 const GEO = {
   country: { code: 'EG', name: 'Egypt' },
@@ -260,4 +260,32 @@ test('cv audit: credential-bearing CV URLs are stripped', () => {
     'https://cdn.example.com/cv.pdf',
   );
   assert.equal(cvTargetFromProfile({ cv_url: 'http://cdn.example.com/cv.pdf' }), '');
+});
+
+test('cv filename: proxied inline as Moataz_Mohammed_CV.pdf, fallback null', async () => {
+  const target = 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv/1787124711677_Moataz.pdf';
+  const fetchImpl = async (url, options) => {
+    assert.equal(String(url), target);
+    assert.equal(options.headers.Range, 'bytes=0-3');
+    return new Response('%PDF', {
+      status: 206,
+      headers: { 'content-type': 'application/pdf', 'content-range': 'bytes 0-3/100', 'content-length': '4' },
+    });
+  };
+  const res = await cvFileResponse(
+    new Request('https://moatazz.site/cv', { headers: { range: 'bytes=0-3' } }),
+    target,
+    fetchImpl,
+  );
+  assert.equal(CV_FILENAME, 'Moataz_Mohammed_CV.pdf');
+  assert.equal(res.status, 206);
+  assert.match(res.headers.get('content-disposition'), /inline; filename="Moataz_Mohammed_CV\.pdf"/);
+  assert.equal(res.headers.get('content-range'), 'bytes 0-3/100');
+  assert.equal(await res.text(), '%PDF');
+  // Upstream failure / non-PDF -> null, handler falls back to redirect.
+  assert.equal(await cvFileResponse(new Request('https://moatazz.site/cv'), target, async () => { throw new Error('down'); }), null);
+  assert.equal(await cvFileResponse(
+    new Request('https://moatazz.site/cv'), target,
+    async () => new Response('<html>', { headers: { 'content-type': 'text/html' } }),
+  ), null);
 });
