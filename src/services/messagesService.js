@@ -4,7 +4,7 @@ import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 // visitors can insert, only admins can read, update, or delete.
 export const MESSAGES_CHANGED_EVENT = 'portfolio:messages-changed';
 
-export const MESSAGE_STATUSES = ['new', 'read', 'archived'];
+export const MESSAGE_STATUSES = ['new', 'read', 'replied', 'archived'];
 
 const notifyChanged = () => {
   if (typeof window !== 'undefined') {
@@ -65,5 +65,41 @@ export async function deleteMessage(id) {
   if (error) return { success: false, error: error.message };
   if (!data?.length) return { success: false, error: 'Message not found or not deleted.' };
   notifyChanged();
+  return { success: true };
+}
+
+export async function listReplies(messageId) {
+  const supabase = await getSupabase();
+  const { data, error } = await supabase.from('contact_replies').select('*')
+    .eq('message_id', messageId).order('created_at', { ascending: true });
+  if (error) return { success: false, error: error.message, data: [] };
+  return { success: true, data: data || [] };
+}
+
+export async function sendReply(messageId, subject, body) {
+  const supabase = await getSupabase();
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData?.session?.access_token;
+  let response;
+  try {
+    response = await fetch('/.netlify/functions/contact-reply', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ messageId, subject, body }),
+    });
+  } catch { return { success: false, error: 'Network error. Draft kept.' }; }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) return { success: false, error: data.error || 'Reply could not be sent.', reply: data.reply || null };
+  notifyChanged();
+  return { success: true, reply: data.reply };
+}
+
+export async function saveInternalNote(id, note) {
+  const supabase = await getSupabase();
+  const { data, error } = await supabase.from('contact_submissions')
+    .update({ internal_note: note?.trim() ? note.trim().slice(0, 2000) : null })
+    .eq('id', id).select('id');
+  if (error) return { success: false, error: error.message };
+  if (!data?.length) return { success: false, error: 'Message not found.' };
   return { success: true };
 }

@@ -22,9 +22,9 @@ import { messages } from '../i18n/messages.mjs';
 const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
 const migrationsDir = new URL('../../supabase/migrations/', import.meta.url).pathname;
 
-test('#142/#146 static replay of 001-022 is clean and end state is sane', () => {
+test('#142/#146 static replay of 001-023 is clean and end state is sane', () => {
   const files = loadMigrations(migrationsDir);
-  assert.equal(files.length, 22);
+  assert.equal(files.length, 23);
   const result = replayMigrations(files);
   assert.deepEqual(result.errors, []);
   // faqs/tech_stack/blogs captured as dropped (012/013, restated 019);
@@ -35,7 +35,7 @@ test('#142/#146 static replay of 001-022 is clean and end state is sane', () => 
   }
   assert.deepEqual(
     [...result.tables.keys()].sort(),
-    ['admin_users', 'analytics_events', 'contact_submissions', 'portfolio_settings',
+    ['admin_users', 'analytics_events', 'contact_replies', 'contact_submissions', 'portfolio_settings',
       'projects', 'services', 'skill_categories', 'skills'],
   );
   const projects = result.tables.get('projects');

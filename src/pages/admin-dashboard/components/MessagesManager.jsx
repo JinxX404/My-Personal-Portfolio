@@ -12,12 +12,26 @@ import { formatAdminWhen } from 'lib/adminTime.mjs';
 import {
   deleteMessage,
   listMessages,
+  listReplies,
+  saveInternalNote,
+  sendReply,
   setMessageStatus,
 } from 'services/messagesService';
+
+const TEMPLATES = [
+  { id:'thanks-en', label:'Thanks (EN)', body:(m)=>`Hi ${m.name},\n\nThanks for reaching out — I got your message and I'll get back to you shortly.\n\nBest regards,\nMoataz` },
+  { id:'project-en', label:'Project inquiry (EN)', body:(m)=>`Hi ${m.name},\n\nThanks for your interest. Could you share a bit more about the project — goals, timeline, and budget range? Then I can suggest the best next step.\n\nBest regards,\nMoataz` },
+  { id:'details-en', label:'Need details (EN)', body:(m)=>`Hi ${m.name},\n\nThanks for your message. To help properly, could you add a few details about what you need?\n\nBest regards,\nMoataz` },
+  { id:'thanks-ar', label:'شكر (AR)', body:(m)=>`أهلاً ${m.name}،\n\nشكراً لتواصلك — وصلتني رسالتك وسأرد عليك قريباً.\n\nتحياتي،\nمعتز` },
+  { id:'project-ar', label:'استفسار مشروع (AR)', body:(m)=>`أهلاً ${m.name}،\n\nشكراً لاهتمامك. هل يمكنك مشاركة تفاصيل أكثر عن المشروع — الهدف، الجدول الزمني، والميزانية التقريبية؟ بعدها أقترح عليك الخطوة التالية المناسبة.\n\nتحياتي،\nمعتز` },
+  { id:'details-ar', label:'طلب تفاصيل (AR)', body:(m)=>`أهلاً ${m.name}،\n\nشكراً لرسالتك. حتى أساعدك بشكل صحيح، هل يمكنك إضافة بعض التفاصيل عمّا تحتاجه؟\n\nتحياتي،\nمعتز` },
+];
+const QUICK = ['Thanks, received ✓','شكراً، وصلت ✓','I will reply today.','سأرد اليوم.'];
 
 const FILTERS = [
   { id: 'inbox', label: 'Inbox', match: (m) => m.status !== 'archived' },
   { id: 'new', label: 'New', match: (m) => (m.status || 'new') === 'new' },
+  { id: 'replied', label: 'Replied', match: (m) => m.status === 'replied' },
   { id: 'archived', label: 'Archived', match: (m) => m.status === 'archived' },
 ];
 
@@ -38,6 +52,12 @@ const MessagesManager = () => {
   const [selectedId, setSelectedId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [replies, setReplies] = useState([]);
+  const [replySubject, setReplySubject] = useState('');
+  const [replyBody, setReplyBody] = useState('');
+  const [sending, setSending] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,8 +109,17 @@ const MessagesManager = () => {
     if (successText) addToast(successText, 'success', 2500);
   };
 
-  const openMessage = (message) => {
+  const openMessage = async (message) => {
     setSelectedId(message.id);
+    setPreview(false);
+    setNote(message.internal_note || '');
+    try {
+      const draft = JSON.parse(localStorage.getItem(`reply-draft-${message.id}`) || 'null');
+      setReplySubject(draft?.subject || (message.subject ? `Re: ${message.subject}` : 'Re: your message'));
+      setReplyBody(draft?.body || '');
+    } catch { setReplySubject(message.subject ? `Re: ${message.subject}` : 'Re: your message'); setReplyBody(''); }
+    const thread = await listReplies(message.id);
+    setReplies(thread.success ? thread.data : []);
     if ((message.status || 'new') === 'new') {
       changeStatus(message, 'read');
     }
@@ -119,6 +148,24 @@ const MessagesManager = () => {
       addToast('Copy failed. Select the address manually.', 'error', 3000);
     }
   };
+
+  const saveDraft = (subject, body) => {
+    if (!selected) return;
+    try { localStorage.setItem(`reply-draft-${selected.id}`, JSON.stringify({ subject, body })); } catch {}
+  };
+  const submitReply = async () => {
+    if (!selected || sending) return;
+    setSending(true);
+    const result = await sendReply(selected.id, replySubject, replyBody);
+    setSending(false);
+    if (result.reply) setReplies((prev) => [...prev, result.reply]);
+    if (!result.success) { addToast(result.error, 'error', 5000); return; }
+    try { localStorage.removeItem(`reply-draft-${selected.id}`); } catch {}
+    setReplyBody('');
+    updateLocal(selected.id, { status: 'replied' });
+    addToast('Reply sent.', 'success', 3000);
+  };
+  const whatsappHref = selected?.phone ? `https://wa.me/${selected.phone.replace(/[^0-9]/g, '')}` : null;
 
   return (
     <div>
@@ -252,7 +299,7 @@ const MessagesManager = () => {
                     <div className="flex flex-wrap items-center gap-3 mb-2">
                       <StatusMark
                         tone={(selected.status || 'new') === 'new' ? 'acc' : selected.status === 'archived' ? 'muted' : 'live'}
-                        label={(selected.status || 'new') === 'new' ? 'Unread' : selected.status === 'archived' ? 'Archived' : 'Read'}
+                        label={(selected.status || 'new') === 'new' ? 'Unread' : selected.status === 'archived' ? 'Archived' : selected.status === 'replied' ? 'Replied' : 'Read'}
                       />
                       <span className="a-mono">
                         {formatWhen(selected.created_at)}
@@ -264,9 +311,10 @@ const MessagesManager = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <a href={replyHref(selected)} className="a-btn a-btn-primary">
-                      Reply
+                    <a href={replyHref(selected)} className="a-btn a-btn-ghost" title="Open in email app instead">
+                      Email app
                     </a>
+                    {whatsappHref && <a href={whatsappHref} target="_blank" rel="noreferrer" className="a-btn a-btn-secondary">WhatsApp</a>}
                     {selected.status === 'archived' ? (
                       <button
                         type="button"
@@ -339,6 +387,68 @@ const MessagesManager = () => {
 
                 <div dir="auto" className="pt-5 whitespace-pre-wrap leading-relaxed text-sm" style={{ color: 'var(--ink)' }}>
                   {selected.message}
+                </div>
+
+                {replies.length > 0 && (
+                  <div className="mt-6 space-y-3">
+                    <p className="a-mono">THREAD · {replies.length} {replies.length === 1 ? 'REPLY' : 'REPLIES'}</p>
+                    {replies.map((r) => (
+                      <div key={r.id} className="border rounded p-3" style={{ borderColor: 'var(--line)' }}>
+                        <div className="flex flex-wrap gap-2 items-center text-xs">
+                          <StatusMark tone={r.status === 'failed' ? 'acc' : 'live'} label={r.status === 'failed' ? `Failed${r.error ? ` · ${r.error}` : ''}` : 'Sent'} />
+                          <span className="a-mono">{formatWhen(r.created_at)}</span>
+                          <span dir="auto" className="font-semibold">{r.subject}</span>
+                        </div>
+                        <div dir="auto" className="whitespace-pre-wrap text-sm mt-2">{r.body}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-6 border-t pt-5" style={{ borderColor: 'var(--line)' }}>
+                  <p className="a-mono mb-3">REPLY FROM DASHBOARD</p>
+                  <div className="flex flex-wrap gap-2 mb-3">
+                    {TEMPLATES.map((t) => (
+                      <button key={t.id} type="button" className="a-btn a-btn-ghost !py-1 !px-2 text-xs"
+                        onClick={() => { const b = t.body(selected); setReplyBody(b); saveDraft(replySubject, b); }}>{t.label}</button>
+                    ))}
+                    {QUICK.map((q) => (
+                      <button key={q} type="button" className="a-btn a-btn-ghost !py-1 !px-2 text-xs"
+                        onClick={() => { const b = replyBody ? `${replyBody}\n${q}` : q; setReplyBody(b); saveDraft(replySubject, b); }}>{q}</button>
+                    ))}
+                  </div>
+                  <input aria-label="Reply subject" value={replySubject} maxLength={200}
+                    onChange={(e) => { setReplySubject(e.target.value); saveDraft(e.target.value, replyBody); }} className="w-full mb-2" />
+                  <textarea aria-label="Reply text" dir="auto" rows={7} value={replyBody} maxLength={10000}
+                    placeholder="Write your reply… (draft autosaves)"
+                    onChange={(e) => { setReplyBody(e.target.value); saveDraft(replySubject, e.target.value); }} className="w-full" />
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <button type="button" className="a-btn a-btn-primary" disabled={sending || !replyBody.trim() || !replySubject.trim()} onClick={submitReply}>
+                      {sending ? 'Sending…' : 'Send reply'}
+                    </button>
+                    <button type="button" className="a-btn a-btn-secondary" onClick={() => setPreview(!preview)}>{preview ? 'Hide preview' : 'Preview'}</button>
+                    <span className="a-mono">{replyBody.length}/10000</span>
+                    <span className="text-xs">To {selected.email} · replies come to your inbox</span>
+                  </div>
+                  {preview && (
+                    <div className="border rounded p-4 mt-3" style={{ borderColor: 'var(--line)' }}>
+                      <p className="a-mono">PREVIEW</p>
+                      <p dir="auto" className="font-semibold mt-1">{replySubject}</p>
+                      <div dir="auto" className="whitespace-pre-wrap text-sm mt-2">{replyBody || '…'}</div>
+                      <div dir="auto" className="whitespace-pre-wrap text-xs mt-4" style={{ color: 'var(--muted, #777)' }}>{`---\n${selected.name} wrote:\n${selected.message}`}</div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-6 border-t pt-5" style={{ borderColor: 'var(--line)' }}>
+                  <p className="a-mono mb-2">INTERNAL NOTE (ONLY YOU)</p>
+                  <textarea aria-label="Internal note" dir="auto" rows={2} value={note} maxLength={2000} className="w-full"
+                    onChange={(e) => setNote(e.target.value)} placeholder="Private note about this lead…" />
+                  <button type="button" className="a-btn a-btn-secondary mt-2" onClick={async () => {
+                    const r = await saveInternalNote(selected.id, note);
+                    if (r.success) { updateLocal(selected.id, { internal_note: note }); addToast('Note saved.', 'success', 2000); }
+                    else addToast(`Note failed: ${r.error}`, 'error');
+                  }}>Save note</button>
                 </div>
               </article>
             ) : (
