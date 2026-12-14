@@ -11,5 +11,6 @@ Disallow: /settings-manager
 Disallow: /messages-manager
 Disallow: /login
 Disallow: /forgot-password
+Disallow: /reset-password
 
 Sitemap: https://moatazz.site/sitemap.xml

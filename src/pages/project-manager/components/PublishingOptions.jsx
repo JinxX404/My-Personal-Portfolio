@@ -114,6 +114,9 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
               onChange={(e) => setFormData((prev) => ({ ...prev, category: e.target.value }))}
             >
               <option value="">Select category…</option>
+              {formData?.category && !CATEGORIES.includes(formData.category) && (
+                <option value={formData.category}>{formData.category} (current)</option>
+              )}
               {CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>{cat}</option>
               ))}
@@ -173,7 +176,7 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
             Tags <span className="opacity-70">(auto-translated on /ar)</span>
           </label>
           <div className="flex flex-wrap gap-2">
-            {TAGS.map((tag) => {
+            {[...TAGS, ...(formData?.tags || []).filter((tag) => !TAGS.includes(tag))].map((tag) => {
               const isSelected = formData?.tags?.includes(tag) || false;
               return (
                 <button

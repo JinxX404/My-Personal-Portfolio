@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import contactSubmit from '../../netlify/functions/contact-submit.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (path) => readFile(join(root, path), 'utf8');
+
+test('migration 018 makes contact inserts service-role only with caps', async () => {
+  const sql = await read('supabase/migrations/018_contact_insert_hardening.sql');
+  assert.match(sql, /drop policy if exists "Anyone can submit contact form"/i);
+  assert.match(sql, /revoke insert on table public\.contact_submissions from anon, authenticated/i);
+  assert.doesNotMatch(sql, /create policy[^;]*for insert/i);
+  // Caps mirror contact-submit.mjs.
+  for (const cap of ['between 1 and 200', 'between 3 and 320', 'char_length(phone) <= 50', 'between 1 and 5000']) {
+    assert.ok(sql.includes(cap), `missing cap ${cap}`);
+  }
+  assert.match(sql, /status in \(''new'', ''read'', ''archived''\)/);
+  // Server-forced id / created_at / status: no spoofed archived or backdated rows.
+  assert.match(sql, /new\.id := gen_random_uuid\(\)/i);
+  assert.match(sql, /new\.created_at := now\(\)/i);
+  assert.match(sql, /new\.status := 'new'/i);
+  assert.match(sql, /before insert on public\.contact_submissions/i);
+});
+
+test('the browser has no direct contact insert fallback', async () => {
+  const service = await read('src/services/contactService.js');
+  assert.doesNotMatch(service, /from\('contact_submissions'\)/);
+  assert.doesNotMatch(service, /\.insert\(/);
+  assert.match(service, /\/\.netlify\/functions\/contact-submit/);
+});
+
+test('contact-submit refuses to insert without the service role key', async () => {
+  const fn = await read('netlify/functions/contact-submit.mjs');
+  assert.doesNotMatch(fn, /ANON_KEY/);
+  assert.match(fn, /readEnv\('SUPABASE_SERVICE_ROLE_KEY'\)/);
+
+  // No Netlify env in this process: a valid message gets 503, never an
+  // anon-key insert attempt.
+  const response = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' },
+    body: JSON.stringify({ name: 'A', email: 'a@example.com', subject: 'Hi', message: 'Hello' }),
+  }), { ip: '203.0.113.1' });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, 'not_configured');
+});

@@ -12,6 +12,41 @@
 
 export const ANALYTICS_CONSENT_KEY = 'portfolio-consent:analytics';
 
+// The choice is also mirrored to a first-party cookie so the server-side
+// /cv function can honour it: localStorage is invisible to the server, and
+// without this /cv counted downloads (own row + GA ping) even for visitors
+// who declined when the owner requires consent (#134).
+export const ANALYTICS_CONSENT_COOKIE = 'portfolio-consent-analytics';
+
+/** Cookie string for a choice (or an expired cookie for no choice). Pure. */
+export function consentCookieString(choice) {
+  const normalized = parseConsentValue(choice);
+  if (!normalized) {
+    return `${ANALYTICS_CONSENT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  }
+  return `${ANALYTICS_CONSENT_COOKIE}=${normalized}; Path=/; Max-Age=${365 * 24 * 60 * 60}; SameSite=Lax`;
+}
+
+/** Read the mirrored choice from a Cookie header. Pure. */
+export function parseConsentCookie(cookieHeader) {
+  const header = typeof cookieHeader === 'string' ? cookieHeader : '';
+  for (const part of header.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === ANALYTICS_CONSENT_COOKIE) return parseConsentValue(rest.join('=').trim());
+  }
+  return null;
+}
+
+/** Write the cookie mirror (browser only; no-op elsewhere). */
+export function syncConsentCookie(choice, doc) {
+  try {
+    const target = doc || (typeof document !== 'undefined' ? document : null);
+    if (target) target.cookie = consentCookieString(choice);
+  } catch {
+    // Cookies blocked: /cv then treats the visitor as not chosen.
+  }
+}
+
 /** Normalise a stored value: 'granted', 'denied', or null (not chosen). */
 export function parseConsentValue(value) {
   return value === 'granted' || value === 'denied' ? value : null;
@@ -38,6 +73,7 @@ export function storeConsent(choice, storage) {
   try {
     const store = storage || (typeof window !== 'undefined' ? window.localStorage : null);
     store?.setItem(ANALYTICS_CONSENT_KEY, normalized);
+    syncConsentCookie(normalized);
   } catch {
     // Storage blocked: the banner just asks again next visit.
   }

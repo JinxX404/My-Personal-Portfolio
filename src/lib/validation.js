@@ -13,15 +13,25 @@ const contentSectionSchema = z.object({
   // with a kind gets its heading from the translations, not from `title`.
   kind: z.enum(['problem', 'my_part', 'result', 'learned']).optional(),
   title: z.string().max(100).optional().default(''),
-  content: z.string().optional().default(''),
+  title_ar: z.string().max(100).optional().default(''),
+  content: z.string().max(50000).optional().default(''),
+  content_ar: z.string().max(50000).optional().default(''),
   order: z.number().optional()
 }).superRefine((section, ctx) => {
-  // A named section needs no title; a custom section still does.
-  if (!section.kind && !section.title?.trim()) {
-    ctx.addIssue({ code: 'custom', message: 'Section title is required', path: ['title'] });
-  }
-  if (!section.content?.trim()) {
-    ctx.addIssue({ code: 'custom', message: 'Section content is required', path: ['content'] });
+  // An empty section is a placeholder, not an error: the editor promises
+  // "leave it empty and the section does not show", and the renderer hides
+  // body-less sections. Arabic-only content is equally valid — it shows on
+  // /ar and stays hidden on the English page. The only incomplete shape
+  // left is a custom section with a body but no title in either language,
+  // which would render with a meaningless fallback heading.
+  const hasBody = Boolean(section.content?.trim() || section.content_ar?.trim());
+  const hasTitle = Boolean(section.title?.trim() || section.title_ar?.trim());
+  if (!section.kind && hasBody && !hasTitle) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Section title is required (English or Arabic)',
+      path: ['title'],
+    });
   }
 });
 
@@ -38,7 +48,27 @@ export const projectSchema = z.object({
     .string()
     .min(1, "Category is required")
     .max(50, "Category must be less than 50 characters"),
-  content_sections: z.array(contentSectionSchema).optional().default([]),
+  content_sections: z
+    .array(contentSectionSchema)
+    .max(50, 'A project can include at most 50 sections.')
+    .superRefine((sections, ctx) => {
+      // One named section per kind (the editor already prevents duplicates;
+      // the schema now agrees instead of accepting 50 copies of "problem").
+      const seen = new Set();
+      sections.forEach((section, index) => {
+        if (!section.kind) return;
+        if (seen.has(section.kind)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Duplicate "${section.kind}" section`,
+            path: [index, 'kind'],
+          });
+        }
+        seen.add(section.kind);
+      });
+    })
+    .optional()
+    .default([]),
   client: z
     .string()
     .max(100, "Client name must be less than 100 characters")
@@ -59,10 +89,6 @@ export const projectSchema = z.object({
     .optional()
     .nullable()
     .or(z.literal("")),
-  status: z
-    .enum(["draft", "in-progress", "completed", "archived"])
-    .default("draft")
-    .optional(),
   publishing_status: z
     .enum(["draft", "in_progress", "published", "archived"])
     .default("draft"),
@@ -105,24 +131,6 @@ export const projectCreateSchema = projectSchema.extend({
 
 export const projectUpdateSchema = projectSchema.partial();
 
-// ==================== CONTACT FORM SCHEMA ====================
-
-export const contactFormSchema = z.object({
-  name: z
-    .string()
-    .min(2, "Name must be at least 2 characters")
-    .max(100, "Name must be less than 100 characters"),
-  email: z.string().email("Please enter a valid email address"),
-  subject: z
-    .string()
-    .min(5, "Subject must be at least 5 characters")
-    .max(200, "Subject must be less than 200 characters"),
-  message: z
-    .string()
-    .min(20, "Message must be at least 20 characters")
-    .max(5000, "Message must be less than 5000 characters"),
-});
-
 // ==================== AUTH SCHEMAS ====================
 
 export const loginSchema = z.object({
@@ -131,39 +139,6 @@ export const loginSchema = z.object({
 });
 
 // Public sign-up is disabled. Accounts are created in the Supabase dashboard.
-
-// ==================== SKILL SCHEMAS ====================
-
-export const skillSchema = z.object({
-  name: z
-    .string()
-    .min(1, "Skill name is required")
-    .max(50, "Skill name must be less than 50 characters"),
-  level: z.number().min(0).max(100).optional().default(50),
-  icon: z.string().optional().nullable(),
-});
-
-export const skillCategorySchema = z.object({
-  key: z
-    .string()
-    .min(1, "Category key is required")
-    .regex(/^[a-z0-9-]+$/, "Key must be lowercase with hyphens"),
-  title: z.string().min(1, "Category title is required").max(100),
-  icon: z.string().optional().nullable(),
-  color: z.string().optional().nullable(),
-});
-
-// ==================== SETTINGS SCHEMA ====================
-
-export const profileSettingsSchema = z.object({
-  full_name: z.string().max(100).optional().nullable(),
-  title: z.string().max(100).optional().nullable(),
-  tagline: z.string().max(200).optional().nullable(),
-  bio: z.string().max(2000).optional().nullable(),
-  email: z.string().email().optional().nullable().or(z.literal("")),
-  phone: z.string().max(20).optional().nullable(),
-  location: z.string().max(100).optional().nullable(),
-});
 
 // ==================== VALIDATION HELPERS ====================
 

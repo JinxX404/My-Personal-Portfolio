@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { detectPlatform } from './socialPlatforms.mjs';
 import { whatsappNumber, whatsappUrl } from './whatsapp.mjs';
 import { isMissingTableError, prepareServices } from './services.mjs';
@@ -118,4 +119,52 @@ test('migration 013 drops only the unused FAQ, price, and contact columns', asyn
   assert.ok(sql.includes('add column if not exists role_ar'));
   assert.ok(!/drop table if exists public\.services\b/.test(sql));
   assert.ok(!/drop column if exists phone\b/.test(sql));
+});
+
+test('migration 017 requires AAL2 in is_admin() when a verified MFA factor exists', async () => {
+  const sql = (await readFile(new URL('../../supabase/migrations/017_mfa_aal2_rls.sql', import.meta.url), 'utf8'))
+    .split('\n').filter((line) => !line.trim().startsWith('--')).join('\n').toLowerCase();
+  assert.ok(sql.includes('create or replace function public.is_admin()'));
+  assert.ok(sql.includes('security definer'), 'owner reads auth.mfa_factors, callers cannot');
+  // Membership check from 006/014 is preserved.
+  assert.ok(sql.includes('from public.admin_users'));
+  assert.ok(sql.includes("auth.jwt() -> 'app_metadata' ->> 'is_admin'"));
+  // AAL2 required only when a verified factor exists (mirrors the UI
+  // and Netlify verifyAdmin gates; factor-less admins are not locked out).
+  assert.ok(sql.includes("coalesce(auth.jwt() ->> 'aal', '') = 'aal2'"));
+  assert.ok(sql.includes('from auth.mfa_factors'));
+  assert.ok(sql.includes("status = 'verified'"));
+  // One function redefinition only: no policy/table churn.
+  assert.ok(!/create policy|drop policy|drop table|alter table/.test(sql));
+});
+
+test('migration 019 captures DB drift and 009 defines its trigger function', () => {
+  const m009 = readFileSync(new URL('../../supabase/migrations/009_services_faq.sql', import.meta.url), 'utf8');
+  assert.ok(
+    m009.indexOf('create or replace function public.update_updated_at_column()')
+      < m009.indexOf('create trigger update_services_updated_at'),
+    '009 defines the trigger function before using it',
+  );
+  const m017 = readFileSync(new URL('../../supabase/migrations/019_db_drift_capture.sql', import.meta.url), 'utf8');
+  for (const needle of [
+    'add column if not exists project_type',
+    'add column if not exists start_date',
+    'add column if not exists end_date',
+    'update_projects_updated_at',
+    'update_portfolio_settings_updated_at',
+    'revoke execute on function public.is_admin() from anon',
+    'drop table if exists public.faqs',
+    'drop table if exists public.tech_stack',
+  ]) assert.ok(m017.includes(needle), needle);
+});
+
+test('.env.example documents every environment variable the code reads', () => {
+  const example = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8');
+  for (const name of [
+    'VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_TURNSTILE_SITE_KEY',
+    'TURNSTILE_SECRET_KEY', 'SUPABASE_URL', 'SUPABASE_ANON_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'ALERT_EMAIL_TO', 'ALERT_EMAIL_FROM',
+    'GA_MEASUREMENT_ID', 'GA_API_SECRET', 'GA_PROPERTY_ID', 'GA_SERVICE_ACCOUNT_JSON',
+    'SEARCH_CONSOLE_SITE_URL',
+  ]) assert.match(example, new RegExp(`^${name}=`, 'm'), name);
 });

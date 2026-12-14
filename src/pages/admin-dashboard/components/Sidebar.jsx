@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from 'context/ThemeContext';
 import { countNewMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
+import { useAuth } from 'context/AuthContext';
 
 const NAV_ITEMS = [
   { name: 'Overview', path: '/admin', exact: true },
@@ -15,7 +16,15 @@ const NAV_ITEMS = [
 
 const Sidebar = ({ isOpen, onClose }) => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+
+  const handleSignOut = async () => {
+    // Local scope: end this browser's session only, not every device.
+    await signOut({ scope: 'local' });
+    navigate('/login', { replace: true });
+  };
   const [newMessages, setNewMessages] = useState(0);
 
   useEffect(() => {
@@ -39,7 +48,7 @@ const Sidebar = ({ isOpen, onClose }) => {
   };
 
   return (
-    <aside className={`a-rail ${isOpen ? 'is-open' : ''}`} aria-label="Admin navigation">
+    <aside id="admin-nav" className={`a-rail ${isOpen ? 'is-open' : ''}`} aria-label="Admin navigation">
       <div>
         <div className="a-rail-brand">
           <Link to="/admin" onClick={onClose} className="no-underline">
@@ -65,6 +74,7 @@ const Sidebar = ({ isOpen, onClose }) => {
                 to={item.path}
                 onClick={onClose}
                 className={`a-nav-link ${active ? 'is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
               >
                 <span>{item.name}</span>
                 {item.hasBadge && newMessages > 0 && (
@@ -97,6 +107,14 @@ const Sidebar = ({ isOpen, onClose }) => {
           <span>View Site</span>
           <span aria-hidden="true">↗</span>
         </a>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="a-btn a-btn-ghost w-full justify-between !px-2"
+        >
+          <span>Sign out</span>
+          <span aria-hidden="true">→</span>
+        </button>
       </div>
     </aside>
   );

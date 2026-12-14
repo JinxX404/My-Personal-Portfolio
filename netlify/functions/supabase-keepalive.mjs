@@ -1,7 +1,7 @@
 // Daily read against Supabase so the free-tier project is not paused for inactivity.
-// netlify.toml is gitignored in this repo, so the schedule lives on this function.
+// The schedule lives on this function (export const config below).
 
-const SETTINGS_PATH = '/rest/v1/portfolio_settings?select=*&limit=1';
+const SETTINGS_PATH = '/rest/v1/portfolio_settings?select=id&order=updated_at.desc&limit=1';
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -34,6 +34,7 @@ export default async () => {
   try {
     response = await fetch(`${supabaseUrl}${SETTINGS_PATH}`, {
       method: 'GET',
+      signal: AbortSignal.timeout(10000),
       headers: {
         apikey: anonKey,
         Authorization: `Bearer ${anonKey}`,
@@ -52,7 +53,11 @@ export default async () => {
     return json({ ok: false, status: response.status }, 502);
   }
 
-  await response.arrayBuffer().catch(() => {});
+  const rows = await response.json().catch(() => null);
+  if (!Array.isArray(rows) || rows.length === 0) {
+    console.error('Supabase keepalive failed: settings row missing');
+    return json({ ok: false, error: 'settings_missing' }, 502);
+  }
   console.log(`Supabase keepalive succeeded: HTTP ${response.status}`);
   return json({ ok: true, status: response.status }, 200);
 };

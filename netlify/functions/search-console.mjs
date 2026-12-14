@@ -31,7 +31,7 @@ function readEnv(name) {
 
 const jsonResponse = (status, body) => new Response(JSON.stringify(body), {
   status,
-  headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(status === 405 ? { Allow: 'GET' } : {}) },
 });
 
 const num = (value) => {

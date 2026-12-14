@@ -25,8 +25,12 @@ export default defineConfig({
   },
   plugins: [tsconfigPaths(), react()],
   server: {
-    port: "4028",
-    host: "0.0.0.0",
+    port: 4028,
+    // No host: bind localhost only (Vite default). host: "0.0.0.0"
+    // exposed the dev server to the whole LAN, which is the
+    // precondition for the Vite dev-server advisories in issue #133
+    // (incl. CVE-2026-140097 against network-exposed dev servers).
+    // Pass --host explicitly for a one-off LAN test, never by default.
     strictPort: true
   }
 });

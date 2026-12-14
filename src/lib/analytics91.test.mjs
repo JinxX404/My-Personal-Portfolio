@@ -97,7 +97,7 @@ test('review hardening: dangerous hrefs, query strings, wa.me numbers dropped', 
     { event_type: 'custom', event_name: 'generate_lead', path: '/' },
   ]);
   assert.equal(rows[0].path, '/projects');
-  assert.equal(rows[0].referrer, 'https://google.com/search');
+  assert.equal(rows[0].referrer, 'https://google.com', 'referrer origin only (#147)');
   assert.equal(rows[0].element.href, undefined);
   assert.equal(rows[1].event_name, 'generate_lead');
   const stats = aggregateEvents([

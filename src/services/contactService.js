@@ -1,71 +1,33 @@
-import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
-import { turnstileSiteKey } from '../components/TurnstileField';
-
-const toRow = (data) => ({
-  name: data.name,
-  email: data.email,
-  phone: data.phone || null,
-  subject: data.subject,
-  message: data.message,
-});
-
-async function insertContact(data) {
-  // Do not chain .select(). Anon may INSERT but cannot SELECT the new row,
-  // so returning the representation fails the whole request under RLS.
-  const supabase = await getSupabase();
-  const { error } = await supabase.from('contact_submissions').insert([toRow(data)]);
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  return { success: true };
-}
-
+// The contact form posts to the contact-submit Netlify function, which is
+// the only writer of contact_submissions (#126). There is deliberately no
+// direct-insert fallback: anon INSERT was dropped in migration 018, and a
+// browser-side insert would bypass the function's origin check, rate
+// limit, Turnstile check and email alert.
 export const submitContactForm = async (data) => {
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: 'Supabase not configured' };
-  }
-
-  // The function saves the message and sends the email alert. Local Vite has
-  // no functions runtime (404) and an unconfigured site answers 503
-  // not_configured: both fall back to the direct insert so the form still sends.
-  // (Before Phase 5 the function was used only when a captcha was configured.)
+  let response;
   try {
-    const response = await fetch('/.netlify/functions/contact-submit', {
+    response = await fetch('/.netlify/functions/contact-submit', {
       method: 'POST',
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         ...data,
         turnstileToken: data.turnstileToken || '',
       }),
     });
-
-    if (response.ok) {
-      return { success: true };
-    }
-
-    const payload = await response.json().catch(() => ({}));
-    const fallBack =
-      response.status === 404 ||
-      (response.status === 503 && payload.code === 'not_configured') ||
-      // The function could not save (e.g. a wrong key in Netlify): nothing was stored, try directly.
-      (response.status === 502 && payload.code === 'insert_failed') ||
-      // Captcha secret set on the server but no site key in this build: same as before this change.
-      (payload.code === 'captcha_required' && !turnstileSiteKey());
-    if (!fallBack) {
-      return {
-        success: false,
-        error: payload.error || 'Failed to send message. Please try again.',
-      };
-    }
   } catch {
-    // Network failure to the function: try the direct insert below.
+    // Timeout/network failure is ambiguous: the function may already have
+    // saved the message; report failure and let the visitor retry.
+    return { success: false, error: 'Network error. Please check your connection and try again.' };
   }
 
-  try {
-    return await insertContact(data);
-  } catch (error) {
-    return { success: false, error: error.message };
+  if (response.ok) {
+    return { success: true };
   }
+
+  const payload = await response.json().catch(() => ({}));
+  return {
+    success: false,
+    error: payload.error || 'Failed to send message. Please try again.',
+  };
 };

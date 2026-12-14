@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { aggregateEvents, cairoDayStartMs, classifySource, scrubProjectIds } from './analyticsAggregate.mjs';
 import { cleanText, sanitizeHref, stripPhones } from './collector.js';
-import { cleanGaParams, createGaViewQueue } from './analytics.js';
+import { cleanGaParams, cleanUtmQuery, createGaViewQueue } from './analytics.js';
 import { createRateLimiter, sanitizeEvents } from '../../netlify/functions/track.mjs';
 import { summarizeGaReports } from '../../netlify/functions/ga-history.mjs';
 
@@ -159,4 +159,28 @@ test('unlimited R11: ShareList destructures totalProp; label maps keep totals', 
   const shareSig = dash.match(/const ShareList = \(\{[^}]*\}\)/)[0];
   assert.ok(shareSig.includes('total: totalProp'), 'ShareList must destructure totalProp');
   assert.ok(dash.includes('withListTotal(items,'), 'label maps preserve panel totals');
+});
+
+test('issue #123: cleanUtmQuery keeps only cleaned UTM tags for GA page_location', async () => {
+  assert.equal(cleanUtmQuery('/'), '');
+  assert.equal(cleanUtmQuery('/projects'), '');
+  assert.equal(cleanUtmQuery('/projects?x=1&token=secret'), '');
+  assert.equal(
+    cleanUtmQuery('/?utm_source=linkedin&utm_medium=social&email=a%40b.com&x=1'),
+    '?utm_source=linkedin&utm_medium=social',
+  );
+  assert.equal(cleanUtmQuery('/?utm_campaign=a%40b.com'), '', 'email-shaped tag dropped');
+  assert.equal(cleanUtmQuery('/?utm_source=%2B201012345678'), '', 'phone-shaped tag dropped');
+  assert.equal(
+    cleanUtmQuery('/ar/?utm_source=live-verify-20261212#section'),
+    '?utm_source=live-verify-20261212',
+    'dated tags survive, fragment dropped',
+  );
+  assert.equal(cleanUtmQuery(null), '');
+  assert.equal(cleanUtmQuery(undefined), '');
+  // The P0 was a call with no definition/import; pin the wiring.
+  const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
+  assert.match(layout, /import \{[^}]*cleanUtmQuery[^}]*\} from 'lib\/analytics\.js'/s,
+    'Layout must import cleanUtmQuery');
+  assert.equal((layout.match(/cleanUtmQuery\(/g) || []).length, 3, 'three page_view call sites');
 });

@@ -6,16 +6,13 @@ import { listMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
 import { useSkills } from 'context/SkillsContext';
 import { fetchAllServices } from 'services/servicesService';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
+import { formatAdminDay } from 'lib/adminTime.mjs';
 
 import RecentActivity from './components/RecentActivity';
 import ContentChecklist from './components/ContentChecklist';
 import ArabicChecklist, { arabicGaps } from './components/ArabicChecklist';
 
-const formatDay = (value) => {
-  const date = value ? new Date(value) : null;
-  if (!date || Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
-};
+const formatDay = formatAdminDay; // Africa/Cairo, like analytics
 
 const STATUS_LABELS = {
   published: 'Published',
@@ -58,9 +55,10 @@ const AdminDashboard = () => {
   }, []);
 
   const metrics = useMemo(() => ({
-    published: projects.filter((p) => p.publishing_status === 'published').length,
+    // "Live" = publicly listed: published or in progress, not private.
+    published: projects.filter((p) => (p.publishing_status === 'published' || p.publishing_status === 'in_progress') && p.visibility !== 'private').length,
     drafts: projects.filter((p) => p.publishing_status === 'draft').length,
-    featured: projects.filter((p) => p.featured && p.publishing_status === 'published').length,
+    featured: projects.filter((p) => p.featured && (p.publishing_status === 'published' || p.publishing_status === 'in_progress') && p.visibility !== 'private').length,
     newMessages: messages.filter((m) => (m.status || 'new') === 'new').length,
     servicesLive: services.filter((s) => s.published).length,
   }), [projects, messages, services]);

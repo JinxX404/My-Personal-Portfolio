@@ -34,6 +34,8 @@ const AdminLayout = ({ children }) => {
               onClick={() => setSidebarOpen(true)}
               className="a-btn a-btn-ghost !px-2"
               aria-label="Open navigation"
+              aria-expanded={sidebarOpen}
+              aria-controls="admin-nav"
             >
               <Icon name="Menu" size={18} />
               <span>Menu</span>

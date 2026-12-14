@@ -98,7 +98,7 @@ const StackMap = ({ nodes, edges, label }) => {
   };
 
   return (
-    <figure className="d-map map" ref={wrapRef} aria-label={label}>
+    <figure className="d-map map" ref={wrapRef} role="group" aria-label={label}>
       <svg aria-hidden="true">
         {(edges || []).map(([from, to]) => {
           const a = spots[from];

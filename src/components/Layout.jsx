@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
 import ConsentBanner from "components/style-d/ConsentBanner";
-import { consentFromStorageEvent, readConsent, shouldLoadAnalytics, storeConsent } from 'lib/privacy.mjs';
+import { consentFromStorageEvent, readConsent, shouldLoadAnalytics, storeConsent, syncConsentCookie } from 'lib/privacy.mjs';
 import { ContactProvider } from 'components/style-d/ContactPanel';
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
@@ -22,6 +22,7 @@ import {
 } from 'lib/pageMeta';
 import { pick } from 'i18n/content.mjs';
 import {
+  cleanUtmQuery,
   createGaViewQueue,
   flushPendingGaEvents,
   setGaEnabled,
@@ -41,7 +42,7 @@ const Layout = ({ children }) => {
   const location = useLocation();
   const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
   const pageMeta = usePageMetaOverride();
-  const { t, lang } = useI18n();
+  const { t, lang, lp } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
   const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : t(routeMeta.page));
   const pageDescription = pageMeta?.override?.description || t(routeMeta.description);
@@ -107,6 +108,11 @@ const Layout = ({ children }) => {
   // re-runs the gate effect below, which stops or resumes GA and the
   // own collector mid-session. The banner itself only asks when no
   // choice is stored; this is the revocation path.
+  // Mirror the choice to a cookie so the server-side /cv counter can
+  // honour it; also covers choices stored before the cookie existed and
+  // revocations arriving from another tab.
+  useEffect(() => { syncConsentCookie(consent); }, [consent]);
+
   useEffect(() => {
     const onStorage = (event) => {
       const { changed, consent: nextConsent } = consentFromStorageEvent(event);
@@ -237,12 +243,13 @@ const Layout = ({ children }) => {
         window.dataLayer = window.dataLayer || [];
         window.gtag = function gtag() { window.dataLayer.push(arguments); };
         window.gtag('js', new Date());
+        window.gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' });
         window.gtag('consent', 'update', { analytics_storage: 'granted' });
         gaConsentRef.current = `granted:${gaId}`;
         // The initial page view comes from enhanced measurement, not
         // config, and SPA views come from the effect below, not gtag's
         // history listener.
-        window.gtag('config', gaId, { send_page_view: false });
+        window.gtag('config', gaId, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
         if ('requestIdleCallback' in window) {
           window.requestIdleCallback(loadTag, { timeout: 3000 });
         } else {
@@ -322,6 +329,7 @@ const Layout = ({ children }) => {
     '/admin',
     '/login',
     '/forgot-password',
+    '/reset-password',
     '/admin-dashboard',
     '/project-manager',
     '/skills-manager',
@@ -354,17 +362,21 @@ const Layout = ({ children }) => {
         <meta name="description" content={siteDescription} />
         <meta property="og:title" content={siteTitle} />
         <meta property="og:description" content={siteDescription} />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content={pageMeta?.override?.type || 'website'} />
         <meta property="og:url" content={pageUrl} />
         <meta property="og:locale" content={lang === 'ar' ? 'ar_EG' : 'en_US'} />
         {alternates.length > 0 && (
           <meta property="og:locale:alternate" content={lang === 'ar' ? 'en_US' : 'ar_EG'} />
         )}
         <meta property="og:image" content={ogImage} />
+        {pageMeta?.override?.imageIsShare && <meta property="og:image:width" content="1200" />}
+        {pageMeta?.override?.imageIsShare && <meta property="og:image:height" content="630" />}
+        <meta property="og:image:alt" content={pageMeta?.override?.imageAlt || siteTitle} />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={siteTitle} />
         <meta name="twitter:description" content={siteDescription} />
         <meta name="twitter:image" content={ogImage} />
+        <meta name="twitter:image:alt" content={siteTitle} />
         {twitterHandle && <meta name="twitter:creator" content={twitterHandle} />}
         {googleVerification && <meta name="google-site-verification" content={googleVerification} />}
         {noindex ? <meta name="robots" content="noindex, nofollow" /> : <link rel="canonical" href={pageUrl} />}
@@ -398,6 +410,9 @@ const Layout = ({ children }) => {
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
+          <footer className="d-foot">
+            <Link to={lp('/privacy')}>{t('nav.privacy')}</Link>
+          </footer>
           {consentRequired && !analyticsOff && consent === null && (
             <ConsentBanner onChoice={onConsentChoice} />
           )}

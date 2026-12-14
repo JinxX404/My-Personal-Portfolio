@@ -52,9 +52,9 @@ test('geo: context wins per field, header fills the rest, UTF-8 cities survive',
 });
 
 test('geo: accept-language region fallback, garbage tolerated', () => {
-  assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'ar-EG,ar;q=0.9,en;q=0.8' })), { country: 'EG' });
-  assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'en,ar-SA;q=0.9' })), { country: 'SA' });
-  assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'zh-Hant-TW' })), { country: 'TW' });
+  assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'ar-EG,ar;q=0.9,en;q=0.8' })), {}, 'language region is not country (#147)');
+  assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'en,ar-SA;q=0.9' })), {});
+  assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'zh-Hant-TW' })), {});
   assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'es-419' })), {});
   assert.deepEqual(parseGeo(new Headers({ 'accept-language': 'ar' })), {});
   assert.deepEqual(parseGeo(new Headers()), {});
@@ -189,7 +189,7 @@ test('clientIpHash: stable per IP/day, rotates daily, never contains the IP', ()
   const hash = clientIpHash(headers, undefined, day1);
   assert.equal(hash, clientIpHash(headers, undefined, new Date('2026-12-12T23:00:00Z')));
   assert.notEqual(hash, clientIpHash(headers, undefined, new Date('2026-12-13T10:00:00Z')));
-  assert.ok(!hash.includes('203'));
+  assert.match(hash, /^[0-9a-f]{32}$/); assert.ok(!hash.includes('203.0.113.7'));
   // context.ip and x-forwarded-for first hop agree with the Netlify header.
   assert.equal(hash, clientIpHash(new Headers(), { ip: '203.0.113.7' }, day1));
   assert.equal(

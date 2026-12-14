@@ -12,7 +12,7 @@ const ConsentBanner = ({ onChoice }) => {
   return (
     <div
       role="dialog"
-      aria-label={t('consent.privacyLink')}
+      aria-label={t('consent.label')}
       style={{
         position: 'fixed',
         insetInline: 0,

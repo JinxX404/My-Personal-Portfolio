@@ -461,9 +461,14 @@ const ProjectLeaderboard = ({ projects = [], titlesById, resetKey = '' }) => {
 
 // Contact form funnel (#104). Sessions per step; leads recorded before
 // form_start shipped show as sent with no started base.
-const ContactFunnel = ({ funnel }) => {
+const ContactFunnel = ({ funnel, titlesById }) => {
   const steps = funnel?.steps || [];
   const max = Math.max(1, ...steps.map((s) => s.sessions));
+  const fields = (funnel?.fields || []).map((f) => ({
+    ...f,
+    field: scrubProjectIds(String(f.field ?? ''), titlesById),
+  }));
+  const { page, setPage, totalPages, pageItems } = usePagination(fields, PANEL_PAGE_SIZE, fields.length);
   return (
     <div className="an-panel">
       <p className="an-panel-title">
@@ -493,10 +498,15 @@ const ContactFunnel = ({ funnel }) => {
       <p className="an-tile-hint">
         {num(funnel?.validationFailed?.sessions ?? 0)} sessions hit validation errors ·{' '}
         {num(funnel?.submitFailed?.sessions ?? 0)} sessions had a failed send
-        {(funnel?.fields || []).length
-          ? ` · fields touched: ${funnel.fields.map((f) => `${f.field} ${f.sessions}`).join(' · ')}`
-          : ''}
       </p>
+      {fields.length ? (
+        <>
+          <p className="an-tile-hint">
+            Fields touched: {pageItems.map((f) => `${f.field} ${num(f.sessions)}`).join(' · ')}
+          </p>
+          <Pager page={page} totalPages={totalPages} onPage={setPage} label="Funnel fields pages" />
+        </>
+      ) : null}
       <p className="an-tile-hint">
         New leads also email you via Resend when RESEND_API_KEY, ALERT_EMAIL_TO
         and ALERT_EMAIL_FROM are set in Netlify; every message is in Messages.
@@ -564,6 +574,7 @@ const GaHistorySection = ({ titlesById }) => {
       {state.error && data ? <p className="an-tile-hint" role="alert">Refresh failed: {state.error} Showing previous data.</p> : null}
       {data?.stale ? <p className="an-tile-hint" role="alert">Google Analytics data is stale (last fetched {formatWhen(data.fetchedAt)}).</p> : null}
       {Array.isArray(data?.warnings) && data.warnings.length ? <p className="an-tile-hint" role="alert">Some GA panels could not load: {data.warnings.join(', ')}.</p> : null}
+      {data?.totals?.truncated ? <p className="an-tile-hint" role="alert">Some GA breakdowns hit their row cap (top 250 pages/sources/countries/devices, top 100 events), so those panels show only the top rows and their percentages use the shown rows as the total.</p> : null}
       {state.status === 'unconfigured' ? (
         <AdminEmpty
           title="Google Analytics history not connected yet"
@@ -753,10 +764,17 @@ const AnalyticsManager = () => {
       const loadTitles = async () => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           try {
-            const { data, error: titlesError } = await supabase
-              .from('projects').select('id,title,title_ar');
-            if (!titlesError && Array.isArray(data)) {
-              return new Map(data.map((p) => [p.id, p.title || p.title_ar || '']));
+            const rows = [];
+            let titlesError = null;
+            for (let from = 0; ; from += 1000) {
+              const page = await supabase
+                .from('projects').select('id,title,title_ar').range(from, from + 999);
+              if (page.error) { titlesError = page.error; break; }
+              rows.push(...(page.data || []));
+              if (!page.data || page.data.length < 1000) break;
+            }
+            if (!titlesError) {
+              return new Map(rows.map((p) => [p.id, p.title || p.title_ar || '']));
             }
           } catch { /* retry below */ }
           if (attempt < 2) await new Promise((resolve) => { setTimeout(resolve, 400 * (attempt + 1)); });
@@ -846,6 +864,8 @@ const AnalyticsManager = () => {
       generatedAt: new Date().toISOString(),
       scrub: (text) => scrubProjectIds(text, titlesById),
       projectLabel: (id) => projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, ''),
+      truncated,
+      maxRows: MAX_ROWS,
     });
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
@@ -853,7 +873,7 @@ const AnalyticsManager = () => {
     link.download = analyticsCsvFilename(range);
     link.click();
     URL.revokeObjectURL(url);
-  }, [stats, activeRange.days, range, titlesById]);
+  }, [stats, activeRange.days, range, titlesById, truncated]);
   const scroll50 = stats.scrollDepth.find((s) => s.threshold === 50);
   const prevScroll50 = prev?.scrollDepth.find((s) => s.threshold === 50);
   const rangeLabel = activeRange.days === 1 ? 'Today'
@@ -919,7 +939,7 @@ const AnalyticsManager = () => {
 
           <div className="an-bento">
             <Tile
-              label="Bounce" value={`${stats.bounceRate}%`} hint="sessions not engaged"
+              label="Bounce" value={stats.bounceRate == null ? '—' : `${stats.bounceRate}%`} hint="sessions not engaged"
               delta={prev && prev.sessions > 0 ? <Delta current={stats.bounceRate} previous={prev.bounceRate} invert suffix="pp vs previous" points /> : null}
             />
             <Tile
@@ -990,7 +1010,7 @@ const AnalyticsManager = () => {
 
           <div className="an-grid">
             <ProjectLeaderboard projects={stats.projectLeaderboard} titlesById={titlesById} resetKey={range} />
-            <ContactFunnel funnel={stats.contactFunnel} />
+            <ContactFunnel funnel={stats.contactFunnel} titlesById={titlesById} />
           </div>
 
           <div className="an-grid">

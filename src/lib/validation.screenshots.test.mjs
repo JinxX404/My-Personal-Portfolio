@@ -38,7 +38,7 @@ test('a named case-study section validates without a title, a custom one does no
   const custom = { title: '', content: 'Some text.' };
   assert.equal(validate(projectCreateSchema, { ...project, content_sections: [custom] }).success, false);
   const emptyKind = { kind: 'result', content: '  ' };
-  assert.equal(validate(projectCreateSchema, { ...project, content_sections: [emptyKind] }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, content_sections: [emptyKind] }).success, true);
   const badKind = { kind: 'teamwork', title: 'Team', content: 'We did it.' };
   assert.equal(validate(projectCreateSchema, { ...project, content_sections: [badKind] }).success, false);
 });
@@ -51,4 +51,27 @@ test('screenshot validation stays compatible with older payloads', () => {
     true
   );
   assert.equal(validate(projectUpdateSchema, { publishing_status: 'published' }).success, true);
+});
+
+test('empty and Arabic-only sections do not block saving (#132)', () => {
+  const ok = (sections) =>
+    validate(projectCreateSchema, { ...project, content_sections: sections }).success;
+  assert.equal(ok([{ kind: 'problem', content: '', content_ar: '' }]), true);
+  assert.equal(ok([{ kind: 'problem', content: '', content_ar: 'المشكلة بالعربية' }]), true);
+  assert.equal(ok([{ title: '', title_ar: 'عنوان', content: '', content_ar: 'محتوى' }]), true);
+  assert.equal(ok([{ title: 'Overview', content: '', content_ar: 'محتوى' }]), true);
+  assert.equal(ok([{ title: '', title_ar: '', content: '', content_ar: '' }]), true);
+  assert.equal(ok([{ title: 'Draft heading', content: '', content_ar: '' }]), true);
+  // A custom body with no title in either language is still rejected.
+  assert.equal(ok([{ title: '', title_ar: '', content: 'Body', content_ar: '' }]), false);
+  assert.equal(ok([{ title: '', title_ar: '', content: '', content_ar: 'محتوى' }]), false);
+});
+
+test('section count, length and duplicate named kinds are capped (#132)', () => {
+  const ok = (sections) =>
+    validate(projectCreateSchema, { ...project, content_sections: sections }).success;
+  assert.equal(ok([{ kind: 'problem', content: 'a' }, { kind: 'problem', content: 'b' }]), false);
+  assert.equal(ok(Array.from({ length: 51 }, () => ({ title: 'T', content: 'C' }))), false);
+  assert.equal(ok([{ title: 'T', content: 'x'.repeat(50001) }]), false);
+  assert.equal(ok([{ title: 'T', content_ar: 'x'.repeat(50001), title_ar: 'ع' }]), false);
 });

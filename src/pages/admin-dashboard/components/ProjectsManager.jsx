@@ -118,11 +118,10 @@ const ProjectsManager = () => {
       />
 
       {/* Primary View Tabs */}
-      <div className="a-tabs" role="tablist">
+      <div className="a-tabs" role="group">
         <button
           type="button"
-          role="tab"
-          aria-selected={view === 'list'}
+          aria-pressed={view === 'list'}
           onClick={() => setView('list')}
           className={`a-tab ${view === 'list' ? 'is-active' : ''}`}
         >
@@ -131,8 +130,7 @@ const ProjectsManager = () => {
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={view === 'placement'}
+          aria-pressed={view === 'placement'}
           onClick={() => setView('placement')}
           className={`a-tab ${view === 'placement' ? 'is-active' : ''}`}
         >
@@ -157,6 +155,7 @@ const ProjectsManager = () => {
                   key={opt.key}
                   type="button"
                   onClick={() => setFilter(opt.key)}
+                  aria-pressed={filter === opt.key}
                   className={filter === opt.key ? 'is-active' : ''}
                 >
                   {opt.label}

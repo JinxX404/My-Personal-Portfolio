@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { usePortfolioSettings } from '../../../context/PortfolioSettingsContext';
 import { useToast } from '../../../context/ToastContext';
@@ -10,6 +10,7 @@ import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
 import SecuritySettingsTab from './settings-tabs/SecuritySettingsTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
+import { syncSettingsSlices } from '../../../lib/adminSave.mjs';
 
 const TABS = [
   { id: 'profile', label: 'Profile', slice: 'profile', placement: '/about-story', placementLabel: 'ABOUT & HOME', bilingual: true },
@@ -51,12 +52,36 @@ const SettingsManager = () => {
     }
   }, [location.state?.tab]);
 
+  // Last server values each slice was synced from. When settings change
+  // (e.g. saving one tab), only clean slices follow the server — unsaved
+  // edits in the other tabs are preserved instead of discarded.
+  const syncedRef = useRef({
+    profile: settings.profile,
+    social_links: settings.social_links,
+    site_settings: settings.site_settings,
+    seo_settings: settings.seo_settings,
+    career_data: settings.career_data || { timeline: [] },
+  });
+  const localRef = useRef(null);
+  localRef.current = {
+    profile: profileSettings,
+    social_links: socialLinks,
+    site_settings: siteSettings,
+    seo_settings: seoSettings,
+    career_data: careerData,
+  };
+
   useEffect(() => {
-    setProfileSettings(settings.profile);
-    setSocialLinks(settings.social_links);
-    setSiteSettings(settings.site_settings);
-    setSeoSettings(settings.seo_settings);
-    setCareerData(settings.career_data || { timeline: [] });
+    const { slices, synced } = syncSettingsSlices(localRef.current, syncedRef.current, {
+      ...settings,
+      career_data: settings.career_data || { timeline: [] },
+    });
+    syncedRef.current = synced;
+    setProfileSettings(slices.profile);
+    setSocialLinks(slices.social_links);
+    setSiteSettings(slices.site_settings);
+    setSeoSettings(slices.seo_settings);
+    setCareerData(slices.career_data || { timeline: [] });
   }, [settings]);
 
   const missingByTab = {
@@ -79,16 +104,9 @@ const SettingsManager = () => {
         career: { career_data: careerData },
       };
 
-      const result = await updateSettings({
-        ...settings,
-        ...(payloadByTab[activeTab] || {
-          profile: profileSettings,
-          social_links: socialLinks,
-          site_settings: siteSettings,
-          seo_settings: seoSettings,
-          career_data: careerData,
-        }),
-      });
+      // Only the active tab's slice is written; the other slices keep
+      // whatever is newest in the database (and their unsaved local edits).
+      const result = await updateSettings(payloadByTab[activeTab] || {});
 
       if (!result.success) throw new Error(result.error);
 
@@ -107,6 +125,13 @@ const SettingsManager = () => {
   };
 
   const handleConfirmReset = () => {
+    syncedRef.current = {
+      profile: settings.profile,
+      social_links: settings.social_links,
+      site_settings: settings.site_settings,
+      seo_settings: settings.seo_settings,
+      career_data: settings.career_data || { timeline: [] },
+    };
     setProfileSettings(settings.profile);
     setSocialLinks(settings.social_links);
     setSiteSettings(settings.site_settings);
@@ -135,6 +160,7 @@ const SettingsManager = () => {
                     key={opt.id}
                     type="button"
                     onClick={() => setLangMode(opt.id)}
+                    aria-pressed={langMode === opt.id}
                     className={langMode === opt.id ? 'is-active' : ''}
                   >
                     {opt.label}
@@ -165,7 +191,7 @@ const SettingsManager = () => {
         }
       />
 
-      <div className="a-tabs" role="tablist" aria-label="Settings sections">
+      <div className="a-tabs" role="group" aria-label="Settings sections">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           const missing = missingByTab[tab.id] || 0;
@@ -173,8 +199,7 @@ const SettingsManager = () => {
             <button
               key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={isActive}
+              aria-pressed={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={`a-tab ${isActive ? 'is-active' : ''}`}
             >

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
 import { createPageViewTracker, fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { readConsent, shouldLoadAnalytics, storeConsent } from './privacy.mjs';
@@ -118,7 +119,7 @@ test('page_view counts once per full load and once per SPA navigation', async ()
   const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
   // Enhanced measurement "Page loads" owns the initial view; the manual
   // effect must skip exactly that route or every full load counts twice.
-  assert.ok(layout.includes("window.gtag('config', gaId, { send_page_view: false })"), 'config sends no page view');
+  assert.ok(layout.includes("send_page_view: false"), 'config sends no page view');
   assert.ok(layout.includes('createGaViewQueue('), 'manual views queue until tag load');
   assert.ok(layout.includes('gaViewQueueRef.current.note(route)'), 'manual effect queues pre-load routes');
   assert.ok(layout.includes('page_path: location.pathname'), 'SPA views keep page_path without query variants');
@@ -282,7 +283,7 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   assert.ok(out.includes('نبذة عني | شخص تجريبي'));
   assert.ok(out.includes('<div id="root"><div id="crawler-summary"><h1>'));
   assert.ok(out.includes('<nav><a href="/ar">الرئيسية</a> <a href="/ar/projects">الأعمال</a> <a href="/ar/about-story">نبذة عني</a> <a href="/ar/privacy">الخصوصية</a></nav>'));
-  assert.ok(out.includes('<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>'));
+  assert.ok(out.includes('<noscript><p lang="ar" dir="rtl">يحتاج هذا الموقع إلى تفعيل JavaScript'), 'Arabic page gets Arabic noscript');
   assert.equal((out.match(/<h1>/g) || []).length, 1);
   assert.ok(out.includes('<link rel="icon" href="/favicon.svg"'), 'rest of head untouched');
   assert.equal(injectHead('<html><head></head></html>', buildPreview({ pathname: '/' })), null);
@@ -490,7 +491,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
   assert.equal(payload.events[0].params.page_title, 'CV download');
   // Consent state granted (owner decision #39: no banner, analytics on), or
   // consent-mode filtering can silently drop the event.
-  assert.deepEqual(payload.consent, { ad_user_data: 'GRANTED', ad_personalization: 'GRANTED' });
+  assert.deepEqual(payload.consent, { ad_user_data: 'DENIED', ad_personalization: 'DENIED' });
   // session_id: a string, per the GA docs type, or session attribution (and
   // Realtime surfacing) can silently ignore it.
   assert.equal(typeof payload.events[0].params.session_id, 'string', 'session_id is a string');
@@ -542,7 +543,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     assert.equal(JSON.parse(ping.options.body).events[0].name, 'cv_download');
     assert.equal(JSON.parse(ping.options.body).events[0].params.method, 'cv_link');
     assert.equal(typeof JSON.parse(ping.options.body).events[0].params.session_id, 'string', 'ping carries a string session_id');
-    assert.deepEqual(JSON.parse(ping.options.body).consent, { ad_user_data: 'GRANTED', ad_personalization: 'GRANTED' }, 'ping carries granted consent');
+    assert.deepEqual(JSON.parse(ping.options.body).consent, { ad_user_data: 'DENIED', ad_personalization: 'DENIED' }, 'ping carries denied ad consent (#147)');
     assert.equal(calls.filter((call) => call.url.includes('mp/collect')).length, 1, 'exactly one GA ping per /cv visit');
 
     // No CV set: 404 and no ping.
@@ -618,4 +619,32 @@ test('migration 014 fixes the advisor items it can fix, and nothing else', async
   assert.ok(code.includes('drop policy if exists "public can view portfolio assets" on storage.objects'), 'the assets bucket too');
   assert.ok(!/\bdrop table\b/.test(code) && !/\bdrop column\b/.test(code), 'no tables or columns are dropped');
   assert.ok(!/\bdelete from\b/.test(code), 'no stored rows are deleted by the migration');
+});
+
+test('Arabic 404 head is Arabic, noindex, with Arabic noscript', () => {
+  const preview = buildPreview({ pathname: '/ar/nope-xyz' });
+  assert.equal(preview.lang, 'ar');
+  assert.equal(preview.dir, 'rtl');
+  assert.equal(preview.noindex, true);
+  const html = `<html lang="en"><head>${HEAD_START}${HEAD_END}</head><body><noscript><p>EN</p></noscript><div id="root"></div></body></html>`;
+  const out = injectHead(html, preview);
+  assert.match(out, /<html lang="ar" dir="rtl">/);
+  assert.match(out, /يحتاج هذا الموقع/);
+  assert.doesNotMatch(out, /<noscript><p>EN<\/p>/);
+  // Case-variant routes resolve to not-found meta, matching the 404 status.
+  assert.equal(buildPreview({ pathname: '/PROJECTS' }).noindex, true);
+});
+
+test('theme-init, manifest and llms.txt cover privacy and language', () => {
+  const themeInit = readFileSync(new URL('../../public/theme-init.js', import.meta.url), 'utf8');
+  assert.match(themeInit, /privacy/);
+  const manifest = JSON.parse(readFileSync(new URL('../../public/manifest.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.lang, 'en');
+  assert.equal(manifest.dir, 'ltr');
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.theme_color, manifest.background_color);
+  const llms = readFileSync(new URL('../../public/llms.txt', import.meta.url), 'utf8');
+  assert.match(llms, /moatazz\.site\/privacy/);
+  assert.match(llms, /moatazz\.site\/ar\/privacy/);
+  assert.match(llms, /sitemap\.xml/);
 });

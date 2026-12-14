@@ -68,7 +68,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
                   >
                     <span className="clabel">
                       {Icon && <Icon size={17} strokeWidth={1.75} className="cicon" aria-hidden="true" />}
-                      <span>{row.label}</span>
+                      <span>{row.label}{row.href.startsWith('http') && <span className="sr-only"> {t('common.newTab')}</span>}</span>
                     </span>
                     {row.value && <bdi className="cnum" dir="ltr">{row.value}</bdi>}
                   </a>

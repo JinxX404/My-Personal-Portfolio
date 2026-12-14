@@ -204,9 +204,15 @@ export function useStyleMotion(pathname) {
       hideFollow();
       cursor?.classList.remove('big');
     };
+    let scrollFrame = 0;
     const onScroll = () => {
-      revealStuck();
       if (following || follow?.classList.contains('on')) hideFollow();
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => { // throttle to one frame (#148)
+        scrollFrame = 0;
+        revealStuck();
+        updateProgress();
+      });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('blur', onLeaveWindow);
@@ -231,10 +237,19 @@ export function useStyleMotion(pathname) {
       el.addEventListener('pointerleave', leaveMagnet);
     });
 
-    const loop = () => {
-      const y = window.scrollY;
+    const updateProgress = () => {
       const max = root.scrollHeight - window.innerHeight;
-      if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(y / max, 1) : 0})`;
+      if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(window.scrollY / max, 1) : 0})`;
+    };
+    updateProgress();
+    // Perpetual rAF only when something actually animates per frame
+    // (fine-pointer cursor/follow or hero parallax); otherwise progress
+    // is scroll-driven above and the page can go idle (#148).
+    const needsLoop = !reduce && (fine || big);
+    const loop = () => {
+      frame = 0;
+      const y = window.scrollY;
+      updateProgress();
       if (!reduce && big && hero) {
         const height = hero.offsetHeight || 1;
         const p = Math.min(Math.max(y / height, 0), 1);
@@ -263,9 +278,13 @@ export function useStyleMotion(pathname) {
         cy += (my - cy) * 0.28;
         cursor.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
       }
-      frame = requestAnimationFrame(loop);
+      if (needsLoop && !document.hidden) frame = requestAnimationFrame(loop);
     };
-    frame = requestAnimationFrame(loop);
+    if (needsLoop) frame = requestAnimationFrame(loop);
+    const onVisibility = () => {
+      if (!document.hidden && needsLoop && !frame) frame = requestAnimationFrame(loop);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     const strips = [...document.querySelectorAll('.d-strip')];
     const cleanups = [];
@@ -359,6 +378,7 @@ export function useStyleMotion(pathname) {
 
     return () => {
       cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(scheduled);
       mutations.disconnect();
       window.removeEventListener('scroll', onScroll);

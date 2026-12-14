@@ -8,6 +8,7 @@ import {
   StatusMark,
 } from 'components/admin/AdminPrimitives';
 import { useToast } from 'context/ToastContext';
+import { formatAdminWhen } from 'lib/adminTime.mjs';
 import {
   deleteMessage,
   listMessages,
@@ -20,17 +21,7 @@ const FILTERS = [
   { id: 'archived', label: 'Archived', match: (m) => m.status === 'archived' },
 ];
 
-const formatWhen = (value) => {
-  const date = value ? new Date(value) : null;
-  if (!date || Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-};
+const formatWhen = formatAdminWhen; // Africa/Cairo, like analytics
 
 const replyHref = (message) => {
   const subject = message.subject ? `Re: ${message.subject}` : 'Re: your message';
@@ -144,13 +135,12 @@ const MessagesManager = () => {
       />
 
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div className="a-tabs !mb-0 !border-b-0" role="tablist" aria-label="Message folders">
+        <div className="a-tabs !mb-0 !border-b-0" role="group" aria-label="Message folders">
           {FILTERS.map((f) => (
             <button
               key={f.id}
               type="button"
-              role="tab"
-              aria-selected={filter === f.id}
+              aria-pressed={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={`a-tab ${filter === f.id ? 'is-active' : ''}`}
             >

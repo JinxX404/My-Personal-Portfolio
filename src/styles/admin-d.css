@@ -8,6 +8,7 @@
   --mute: #5F5D58;
   --line: #CFCCC4;
   --acc: #E4471B;
+  --acc-text: #BE3510; /* AA small text on --bg; see style-d.css */
   --card: #F6F5F1;
   --a-ok: #2F6B4F;
   --a-warn: #8A5A10;
@@ -24,6 +25,7 @@ html.dark .a-site {
   --mute: #9A978F;
   --line: #2A2926;
   --acc: #FF6A3D;
+  --acc-text: #FF6A3D;
   --card: #171716;
   --a-ok: #52B788;
   --a-warn: #E09F3E;
@@ -128,13 +130,13 @@ html.dark .a-site {
 }
 
 .a-nav-link.is-active {
-  color: var(--acc);
-  border-inline-start-color: var(--acc);
+  color: var(--acc-text, var(--acc));
+  border-inline-start-color: var(--acc-text, var(--acc));
 }
 
 .a-nav-count {
   font-variant-numeric: tabular-nums;
-  color: var(--acc);
+  color: var(--acc-text, var(--acc));
   font-weight: 700;
 }
 
@@ -196,7 +198,7 @@ html.dark .a-site {
 
 .a-sh-num {
   font: 500 12px/1 'JetBrains Mono', monospace;
-  color: var(--acc);
+  color: var(--acc-text, var(--acc));
   font-variant-numeric: tabular-nums;
 }
 
@@ -281,7 +283,7 @@ html.dark .a-site {
 }
 
 .a-btn-ghost:hover:not(:disabled) {
-  color: var(--acc);
+  color: var(--acc-text, var(--acc));
 }
 
 .a-btn-danger {
@@ -342,7 +344,7 @@ html.dark .a-site select {
 .a-site input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):focus,
 .a-site textarea:focus,
 .a-site select:focus {
-  border-color: var(--acc);
+  border-color: var(--acc-text, var(--acc));
   outline: none;
   box-shadow: none;
 }
@@ -374,7 +376,7 @@ html.dark .a-site select {
 .a-status.is-err .a-status-dot { background: var(--a-bad); }
 .a-status.is-err { color: var(--a-bad); }
 .a-status.is-acc .a-status-dot { background: var(--acc); }
-.a-status.is-acc { color: var(--acc); }
+.a-status.is-acc { color: var(--acc-text, var(--acc)); }
 
 /* Underline tabs */
 .a-tabs {
@@ -408,7 +410,7 @@ html.dark .a-site select {
 
 .a-tab.is-active {
   color: var(--ink);
-  border-bottom-color: var(--acc);
+  border-bottom-color: var(--acc-text, var(--acc));
 }
 
 /* Segmented EN | AR mode switch */
@@ -451,8 +453,8 @@ html.dark .a-site select {
 }
 
 .a-place:hover {
-  color: var(--acc);
-  border-bottom-color: var(--acc);
+  color: var(--acc-text, var(--acc));
+  border-bottom-color: var(--acc-text, var(--acc));
 }
 
 /* Slide-over sheet matching .d-sheet */
@@ -534,7 +536,7 @@ html.dark .a-site select {
 }
 
 .a-strip-item:hover strong {
-  color: var(--acc);
+  color: var(--acc-text, var(--acc));
 }
 
 /* Mobile drawer overrides */
@@ -553,11 +555,16 @@ html.dark .a-site select {
     inset-inline-start: 0;
     width: 260px;
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    /* Closed drawer must leave the tab order / accessibility tree, not
+       just slide off-screen. Delayed so the slide-out still shows. */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
   }
 
   .a-rail.is-open {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.2s ease;
   }
 
   .a-mobile-btn {
@@ -667,3 +674,5 @@ html.dark .a-site select {
 
 .an-tile-value,.an-tile-label{overflow-wrap:anywhere}
 .an-recent-row{min-width:0}
+
+.a-upload-label:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }

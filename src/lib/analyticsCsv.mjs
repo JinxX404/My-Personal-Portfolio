@@ -28,7 +28,7 @@ const listRows = (items, scrub) => (Array.isArray(items) ? items : [])
  */
 export function buildAnalyticsCsv(stats = {}, {
   rangeLabel = '', generatedAt = '', scrub = (text) => text,
-  projectLabel = () => 'Project',
+  projectLabel = () => 'Project', truncated = false, maxRows = 0,
 } = {}) {
   const s = stats && typeof stats === 'object' ? stats : {};
   const lines = [
@@ -36,6 +36,12 @@ export function buildAnalyticsCsv(stats = {}, {
     row(['Range', rangeLabel]),
     row(['Generated', generatedAt]),
   ];
+  if (truncated) {
+    lines.push(row([
+      'Warning',
+      `Truncated: only the latest ${maxRows || 'capped'} events in this range are counted; older events are missing from every number below.`,
+    ]));
+  }
 
   section(lines, 'Key numbers', ['Metric', 'Value'], [
     ['Visitors', s.visitors ?? 0],
@@ -43,18 +49,22 @@ export function buildAnalyticsCsv(stats = {}, {
     ['Returning visitors', s.returningVisitors ?? 0],
     ['Sessions', s.sessions ?? 0],
     ['Engaged sessions', s.engagedSessions ?? 0],
-    ['Bounce rate %', s.bounceRate ?? 0],
+    ['Bounce rate %', s.bounceRate ?? ''],
     ['Page views', s.pageViews ?? 0],
     ['Views per session', s.viewsPerSession ?? 0],
     ['Clicks', s.clicks ?? 0],
     ['Contact clicks', s.contactClicks ?? 0],
     ['Leads (form sends)', s.leads ?? 0],
     ['CV downloads', s.cvDownloads ?? 0],
-    ['Avg engagement ms', s.avgEngagementMs ?? 0],
+    ['Avg engagement ms', s.avgEngagementMs ?? ''],
     ['Median engagement ms', s.medianEngagementMs ?? 0],
-    ['Avg scroll %', s.avgScrollPct ?? 0],
+    ['Avg scroll %', s.avgScrollPct ?? ''],
     ['English views', s.langSplit?.en ?? 0],
     ['Arabic views', s.langSplit?.ar ?? 0],
+    ['Other-language views', s.langSplit?.other ?? 0],
+    ['Total events', s.totalEvents ?? 0],
+    ['Engagement samples', s.engagementSamples ?? 0],
+    ['Scroll samples', s.scrollSamples ?? 0],
   ]);
 
   section(lines, 'Daily', ['Day', 'Views', 'Clicks', 'Visitors'],
@@ -93,10 +103,12 @@ export function buildAnalyticsCsv(stats = {}, {
     ['Validation failed', funnel.validationFailed?.sessions ?? 0, funnel.validationFailed?.events ?? 0, ''],
     ['Submit failed', funnel.submitFailed?.sessions ?? 0, funnel.submitFailed?.events ?? 0, ''],
     ...(Array.isArray(funnel.fields) ? funnel.fields : []).map((f) => [
-      `Field touched: ${f.field}`, f.sessions ?? 0, f.events ?? 0, '',
+      `Field touched: ${scrub(String(f.field ?? ''))}`, f.sessions ?? 0, f.events ?? 0, '',
     ]),
   ]);
 
+  section(lines, 'Scroll depth', ['Threshold %', 'Views', 'Pct'],
+    (Array.isArray(s.scrollDepth) ? s.scrollDepth : []).map((d) => [d.threshold, d.count ?? 0, d.pct ?? 0]));
   const lists = [
     ['Top pages', s.topPages], ['Clicked elements', s.topClicks],
     ['Referrers (sessions)', s.topReferrers], ['Traffic sources (sessions)', s.trafficSources],
@@ -106,10 +118,20 @@ export function buildAnalyticsCsv(stats = {}, {
     ['Cities (visitors)', s.topCities], ['Events', s.eventNames],
     ['Contact methods', s.contactMethods], ['Social networks', s.socialNetworks],
     ['UTM sources (sessions)', s.utmSources], ['UTM campaigns (sessions)', s.utmCampaigns],
+    ['UTM mediums (sessions)', s.utmMediums], ['UTM terms (sessions)', s.utmTerms],
+    ['UTM contents (sessions)', s.utmContents], ['Screen sizes', s.screenSizes],
+    ['Contact locations', s.contactLocations], ['Project links', s.projectLinks],
+    ['Hourly views', s.hourlyViews],
     ['Top exit pages', s.topExitPages], ['Clicked sections', s.topSections],
   ];
   for (const [title, items] of lists) {
-    section(lines, title, ['Label', 'Count'], listRows(items, scrub));
+    const rows = listRows(items, scrub);
+    // A capped list must say so in the file, not just in the dashboard:
+    // 300 distinct pages used to export as a silent top-250.
+    if (items?.truncated || (Number.isFinite(items?.labelTotal) && items.labelTotal > rows.length)) {
+      rows.push([`Warning: showing top ${rows.length} of ${items.labelTotal} labels; the rest are omitted.`, '']);
+    }
+    section(lines, title, ['Label', 'Count'], rows);
   }
 
   // CRLF + BOM so Excel reads UTF-8 (Arabic titles) correctly.

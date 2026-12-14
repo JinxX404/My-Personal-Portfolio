@@ -93,13 +93,10 @@ const SkillsManager = () => {
         caption_ar: String(stackDraft.caption_ar || '').trim(),
       };
 
-      const result = await updateSettings({
-        ...settings,
-        site_settings: {
-          ...(settings.site_settings || {}),
-          stack_map: cleanedMap,
-        },
-      });
+      const result = await updateSettings(
+        { site_settings: { stack_map: cleanedMap } },
+        { merge: ['site_settings'] },
+      );
 
       if (!result?.success) {
         throw new Error(result?.error || 'Could not save Stack Map.');
@@ -118,27 +115,29 @@ const SkillsManager = () => {
     }
   };
 
-  const handleAddCategory = () => {
+  const handleAddCategory = async () => {
     if (categoryForm.key && categoryForm.title) {
-      addCategory(categoryForm.key, {
+      const result = await addCategory(categoryForm.key, {
         title: categoryForm.title,
         title_ar: categoryForm.title_ar,
         icon: 'Code',
         color: 'accent',
         skills: [],
       });
+      if (!result?.success) { toast.error(result?.error || 'Could not add the category.'); return; }
       setCategoryForm({ key: '', title: '', title_ar: '' });
       setShowCategorySheet(false);
       toast.success('Skill category added.');
     }
   };
 
-  const handleUpdateCategory = () => {
+  const handleUpdateCategory = async () => {
     if (editingCategory) {
-      updateCategory(editingCategory, {
+      const result = await updateCategory(editingCategory, {
         title: categoryForm.title,
         title_ar: categoryForm.title_ar || null,
       });
+      if (!result?.success) { toast.error(result?.error || 'Could not update the category.'); return; }
       setEditingCategory(null);
       setCategoryForm({ key: '', title: '', title_ar: '' });
       setShowCategorySheet(false);
@@ -157,18 +156,20 @@ const SkillsManager = () => {
     setShowCategorySheet(true);
   };
 
-  const handleAddSkill = () => {
+  const handleAddSkill = async () => {
     if (skillForm.name && selectedCategory) {
-      addSkill(selectedCategory, { ...skillForm, level: 50, icon: 'Code' });
+      const result = await addSkill(selectedCategory, { ...skillForm, level: 50, icon: 'Code' });
+      if (!result?.success) { toast.error(result?.error || 'Could not add the skill.'); return; }
       setSkillForm({ name: '', name_ar: '' });
       setShowSkillSheet(false);
       toast.success('Skill added.');
     }
   };
 
-  const handleUpdateSkill = () => {
+  const handleUpdateSkill = async () => {
     if (editingSkill && selectedCategory) {
-      updateSkill(selectedCategory, editingSkill.id, skillForm);
+      const result = await updateSkill(selectedCategory, editingSkill.id, skillForm);
+      if (!result?.success) { toast.error(result?.error || 'Could not update the skill.'); return; }
       setEditingSkill(null);
       setSkillForm({ name: '', name_ar: '' });
       setShowSkillSheet(false);
@@ -201,10 +202,12 @@ const SkillsManager = () => {
         await resyncFromDatabase();
         toast.success('Skills resynced from Supabase.');
       } else if (confirmState.type === 'delete-category') {
-        deleteCategory(confirmState.categoryKey);
+        const result = await deleteCategory(confirmState.categoryKey);
+        if (!result?.success) { toast.error(result?.error || 'Could not delete the category.'); return; }
         toast.success('Category deleted.');
       } else if (confirmState.type === 'delete-skill') {
-        deleteSkill(confirmState.categoryKey, confirmState.skillId);
+        const result = await deleteSkill(confirmState.categoryKey, confirmState.skillId);
+        if (!result?.success) { toast.error(result?.error || 'Could not remove the skill.'); return; }
         toast.success('Skill removed.');
       } else if (confirmState.type === 'revert-stack') {
         setStackDraft({
@@ -263,6 +266,7 @@ const SkillsManager = () => {
                     key={opt.id}
                     type="button"
                     onClick={() => setLangMode(opt.id)}
+                    aria-pressed={langMode === opt.id}
                     className={langMode === opt.id ? 'is-active' : ''}
                   >
                     {opt.label}
@@ -289,11 +293,10 @@ const SkillsManager = () => {
         }
       />
 
-      <div className="a-tabs" role="tablist" aria-label="Skills views">
+      <div className="a-tabs" role="group" aria-label="Skills views">
         <button
           type="button"
-          role="tab"
-          aria-selected={tab === 'skills'}
+          aria-pressed={tab === 'skills'}
           onClick={() => setTab('skills')}
           className={`a-tab ${tab === 'skills' ? 'is-active' : ''}`}
         >
@@ -302,8 +305,7 @@ const SkillsManager = () => {
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={tab === 'stack'}
+          aria-pressed={tab === 'stack'}
           onClick={() => setTab('stack')}
           className={`a-tab ${tab === 'stack' ? 'is-active' : ''}`}
         >

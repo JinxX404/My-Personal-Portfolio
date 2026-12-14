@@ -23,6 +23,7 @@ const CaseStudyDetail = lazy(pageLoaders.project);
 const AboutStory = lazy(pageLoaders.about);
 const Login = lazy(() => import("pages/login"));
 const ForgotPassword = lazy(() => import("pages/forgot-password"));
+const ResetPassword = lazy(() => import("pages/reset-password"));
 const PrivacyPage = lazy(() => import("pages/privacy"));
 const NotFound = lazy(() => import("pages/not-found"));
 
@@ -55,7 +56,7 @@ const LegacyProjectManagerRedirect = () => {
 const PageLoader = () => {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const isAdminRoute = ['/admin', '/login', '/forgot-password', '/admin-dashboard', '/projects-manager', '/project-manager', '/messages-manager', '/skills-manager', '/services-manager', '/settings-manager'].some(
+  const isAdminRoute = ['/admin', '/login', '/forgot-password', '/reset-password', '/admin-dashboard', '/projects-manager', '/project-manager', '/messages-manager', '/skills-manager', '/services-manager', '/settings-manager'].some(
     (prefix) => pathname.startsWith(prefix)
   );
   return (
@@ -73,11 +74,11 @@ const PageLoader = () => {
 // The language itself comes from the URL (I18nProvider), so the same page
 // components serve both.
 const localizedRoutes = (prefix) => [
-  <Route key={`${prefix}home`} path={prefix || "/"} element={<Homepage />} />,
-  <Route key={`${prefix}projects`} path={`${prefix}/projects`} element={<PortfolioGallery />} />,
-  <Route key={`${prefix}project`} path={`${prefix}/projects/:id`} element={<CaseStudyDetail />} />,
-  <Route key={`${prefix}about`} path={`${prefix}/about-story`} element={<AboutStory />} />,
-  <Route key={`${prefix}privacy`} path={`${prefix}/privacy`} element={<PrivacyPage />} />,
+  <Route caseSensitive key={`${prefix}home`} path={prefix || "/"} element={<Homepage />} />,
+  <Route caseSensitive key={`${prefix}projects`} path={`${prefix}/projects`} element={<PortfolioGallery />} />,
+  <Route caseSensitive key={`${prefix}project`} path={`${prefix}/projects/:id`} element={<CaseStudyDetail />} />,
+  <Route caseSensitive key={`${prefix}about`} path={`${prefix}/about-story`} element={<AboutStory />} />,
+  <Route caseSensitive key={`${prefix}privacy`} path={`${prefix}/privacy`} element={<PrivacyPage />} />,
 ];
 
 const Routes = () => {
@@ -96,16 +97,18 @@ const Routes = () => {
               {/* Public routes */}
               {localizedRoutes("")}
               {localizedRoutes("/ar")}
-              <Route path="/homepage" element={<Navigate to="/" replace />} />
-              <Route path="/portfolio-gallery" element={<Navigate to="/projects" replace />} />
-              <Route path="/case-study-detail/:id" element={<LegacyProjectRedirect />} />
-              <Route path="/login" element={<AuthProvider><Login /></AuthProvider>} />
-              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route caseSensitive path="/homepage" element={<Navigate to="/" replace />} />
+              <Route caseSensitive path="/portfolio-gallery" element={<Navigate to="/projects" replace />} />
+              <Route caseSensitive path="/case-study-detail/:id" element={<LegacyProjectRedirect />} />
+              <Route caseSensitive path="/login" element={<AuthProvider><Login /></AuthProvider>} />
+              <Route caseSensitive path="/forgot-password" element={<ForgotPassword />} />
+              <Route caseSensitive path="/reset-password" element={<ResetPassword />} />
 
               {/* Protected admin routes. AuthProvider lives here — not around
                   the whole app — so public pages never run the auth session
                   check or its listener (see src/context/AuthContext.jsx). */}
               <Route
+                caseSensitive
                 path="/admin"
                 element={
                   <AuthProvider>
@@ -120,27 +123,27 @@ const Routes = () => {
                 }
               >
                 <Route index element={<AdminDashboard />} />
-                <Route path="projects" element={<ProjectsManager />} />
-                <Route path="projects/new" element={<ProjectManager />} />
-                <Route path="projects/:id" element={<ProjectManager />} />
-                <Route path="messages" element={<MessagesManager />} />
-                <Route path="skills" element={<SkillsManager />} />
-                <Route path="services" element={<ServicesManager />} />
-                <Route path="settings" element={<SettingsManager />} />
-                <Route path="analytics" element={<AnalyticsManager />} />
+                <Route caseSensitive path="projects" element={<ProjectsManager />} />
+                <Route caseSensitive path="projects/new" element={<ProjectManager />} />
+                <Route caseSensitive path="projects/:id" element={<ProjectManager />} />
+                <Route caseSensitive path="messages" element={<MessagesManager />} />
+                <Route caseSensitive path="skills" element={<SkillsManager />} />
+                <Route caseSensitive path="services" element={<ServicesManager />} />
+                <Route caseSensitive path="settings" element={<SettingsManager />} />
+                <Route caseSensitive path="analytics" element={<AnalyticsManager />} />
               </Route>
 
               {/* Legacy admin route aliases */}
-              <Route path="/admin-dashboard" element={<Navigate to="/admin" replace />} />
-              <Route path="/projects-manager" element={<Navigate to="/admin/projects" replace />} />
-              <Route path="/project-manager" element={<LegacyProjectManagerRedirect />} />
-              <Route path="/messages-manager" element={<Navigate to="/admin/messages" replace />} />
-              <Route path="/skills-manager" element={<Navigate to="/admin/skills" replace />} />
-              <Route path="/services-manager" element={<Navigate to="/admin/services" replace />} />
-              <Route path="/settings-manager" element={<Navigate to="/admin/settings" replace />} />
+              <Route caseSensitive path="/admin-dashboard" element={<Navigate to="/admin" replace />} />
+              <Route caseSensitive path="/projects-manager" element={<Navigate to="/admin/projects" replace />} />
+              <Route caseSensitive path="/project-manager" element={<LegacyProjectManagerRedirect />} />
+              <Route caseSensitive path="/messages-manager" element={<Navigate to="/admin/messages" replace />} />
+              <Route caseSensitive path="/skills-manager" element={<Navigate to="/admin/skills" replace />} />
+              <Route caseSensitive path="/services-manager" element={<Navigate to="/admin/services" replace />} />
+              <Route caseSensitive path="/settings-manager" element={<Navigate to="/admin/settings" replace />} />
               
               {/* Catch-all route for 404 */}
-              <Route path="*" element={<NotFound />} />
+              <Route caseSensitive path="*" element={<NotFound />} />
             </RouterRoutes>
           </Suspense>
         </Layout>

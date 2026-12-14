@@ -22,15 +22,24 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
   const [saving, setSaving] = useState(false);
   const [needsMigration, setNeedsMigration] = useState(false);
 
-  // Saved image URL only: a just-picked file is not uploaded until the project is saved.
-  const cover =
-    firstImageUrl((formData.heroImages || []).filter((img) => !img?.file)) ||
-    firstImageUrl((formData.screenshots || []).filter((img) => !img?.file));
+  // A just-picked file previews from its blob URL, so the share preview
+  // matches the cover being saved instead of claiming there is none.
+  const coverOf = (images) => {
+    for (const img of images || []) {
+      const url = typeof img === 'string' ? img : img?.preview || img?.url || img?.src || img?.image;
+      if (typeof url === 'string' && url.trim()) return url.trim();
+    }
+    return '';
+  };
+  const cover = coverOf(formData.heroImages) || coverOf(formData.screenshots) || firstImageUrl(formData.heroImages);
 
+  const redrawSeqRef = useRef(0);
   const redraw = useCallback(async () => {
+    const seq = ++redrawSeqRef.current;
     setDrawing(true);
     await loadShareFonts();
     const image = await loadImage(cover);
+    if (seq !== redrawSeqRef.current) return; // a newer redraw owns the canvas
     for (const lang of ['en', 'ar']) {
       const canvas = canvases[lang].current;
       if (!canvas) continue;
@@ -48,7 +57,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
         image,
       });
     }
-    setDrawing(false);
+    if (seq === redrawSeqRef.current) setDrawing(false);
   }, [
     cover,
     formData.title,
@@ -155,7 +164,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
                     disabled={drawing}
                     className="a-btn a-btn-ghost !px-2 !py-0.5"
                   >
-                    Download PNG
+                    Download JPEG
                   </button>
                 </figcaption>
                 <canvas
@@ -182,7 +191,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
               <Icon name="Upload" size={14} />
               <span>{saving ? 'Saving…' : saved ? 'Update Preview Images' : 'Save Preview Images'}</span>
             </button>
-            {!cover && <span className="a-mono">No saved cover image yet; preview uses typography only.</span>}
+            {!cover && <span className="a-mono">No cover image yet; preview uses typography only.</span>}
           </div>
         </>
       )}

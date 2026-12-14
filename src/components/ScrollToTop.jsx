@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
+import { decodeHashId } from "../lib/safeStorage.mjs";
 
 // Runs before the browser paints the new page, so it never shows for a frame
 // at the old scroll position and then jumps. `instant` overrides the site-wide
@@ -16,7 +17,8 @@ const ScrollToTop = () => {
       return undefined;
     }
 
-    const id = decodeURIComponent(hash.slice(1));
+    // Malformed percent-encoding must not throw into the error screen (#130).
+    const id = decodeHashId(hash);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const scrollToTarget = () => {
       const target = id ? document.getElementById(id) : null;

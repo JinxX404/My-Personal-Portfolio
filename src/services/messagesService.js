@@ -12,26 +12,34 @@ const notifyChanged = () => {
   }
 };
 
+const PAGE_SIZE = 1000; // PostgREST default cap: page past it, never truncate silently.
+
 export async function listMessages() {
   if (!isSupabaseConfigured()) return { success: true, data: [] };
   const supabase = await getSupabase();
-  const { data, error } = await supabase
-    .from('contact_submissions')
-    .select('*')
-    .order('created_at', { ascending: false });
-  if (error) return { success: false, error: error.message, data: [] };
-  return { success: true, data: data || [] };
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('contact_submissions')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) return { success: false, error: error.message, data: [] };
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return { success: true, data: rows };
 }
 
 export async function countNewMessages() {
   if (!isSupabaseConfigured()) return 0;
   const supabase = await getSupabase();
-  const { data, error } = await supabase
+  const { count, error } = await supabase
     .from('contact_submissions')
-    .select('id')
+    .select('id', { count: 'exact', head: true })
     .eq('status', 'new');
   if (error) return 0;
-  return (data || []).length;
+  return count || 0;
 }
 
 export async function setMessageStatus(id, status) {

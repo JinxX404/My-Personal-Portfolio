@@ -7,12 +7,58 @@ import { useI18n } from 'i18n/I18nContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { safeHref } from 'lib/safeUrl';
 import { trackEvent } from 'lib/analytics.js';
-import { SITE_ORIGIN, absoluteHttpsUrl, projectJsonLd } from 'lib/pageMeta';
+import { SITE_ORIGIN, absoluteHttpsUrl, defaultShareImage, projectJsonLd } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
 import { activeTocSection, caseStudySectionKind, caseStudySectionTitle, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
 import { normalizeGalleryImages } from 'lib/projectMedia';
 import { screenshotAlt, screenshotCaption } from 'lib/screenshotLayout.mjs';
+import { framePartsFor, NARROW_MEDIA } from 'lib/screenshotSlices.mjs';
+import sliceManifest from 'data/screenshot-slices.json';
+
+// Gallery screenshot: tall originals that have pre-sliced derivatives render
+// as stacked <picture> slices (AVIF/WebP, srcset + sizes, narrow file capped
+// on small screens) instead of downloading the full-size original. Screenshots
+// without derivatives (newer CMS uploads) keep the original URL. The lightbox
+// deliberately keeps the original: opening it is an explicit zoom request.
+const GalleryImage = ({ image, alt, wide }) => {
+  const sizes = wide ? '(max-width: 900px) 100vw, 880px' : '(max-width: 900px) 100vw, 440px';
+  const parts = framePartsFor(image.src, sliceManifest);
+  if (!parts?.length) {
+    return (
+      <img
+        src={image.src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        width={image.width || undefined}
+        height={image.height || undefined}
+      />
+    );
+  }
+  return (
+    <span style={{ display: 'block' }}>
+      {parts.map((part, partIndex) => (
+        <picture key={part.src} style={{ display: 'block' }}>
+          {part.narrowAvif && <source media={NARROW_MEDIA} type="image/avif" srcSet={part.narrowAvif} />}
+          {part.narrowSrc && <source media={NARROW_MEDIA} type="image/webp" srcSet={part.narrowSrc} />}
+          {part.avifSrcSet && <source type="image/avif" srcSet={part.avifSrcSet} sizes={sizes} />}
+          {part.srcSet && <source type="image/webp" srcSet={part.srcSet} sizes={sizes} />}
+          <img
+            src={part.src}
+            alt={partIndex === 0 ? alt : ''}
+            aria-hidden={partIndex === 0 ? undefined : 'true'}
+            loading="lazy"
+            decoding="async"
+            width={part.width}
+            height={part.height}
+            style={{ display: 'block' }}
+          />
+        </picture>
+      ))}
+    </span>
+  );
+};
 
 const Chapter = ({ id, num, title, children }) => (
   <div className="d-chapter" id={id}>
@@ -66,7 +112,18 @@ const CaseStudyView = ({
     if (openIndex === null) return undefined;
     dialogRef.current?.focus();
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Tab') {
+        // aria-modal lightbox: keep Tab among its own controls.
+        const items = [...(dialogRef.current?.querySelectorAll('button:not([disabled])') || [])];
+        if (!items.length) { event.preventDefault(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
+          event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
+          event.preventDefault(); first.focus();
+        }
+      } else if (event.key === 'Escape') {
         event.preventDefault();
         closeLightbox();
       } else if (event.key === 'ArrowRight') {
@@ -97,7 +154,9 @@ const CaseStudyView = ({
         });
         return;
       }
-      if (!section?.content && !section?.title) return;
+      // Body-less custom sections (empty placeholder, title-only draft, or
+      // Arabic-only on the English page) do not show.
+      if (!body.trim()) return;
       items.push({
         id: `section-${section.id || index}`,
         title: section.title || t('caseStudy.section', { n: index + 1 }),
@@ -226,14 +285,17 @@ const CaseStudyView = ({
         page={caseStudy.metaTitle || title}
         description={caseStudy.metaDescription || caseStudy.description}
         image={caseStudy.shareImage || caseStudy.heroImage}
+        imageAlt={caseStudy.metaTitle || title}
+        imageIsShare={Boolean(caseStudy.shareImage)}
+        type="article"
         jsonLd={projectJsonLd({
-          name: title,
-          description: caseStudy.description || '',
+          name: caseStudy.metaTitle || title,
+          description: caseStudy.metaDescription || caseStudy.description || '',
           url: `${SITE_ORIGIN}${localizePath(`/projects/${caseStudy.id}`, lang)}`,
-          image: absoluteHttpsUrl(caseStudy.shareImage || caseStudy.heroImage),
+          image: absoluteHttpsUrl(caseStudy.shareImage || caseStudy.heroImage, defaultShareImage(lang)),
           dateCreated: caseStudy.createdAt || '',
           dateModified: caseStudy.updatedAt || '',
-          keywords: (caseStudy.tags || []).join(', '),
+          keywords: (caseStudy.keywords || caseStudy.tags || []).join(', '),
           authorName: profile?.full_name?.trim() || t('site.defaultName'),
           repositoryUrl: caseStudy.repositoryUrl || '',
           inLanguage: lang,
@@ -258,13 +320,13 @@ const CaseStudyView = ({
                       {repo && (
                         <a href={repo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' }); }}>
                           <Github size={15} strokeWidth={2} aria-hidden="true" />
-                          <span>{t('caseStudy.viewCode')}</span>
+                          <span>{t('caseStudy.viewCode')}<span className="sr-only"> {t('common.newTab')}</span></span>
                         </a>
                       )}
                       {demo && (
                         <a href={demo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo', language: lang, location: 'case_study' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'demo', language: lang, location: 'case_study' }); }}>
                           <ExternalLink size={15} strokeWidth={2} aria-hidden="true" />
-                          <span>{t('project.liveDemo')}</span>
+                          <span>{t('project.liveDemo')}<span className="sr-only"> {t('common.newTab')}</span></span>
                         </a>
                       )}
                     </span>
@@ -333,14 +395,7 @@ const CaseStudyView = ({
                         onClick={() => setOpenIndex(index)}
                         style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}
                       >
-                        <img
-                          src={image.src}
-                          alt={alt}
-                          loading="lazy"
-                          decoding="async"
-                          width={image.width || undefined}
-                          height={image.height || undefined}
-                        />
+                        <GalleryImage image={image} alt={alt} wide={index === 0} />
                       </button>
                       {caption ? (
                         <figcaption className="d-gallery-caption">
@@ -360,13 +415,13 @@ const CaseStudyView = ({
           {previous ? (
             <Link to={lp(`/projects/${previous.id}`)}>
               <small>{t('d.prev')}</small>
-              <b><bdi>{projectTitle(previous)}</bdi></b>
+              <b><bdi>{projectTitle(previous, lang)}</bdi></b>
             </Link>
           ) : <span />}
           {next && (
             <Link to={lp(`/projects/${next.id}`)}>
               <small>{t('d.next')}</small>
-              <b><bdi>{projectTitle(next)}</bdi></b>
+              <b><bdi>{projectTitle(next, lang)}</bdi></b>
             </Link>
           )}
         </div>

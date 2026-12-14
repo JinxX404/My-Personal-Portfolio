@@ -11,6 +11,7 @@ import {
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useI18n } from '../i18n/I18nContext';
 import { pick } from '../i18n/content.mjs';
+import { parseSkillCategories, safeGetItem, safeRemoveItem, safeSetItem } from '../lib/safeStorage.mjs';
 
 const SkillsContext = createContext();
 
@@ -40,10 +41,12 @@ export const useSkills = () => {
 };
 
 export const SkillsProvider = ({ children }) => {
-  const [skillCategories, setSkillCategories] = useState(() => {
-    const saved = localStorage.getItem('skillCategories');
-    return saved ? JSON.parse(saved) : {};
-  });
+  // Corrupt/blocked storage must not white-screen the site (#130): this
+  // provider sits outside the ErrorBoundary. A bad cached value parses
+  // to {} and is overwritten by the save effect once data loads.
+  const [skillCategories, setSkillCategories] = useState(() =>
+    parseSkillCategories(safeGetItem('skillCategories'))
+  );
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -100,12 +103,13 @@ export const SkillsProvider = ({ children }) => {
   // Save to localStorage whenever data changes (fallback)
   useEffect(() => {
     if (!loading) {
-      localStorage.setItem('skillCategories', JSON.stringify(skillCategories));
+      safeSetItem('skillCategories', JSON.stringify(skillCategories));
     }
   }, [skillCategories, loading]);
 
   // Category CRUD operations
   const addCategory = async (categoryKey, categoryData) => {
+    let createdId = categoryData.id;
     if (useSupabase) {
       const result = await createSkillCategory({
         key: categoryKey,
@@ -117,12 +121,14 @@ export const SkillsProvider = ({ children }) => {
       if (!result.success) {
         return result;
       }
+      createdId = result.data?.id; // keep DB id or later writes silently go local-only (#150)
+      if (!createdId) return { success: false, error: 'Category was created without an id; reload and try again.' };
     }
-    
     setSkillCategories(prev => ({
       ...prev,
       [categoryKey]: {
         ...categoryData,
+        id: createdId,
         skills: categoryData.skills || []
       }
     }));
@@ -132,7 +138,8 @@ export const SkillsProvider = ({ children }) => {
   const updateCategory = async (categoryKey, updates) => {
     if (useSupabase) {
       const category = skillCategories[categoryKey];
-      if (category?.id) {
+      if (!category?.id) return { success: false, error: 'Category has no database id; reload and try again.' };
+      {
         const result = await updateSkillCategory(category.id, updates);
         if (!result.success) {
           return result;
@@ -153,7 +160,8 @@ export const SkillsProvider = ({ children }) => {
   const deleteCategory = async (categoryKey) => {
     if (useSupabase) {
       const category = skillCategories[categoryKey];
-      if (category?.id) {
+      if (!category?.id) return { success: false, error: 'Category has no database id; reload and try again.' };
+      {
         const result = await deleteSkillCategory(category.id);
         if (!result.success) {
           return result;
@@ -175,7 +183,8 @@ export const SkillsProvider = ({ children }) => {
     
     if (useSupabase) {
       const category = skillCategories[categoryKey];
-      if (category?.id) {
+      if (!category?.id) return { success: false, error: 'Category has no database id; reload and try again.' };
+      {
         const result = await createSkill({
           category_id: category.id,
           name: skill.name,
@@ -241,7 +250,7 @@ export const SkillsProvider = ({ children }) => {
 
   // Resync from database
   const resyncFromDatabase = async () => {
-    localStorage.removeItem('skillCategories');
+    safeRemoveItem('skillCategories');
     await loadData();
   };
 

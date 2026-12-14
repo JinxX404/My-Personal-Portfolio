@@ -30,14 +30,20 @@ export const fetchProjects = async (filters = {}) => {
     // Plain REST read: a public visitor never downloads supabase-js for
     // this (see lib/restRead.mjs). Filters map to PostgREST eq. params.
     const params = { select: "*", order: "created_at.desc" };
-    if (filters.status) params.status = `eq.${filters.status}`;
     if (filters.category) params.category = `eq.${filters.category}`;
     if (filters.featured !== undefined) params.featured = `eq.${filters.featured}`;
     if (filters.publishing_status) params.publishing_status = `eq.${filters.publishing_status}`;
     if (filters.visibility) params.visibility = `eq.${filters.visibility}`;
 
-    const { data, error } = await readRows("projects", params);
-    return formatSupabaseResponse(data, error);
+    // Page past PostgREST's 1000-row cap instead of silently truncating.
+    const rows = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await readRows("projects", params, { range: { from, to: from + 999 } });
+      if (error) return formatSupabaseResponse(null, error);
+      rows.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    return formatSupabaseResponse(rows, null);
   } catch (error) {
     return { success: false, error: error.message };
   }

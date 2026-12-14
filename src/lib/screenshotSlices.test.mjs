@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   SLICE_HEIGHT,
   contiguousReadyHeight,
@@ -72,4 +73,37 @@ test('a screenshot without derivatives keeps the original url', () => {
   );
   assert.equal(parts[0].narrowAvif, '/screenshot-slices/a/0-800.avif');
   assert.equal(parts[0].narrowSrc, '/screenshot-slices/a/0-800.webp');
+});
+
+test('every manifest slice file exists in public/ and the gallery uses them', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../data/screenshot-slices.json', import.meta.url), 'utf8'));
+  const entries = Object.entries(manifest.images);
+  assert.ok(entries.length >= 8, 'manifest covers the tall screenshots');
+  for (const [src, entry] of entries) {
+    const parts = framePartsFor(src, manifest);
+    assert.ok(parts?.length, `parts for ${src}`);
+    for (const slice of entry.slices) {
+      for (const source of slice.sources) {
+        assert.ok(existsSync(new URL(`../../public${source.src}`, import.meta.url)), source.src);
+      }
+    }
+    // Responsive candidates must exist, not just a single fixed file.
+    assert.match(parts[0].srcSet, /800w/);
+    assert.match(parts[0].avifSrcSet, /1440w/);
+  }
+  const view = readFileSync(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  assert.match(view, /framePartsFor\(image\.src, sliceManifest\)/);
+  assert.match(view, /sizes=\{sizes\}/);
+});
+
+test('scripts page past 1000-row caps and slices build is atomic', () => {
+  const audit = readFileSync(new URL('../../scripts/storage-audit.mjs', import.meta.url), 'utf8');
+  assert.match(audit, /offset/);
+  assert.match(audit, /Range:/);
+  const slices = readFileSync(new URL('../../scripts/build-screenshot-slices.mjs', import.meta.url), 'utf8');
+  assert.match(slices, /stagingDir/);
+  assert.doesNotMatch(slices, /rmSync\(outDir/);
+  const tailwind = readFileSync(new URL('../../tailwind.config.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(tailwind, /safelist:\s*\[/);
+  assert.doesNotMatch(tailwind, /@tailwindcss\/typography/);
 });

@@ -226,14 +226,14 @@ export function deviceInfo(userAgent = '', screenWidth = 0, hints = {}) {
 /**
  * Scroll progress as a percentage of the scrollable distance: 0 at the
  * top, 100 at the very bottom. A page that fits the viewport (nothing
- * to scroll) counts as fully seen (100); a missing/zero document height
+ * to scroll) is 0 (no depth reached, #147); a missing/zero document height
  * is 0 rather than a guess.
  */
 export function scrollPercent(scrollY, viewportHeight, documentHeight) {
   const doc = Number(documentHeight) || 0;
   if (doc <= 0) return 0;
   const scrollable = doc - (Number(viewportHeight) || 0);
-  if (scrollable <= 0) return 100;
+  if (scrollable <= 0) return 0; // fits viewport: no scroll depth was reached
   const pct = ((Number(scrollY) || 0) / scrollable) * 100;
   return Math.min(100, Math.max(0, pct));
 }

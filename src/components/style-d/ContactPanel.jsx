@@ -21,6 +21,7 @@ const ContactPanel = ({ open, onClose }) => {
   const [errorText, setErrorText] = useState('');
   // Bumped after a failed send so TurnstileField resets the widget for a fresh token.
   const [captchaReset, setCaptchaReset] = useState(0);
+  const sendingRef = useRef(false);
   const captchaRequired = Boolean(turnstileSiteKey());
   // Contact funnel (#104): form_start on first interaction, one
   // form_field_interaction per field, submit attempt / validation /
@@ -57,7 +58,9 @@ const ContactPanel = ({ open, onClose }) => {
 
   const close = () => {
     funnelRef.current = { started: false, fields: new Set() };
-    setStatus('idle');
+    // Closing mid-send must not reset to idle: reopening and resubmitting
+    // would double-send while the first request is still in flight.
+    if (!sendingRef.current) setStatus('idle');
     setErrors({});
     setErrorText('');
     // A Turnstile token is single use: never carry one across a close/reopen.
@@ -76,11 +79,13 @@ const ContactPanel = ({ open, onClose }) => {
     event.preventDefault();
     // The button disables while sending, but Enter in a field can still
     // resubmit the form: a second send would count a second lead.
-    if (status === 'sending') return;
+    if (status === 'sending' || sendingRef.current) return;
     trackEvent('form_submit_attempt', { method: 'contact_form', language: lang, location: 'contact_form' });
     const draft = contactPayload(fields, { subjectFallback: t('d.subjectFallback'), captchaRequired });
     setErrors(draft.errors);
     if (!draft.ok) {
+      const first = ['name', 'email', 'message'].find((key) => draft.errors[key]);
+      if (first) dialogRef.current?.querySelector(`[name="${first}"]`)?.focus();
       trackEvent('form_validation_failed', {
         method: 'contact_form', language: lang, location: 'contact_form',
         field: Object.keys(draft.errors).find((key) => draft.errors[key]) || 'unknown',
@@ -88,8 +93,10 @@ const ContactPanel = ({ open, onClose }) => {
       return;
     }
     setStatus('sending');
+    sendingRef.current = true;
     setErrorText('');
     const result = await submitContactForm(draft.payload);
+    sendingRef.current = false;
     if (result.success) {
       setStatus('sent');
       setFields({ name: '', email: '', subject: '', message: '', turnstileToken: '' });
@@ -122,27 +129,28 @@ const ContactPanel = ({ open, onClose }) => {
           <button type="button" onClick={close}>{t('d.contactClose')}</button>
         </div>
         {status === 'sent' ? (
-          <p className="d-sheet-note" role="status">{t('d.sent')}</p>
+          <p className="d-sheet-note" role="status" tabIndex={-1} ref={(el) => el?.focus()}>{t('d.sent')}</p>
         ) : (
-          <form onSubmit={onSubmit}>
+          <form onSubmit={onSubmit} noValidate>
             <label>
               {t('contact.form.name')}
-              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" required aria-invalid={errors.name ? 'true' : 'false'} />
-              {errors.name && <span className="err">{t(errors.name)}</span>}
+              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" maxLength={120} required aria-invalid={errors.name ? 'true' : 'false'} aria-describedby={errors.name ? `${titleId}-name-err` : undefined} />
+              {errors.name && <span className="err" id={`${titleId}-name-err`} role="alert">{t(errors.name)}</span>}
             </label>
             <label>
               {t('contact.form.email')}
-              <input name="email" onFocus={() => noteField('email')} type="email" value={fields.email} onChange={onChange} autoComplete="email" dir="ltr" required aria-invalid={errors.email ? 'true' : 'false'} />
-              {errors.email && <span className="err">{t(errors.email)}</span>}
+              <input name="email" onFocus={() => noteField('email')} type="email" value={fields.email} onChange={onChange} autoComplete="email" dir="ltr" maxLength={254} required aria-invalid={errors.email ? 'true' : 'false'} aria-describedby={errors.email ? `${titleId}-email-err` : undefined} />
+              {errors.email && <span className="err" id={`${titleId}-email-err`} role="alert">{t(errors.email)}</span>}
             </label>
             <label>
               {t('contact.form.subject')} ({t('d.optional')})
-              <input name="subject" onFocus={() => noteField('subject')} value={fields.subject} onChange={onChange} />
+              <input name="subject" maxLength={200} onFocus={() => noteField('subject')} value={fields.subject} onChange={onChange} aria-invalid={errors.subject ? 'true' : 'false'} aria-describedby={errors.subject ? 'contact-subject-error' : undefined} />
+              {errors.subject && <span className="err" id="contact-subject-error" role="alert">{t(errors.subject)}</span>}
             </label>
             <label>
               {t('contact.form.message')}
-              <textarea name="message" onFocus={() => noteField('message')} rows={6} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} />
-              {errors.message && <span className="err">{t(errors.message)}</span>}
+              <textarea name="message" onFocus={() => noteField('message')} rows={6} maxLength={5000} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} aria-describedby={errors.message ? `${titleId}-message-err` : undefined} />
+              {errors.message && <span className="err" id={`${titleId}-message-err`} role="alert">{t(errors.message)}</span>}
             </label>
             {captchaRequired && open && (
               <div>

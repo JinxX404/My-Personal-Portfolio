@@ -2,6 +2,7 @@ import React, { createContext, useState, useEffect, useContext, useCallback, use
 import { getSupabase, readRows } from '../lib/supabase';
 import { useI18n } from '../i18n/I18nContext';
 import { localize, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../i18n/content.mjs';
+import { buildSettingsPayload, mergeSettingsState } from '../lib/adminSave.mjs';
 
 const PortfolioSettingsContext = createContext();
 
@@ -103,6 +104,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
       setIsLoading(true);
       const { data, error: fetchError } = await readRows('portfolio_settings', {
         select: '*',
+        order: 'updated_at.desc',
         limit: '1',
       });
 
@@ -136,35 +138,36 @@ export const PortfolioSettingsProvider = ({ children }) => {
     loadSettings();
   }, [loadSettings]);
 
-  const updateSettings = useCallback(async (newSettings) => {
+  // patch holds ONLY the slices the caller edited; untouched slices are not
+  // written, so a stale snapshot can no longer roll back newer values saved
+  // from another tab/device. Pass { merge: ['site_settings'] } to shallow-
+  // merge a slice onto the freshest DB row (work_layout / stack_map saves).
+  const updateSettings = useCallback(async (patch, options = {}) => {
     try {
       const supabase = await getSupabase();
-      // Get the existing record
       const { data: existing, error: fetchError } = await supabase
         .from('portfolio_settings')
-        .select('id')
+        .select('*')
+        .order('updated_at', { ascending: false })
         .limit(1);
 
       if (fetchError) {
         return { success: false, error: fetchError.message };
       }
 
-      const settingsData = {
-        profile: newSettings.profile,
-        social_links: newSettings.social_links,
-        site_settings: newSettings.site_settings,
-        seo_settings: newSettings.seo_settings,
-        career_data: newSettings.career_data,
-        updated_at: new Date().toISOString()
-      };
+      const existingRow = existing && existing.length > 0 ? existing[0] : null;
+      const payload = buildSettingsPayload(existingRow, patch, options.merge || []);
+      if (Object.keys(payload).length === 0) {
+        return { success: false, error: 'Nothing to save.' };
+      }
+      const settingsData = { ...payload, updated_at: new Date().toISOString() };
 
       let result;
-      
-      if (existing && existing.length > 0) {
+      if (existingRow) {
         result = await supabase
           .from('portfolio_settings')
           .update(settingsData)
-          .eq('id', existing[0].id)
+          .eq('id', existingRow.id)
           .select();
       } else {
         result = await supabase
@@ -177,8 +180,11 @@ export const PortfolioSettingsProvider = ({ children }) => {
         return { success: false, error: result.error.message };
       }
 
-      setSettings(newSettings);
-      writeCachedSettings(newSettings);
+      setSettings((current) => {
+        const next = mergeSettingsState(current, payload);
+        writeCachedSettings(next);
+        return next;
+      });
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };

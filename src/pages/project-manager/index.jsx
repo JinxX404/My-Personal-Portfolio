@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import { useProjects } from 'context/ProjectsContext';
@@ -8,6 +8,7 @@ import { screenshotLimitMessage, screenshotsWithinLimit, toStoredScreenshot } fr
 import { describeMissing, missingArabic, PROJECT_SPEC } from '../../i18n/content.mjs';
 import { ArabicMissingBadge } from 'components/admin/BilingualField';
 import { SectionHeader, StatusMark } from 'components/admin/AdminPrimitives';
+import { resolvePublishingStatus, shouldStampPublishedAt } from 'lib/adminSave.mjs';
 
 import BasicInformation from './components/BasicInformation';
 import VisualAssets from './components/VisualAssets';
@@ -60,6 +61,8 @@ const ProjectManager = () => {
     repositoryUrl: '',
     demoUrl: '',
     publishingStatus: 'draft',
+    publishedAt: null,
+    originalStatus: null,
     visibility: 'public',
     category: '',
     featured: false,
@@ -79,6 +82,22 @@ const ProjectManager = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [formErrors, setFormErrors] = useState({});
   const [isLoadingProject, setIsLoadingProject] = useState(isEditing);
+  const savedSnapshotRef = useRef(null);
+  const isDirty = savedSnapshotRef.current !== null
+    && JSON.stringify(formData) !== savedSnapshotRef.current;
+  useEffect(() => {
+    if (!isDirty || isSaving) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty, isSaving]);
+
+  useEffect(() => {
+    if (!editId && savedSnapshotRef.current === null) {
+      savedSnapshotRef.current = JSON.stringify(formData);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId]);
 
   useEffect(() => {
     const loadExisting = async () => {
@@ -102,6 +121,8 @@ const ProjectManager = () => {
             repositoryUrl: p.repository_url || '',
             demoUrl: p.demo_url || '',
             publishingStatus: p.publishing_status || 'draft',
+            publishedAt: p.published_at || null,
+            originalStatus: p.publishing_status || 'draft',
             visibility: p.visibility === 'private' ? 'private' : 'public',
             category: p.category || '',
             featured: p.featured || false,
@@ -115,6 +136,7 @@ const ProjectManager = () => {
             shareImageAr: p.share_image_ar || '',
             ...Object.fromEntries(AR_FIELDS.map((key) => [key, p[key] || ''])),
           });
+          savedSnapshotRef.current = null; // re-snapshot once the loaded form renders
         } else {
           showError('Project not found. Redirecting…');
           setTimeout(() => navigate('/admin/projects'), 1500);
@@ -128,6 +150,13 @@ const ProjectManager = () => {
     };
     loadExisting();
   }, [editId, getProjectById, navigate, showError]);
+
+  // First render after a load (or for a new project) is the clean state.
+  useEffect(() => {
+    if (!isLoadingProject && savedSnapshotRef.current === null) {
+      savedSnapshotRef.current = JSON.stringify(formData);
+    }
+  }, [isLoadingProject, formData]);
 
   const sections = [
     { id: 'basic', num: '01', label: 'Identity & Stack' },
@@ -192,6 +221,7 @@ const ProjectManager = () => {
     try {
       const uploadImages = async (images, folder) => {
         const stored = [];
+        const failures = [];
         for (const img of images) {
           if (typeof img === 'string') {
             const item = toStoredScreenshot(img, null);
@@ -202,6 +232,7 @@ const ProjectManager = () => {
           if (img?.file) {
             const result = await uploadImage(img.file, editId || 'draft', folder);
             if (result.success) url = result.data;
+            else failures.push(`${img.name || img.file.name || 'image'} (${result.error || 'upload failed'})`);
           } else if (typeof img?.url === 'string') {
             url = img.url;
           } else if (typeof img?.preview === 'string' && !img.preview.startsWith('blob:')) {
@@ -209,6 +240,12 @@ const ProjectManager = () => {
           }
           const item = toStoredScreenshot(url, img);
           if (item) stored.push(item);
+          else if (!img?.file) failures.push(img?.name || 'image with no usable URL');
+        }
+        // Never save a project that silently lost an image the owner picked:
+        // abort the whole save, keep the form (and files) for a retry.
+        if (failures.length) {
+          throw new Error(`Upload failed for ${failures.join(', ')}. Nothing was saved; check the connection and save again.`);
         }
         return stored;
       };
@@ -218,12 +255,24 @@ const ProjectManager = () => {
         uploadImages(formData.screenshots || [], 'screenshots'),
       ]);
 
+      const nextStatus = resolvePublishingStatus({
+        isDraft,
+        isEditing,
+        selected: formData.publishingStatus,
+      });
       const projectData = {
         title: formData.title,
         description: formData.description,
         category: formData.category || 'Uncategorized',
         technologies: formData.technologies?.length > 0 ? formData.technologies : [],
-        publishing_status: isEditing ? (formData.publishingStatus || 'draft') : (isDraft ? 'draft' : (formData.publishingStatus || 'draft')),
+        publishing_status: nextStatus,
+        ...(shouldStampPublishedAt({
+          nextStatus,
+          previousStatus: formData.originalStatus,
+          publishedAt: formData.publishedAt,
+        })
+          ? { published_at: new Date().toISOString() }
+          : {}),
         featured: formData.featured || false,
         home_placement: formData.homePlacement === 'list' || formData.homePlacement === 'strip' ? formData.homePlacement : null,
         home_order: formData.homeOrder === '' || formData.homeOrder === null || formData.homeOrder === undefined
@@ -257,14 +306,15 @@ const ProjectManager = () => {
 
       setIsSaving(false);
       if (result.success) {
+        savedSnapshotRef.current = JSON.stringify(formData);
         if (result.arabicSkipped) {
           warning('Saved English text only: apply migration 008 to enable Arabic columns.', 8000);
         } else if (missingArabicPaths.length > 0) {
           warning(`Saved. Arabic is missing for ${missingArabicPaths.length} field${missingArabicPaths.length === 1 ? '' : 's'}.`, 6000);
         }
-        success(isEditing
-          ? (isDraft ? 'Draft updated.' : 'Project updated.')
-          : (isDraft ? 'Draft created.' : 'Project saved.'));
+        success(nextStatus === 'draft'
+          ? (isEditing ? 'Saved as draft. It is no longer live.' : 'Draft created.')
+          : (isEditing ? 'Project updated and live.' : 'Project published.'));
         setTimeout(() => {
           navigate('/admin/projects');
         }, 800);
@@ -314,6 +364,7 @@ const ProjectManager = () => {
                   key={opt.id}
                   type="button"
                   onClick={() => setLangMode(opt.id)}
+                  aria-pressed={langMode === opt.id}
                   className={langMode === opt.id ? 'is-active' : ''}
                 >
                   {opt.label}

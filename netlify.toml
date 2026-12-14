@@ -16,6 +16,25 @@
   to = "/.netlify/functions/cv"
   status = 200
 
+# Missing assets are a real 404, not the SPA shell (#128). Real files are
+# served before these rewrites (no force flag), so only misses match. The
+# not-found edge function also strips the immutable cache header and swaps
+# the HTML body for plain text on these paths.
+[[redirects]]
+  from = "/assets/*"
+  to = "/index.html"
+  status = 404
+
+[[redirects]]
+  from = "/fonts/*"
+  to = "/index.html"
+  status = 404
+
+[[redirects]]
+  from = "/screenshot-slices/*"
+  to = "/index.html"
+  status = 404
+
 # SPA fallback. Real files, including /assets/*, are served before this rewrite.
 [[redirects]]
   from = "/*"
@@ -33,7 +52,15 @@
     # references no subdomain at all, and no plain-HTTP service lives on
     # one). No preload: that is a separate, hard-to-undo decision.
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
-    Content-Security-Policy = """default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://challenges.cloudflare.com https://cloudflareinsights.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"""
+    # No cloudflareinsights.com allowance (issue #145): Cloudflare Web
+    # Analytics auto-injection put its beacon on every HTML response,
+    # including /admin and /login, pre-consent and undisclosed. The
+    # dashboard auto-injection is being disabled separately; until it
+    # is, this CSP makes the browser block the injected beacon script
+    # and its connect, so only GA + the site's own analytics (as the
+    # privacy page states) can run. Turnstile
+    # (challenges.cloudflare.com) is unrelated and stays.
+    Content-Security-Policy = """default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"""
 
 [[headers]]
   for = "/assets/*"
@@ -42,6 +69,13 @@
 
 # Self-hosted subsetted fonts (issue #85): filenames are stable, so cache
 # them like the hashed assets. Replacing a font file means renaming it.
+# Stable-named fallback image: replacing it must reach returning visitors,
+# so it must not inherit the immutable /assets/* rule above.
+[[headers]]
+  for = "/assets/images/no_image.png"
+  [headers.values]
+    Cache-Control = "public, max-age=3600, must-revalidate"
+
 [[headers]]
   for = "/fonts/*"
   [headers.values]
