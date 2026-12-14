@@ -10,6 +10,7 @@ import { analyticsCsvFilename, buildAnalyticsCsv } from './analyticsCsv.mjs';
 import { gaQueries, summarizeGaReports } from '../../netlify/functions/ga-history.mjs';
 import {
   createHandler as createSearchConsoleHandler,
+  oauthCredentials,
   searchConsoleQuery,
   summarizeSearchConsole,
 } from '../../netlify/functions/search-console.mjs';
@@ -226,13 +227,40 @@ test('Search Console handler: 403 is a setup state, data flows when connected (#
     env: (name) => (name === 'GA_SERVICE_ACCOUNT_JSON' ? '' : env(name)),
     cache: new Map(),
   });
-  assert.equal((await (await noSa(gscRequest())).json()).reason, 'no_service_account');
+  assert.equal((await (await noSa(gscRequest())).json()).reason, 'no_credentials');
 
   const unauthenticated = createSearchConsoleHandler({
     fetchImpl: adminFetch(new Response('{}', { status: 200 })), env, cache: new Map(),
   });
   const denied = await unauthenticated(new Request('https://moatazz.site/.netlify/functions/search-console'));
   assert.equal(denied.status, 401);
+});
+
+test('Search Console OAuth refresh token preferred over service account (#108)', async () => {
+  let tokenBody = '';
+  const fetchImpl = async (url, options = {}) => {
+    if (String(url).includes('oauth2.googleapis.com')) tokenBody = String(options.body || '');
+    return adminFetch(new Response(JSON.stringify({
+      rows: [{ keys: ['moataz'], clicks: 1, impressions: 10, ctr: 0.1, position: 2 }],
+    }), { status: 200 }))(url, options);
+  };
+  const oauthEnv = (name) => ({
+    GSC_OAUTH_CLIENT_ID: 'cid', GSC_OAUTH_CLIENT_SECRET: 'secret',
+    GSC_OAUTH_REFRESH_TOKEN: 'refresh',
+  }[name] ?? env(name));
+  const handler = createSearchConsoleHandler({ fetchImpl, env: oauthEnv, cache: new Map() });
+  const body = await (await handler(gscRequest())).json();
+  assert.equal(body.connected, true);
+  const params = new URLSearchParams(tokenBody);
+  assert.equal(params.get('grant_type'), 'refresh_token');
+  assert.equal(params.get('client_id'), 'cid');
+  assert.equal(params.get('refresh_token'), 'refresh');
+  assert.equal(params.get('assertion'), null);
+  // Partial OAuth config falls back / is not treated as configured.
+  assert.equal(oauthCredentials((n) => (n === 'GSC_OAUTH_CLIENT_ID' ? 'x' : '')), null);
+  assert.deepEqual(oauthCredentials(oauthEnv), {
+    clientId: 'cid', clientSecret: 'secret', refreshToken: 'refresh',
+  });
 });
 
 test('contact panel emits funnel events without field values (#104)', async () => {
