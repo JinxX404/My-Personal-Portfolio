@@ -83,7 +83,7 @@ test('#139 maskable icon claimed in both manifests; Arabic manifest starts at /a
   const ar = JSON.parse(read('../../public/manifest-ar.json'));
   for (const manifest of [en, ar]) {
     const maskable = manifest.icons.find((icon) => icon.purpose === 'maskable');
-    assert.equal(maskable.src, '/icon-maskable-512.png');
+    assert.equal(maskable.src, '/icon-maskable-512.png?v=dark-m-20261214');
     assert.equal(maskable.sizes, '512x512');
   }
   assert.equal(ar.lang, 'ar');
@@ -94,7 +94,7 @@ test('#139 maskable icon claimed in both manifests; Arabic manifest starts at /a
   // Edge head swaps the manifest link on Arabic pages only.
   const { buildPreview, injectHead, HEAD_START, HEAD_END } = await import('./linkPreview.mjs');
   const html = `<html lang="en"><head><link rel="manifest" href="/manifest.json" />${HEAD_START}${HEAD_END}</head><body><noscript><p>EN</p></noscript><div id="root"></div></body></html>`;
-  assert.match(injectHead(html, buildPreview({ pathname: '/ar/projects' })), /href="\/manifest-ar\.json"/);
+  assert.match(injectHead(html, buildPreview({ pathname: '/ar/projects' })), /href="\/manifest-ar\.json\?v=dark-m-20261214"/);
   assert.match(injectHead(html, buildPreview({ pathname: '/projects' })), /href="\/manifest\.json"/);
 });
 

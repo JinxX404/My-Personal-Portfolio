@@ -232,7 +232,7 @@ export function injectHead(html, preview) {
   // Arabic pages install from /ar with Arabic name/dir (#139); the static
   // index.html link stays the English manifest.
   if (preview.lang === 'ar') {
-    out = out.replace('href="/manifest.json"', 'href="/manifest-ar.json"');
+    out = out.replace(/href="\/manifest\.json(\?v=[^"]*)?"/, 'href="/manifest-ar.json?v=dark-m-20261214"');
   }
   // Inside #root so React replaces it on mount. Crawlers that skip JS still see the heading.
   if (out.includes('<div id="root">') && !out.includes('id="crawler-summary"')) {

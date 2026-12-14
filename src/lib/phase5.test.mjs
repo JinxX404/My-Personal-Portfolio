@@ -287,7 +287,7 @@ test('injectHead replaces only the marked block and sets lang/dir', async () => 
   assert.ok(out.includes('<nav><a href="/ar">الرئيسية</a> <a href="/ar/projects">الأعمال</a> <a href="/ar/about-story">نبذة عني</a> <a href="/ar/privacy">الخصوصية</a></nav>'));
   assert.ok(out.includes('<noscript><p lang="ar" dir="rtl">يحتاج هذا الموقع إلى تفعيل JavaScript'), 'Arabic page gets Arabic noscript');
   assert.equal((out.match(/<h1>/g) || []).length, 1);
-  assert.ok(out.includes('<link rel="icon" href="/favicon.svg"'), 'rest of head untouched');
+  assert.ok(out.includes('<link rel="icon" href="/favicon.svg?v=dark-m-20261214"'), 'rest of head untouched');
   assert.equal(injectHead('<html><head></head></html>', buildPreview({ pathname: '/' })), null);
 });
 
