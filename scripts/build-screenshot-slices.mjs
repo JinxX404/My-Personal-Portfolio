@@ -7,7 +7,7 @@
 // key cannot upload, so the files are static assets served by Netlify.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
@@ -21,6 +21,10 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'public/screenshot-slices');
+// Build into staging and swap only on full success: a failed download used
+// to leave slices deleted with the manifest pointing at missing files.
+const stagingDir = join(root, 'public/.screenshot-slices-staging');
+const backupDir = join(root, 'public/.screenshot-slices-backup');
 const manifestPath = join(root, 'src/data/screenshot-slices.json');
 
 const WEBP = { quality: 88, effort: 5, smartSubsample: true };
@@ -28,9 +32,15 @@ const AVIF = { quality: 60, effort: 4, chromaSubsampling: '4:4:4' };
 
 function loadEnv(file) {
   if (!existsSync(file)) return;
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (match && !process.env[match[1]]) process.env[match[1]] = match[2];
+  for (const rawLine of readFileSync(file, 'utf8').split('\n')) {
+    const line = rawLine.replace(/\r$/, '').trim();
+    const match = line.match(/^(?:export\s+)?([A-Z0-9_]+)=(.*)$/);
+    if (!match || process.env[match[1]]) continue;
+    let value = match[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    process.env[match[1]] = value;
   }
 }
 
@@ -40,12 +50,22 @@ function screenshotUrl(item) {
 }
 
 async function fetchProjects(url, key) {
-  const response = await fetch(
-    `${url}/rest/v1/projects?select=id,title,screenshots&publishing_status=in.(published,in_progress)&visibility=eq.public`,
-    { headers: { apikey: key, Authorization: `Bearer ${key}` } }
-  );
-  if (!response.ok) throw new Error(`Projects request failed (${response.status})`);
-  return response.json();
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const response = await fetch(
+      `${url}/rest/v1/projects?select=id,title,screenshots&publishing_status=in.(published,in_progress)&visibility=eq.public&order=id`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${key}`, Range: `${from}-${from + 999}` },
+        signal: AbortSignal.timeout(30000),
+      }
+    );
+    if (!response.ok) throw new Error(`Projects request failed (${response.status})`);
+    const page = await response.json();
+    if (!Array.isArray(page)) break;
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return rows;
 }
 
 async function encodePair(input, extract, width, height) {
@@ -64,14 +84,14 @@ function writeDerivative(dir, index, width, ext, bytes) {
 
 async function buildOne(project, item) {
   const src = screenshotUrl(item);
-  const response = await fetch(src);
+  const response = await fetch(src, { signal: AbortSignal.timeout(60000) });
   if (!response.ok) throw new Error(`Download failed ${response.status} ${src}`);
   const input = Buffer.from(await response.arrayBuffer());
   const meta = await sharp(input).metadata();
   const outputWidth = Math.min(meta.width, DESKTOP_WIDTH);
   const outputHeight = Math.round(meta.height * (outputWidth / meta.width));
   const spans = planSliceSpans(outputHeight, SLICE_HEIGHT);
-  const dir = join(outDir, project.id);
+  const dir = join(stagingDir, project.id);
   mkdirSync(dir, { recursive: true });
 
   const slices = [];
@@ -155,12 +175,13 @@ if (!supabaseUrl || !supabaseKey) {
 }
 
 const projects = await fetchProjects(supabaseUrl, supabaseKey);
-rmSync(outDir, { recursive: true, force: true });
-mkdirSync(outDir, { recursive: true });
+rmSync(stagingDir, { recursive: true, force: true });
+mkdirSync(stagingDir, { recursive: true });
 mkdirSync(dirname(manifestPath), { recursive: true });
 
 const images = {};
 const rows = [];
+try {
 for (const project of projects) {
   const shots = Array.isArray(project.screenshots) ? project.screenshots : [];
   const scrolls = shots.filter((item) => explicitLayout(item) === 'scroll' && screenshotUrl(item));
@@ -184,6 +205,21 @@ for (const project of projects) {
   }
 }
 
+} catch (error) {
+  rmSync(stagingDir, { recursive: true, force: true });
+  throw error;
+}
+// Swap staging into place; the old tree survives until the new one is ready.
+rmSync(backupDir, { recursive: true, force: true });
+if (existsSync(outDir)) renameSync(outDir, backupDir);
+try {
+  renameSync(stagingDir, outDir);
+} catch (error) {
+  if (existsSync(backupDir)) renameSync(backupDir, outDir);
+  throw error;
+}
+rmSync(backupDir, { recursive: true, force: true });
+
 const manifest = {
   sliceHeight: SLICE_HEIGHT,
   desktopWidth: DESKTOP_WIDTH,
@@ -192,7 +228,8 @@ const manifest = {
   avifQuality: AVIF.quality,
   images,
 };
-writeFileSync(manifestPath, `${JSON.stringify(manifest)}\n`);
+writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(manifest)}\n`);
+renameSync(`${manifestPath}.tmp`, manifestPath);
 
 console.log('\nProject | original | desktop AVIF | phone AVIF | first desktop | first phone');
 for (const row of rows) {

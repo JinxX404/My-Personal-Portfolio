@@ -74,7 +74,7 @@ function errorFromBody(status, body) {
  * - refreshToken: async () => fresh access token or '' (loads the real
  *   supabase client; only called after a 401 with a stored token)
  */
-export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refreshToken }) {
+export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refreshToken, timeoutMs = 10000 }) {
   const base = String(url || '').replace(/\/+$/, '');
 
   async function request(table, params, { count = false, range = null } = {}, token) {
@@ -89,7 +89,11 @@ export function createRestReader({ url, anonKey, fetchImpl, getStoredToken, refr
     };
     if (count) headers.Prefer = 'count=exact';
     if (range) headers.Range = `${range.from}-${range.to}`;
-    const response = await fetchImpl(`${base}/rest/v1/${table}?${query}`, { headers });
+    // A captive-portal connection must fail, not hang the page forever.
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+    const response = await fetchImpl(`${base}/rest/v1/${table}?${query}`, { headers, signal });
     let body = null;
     try {
       body = await response.json();

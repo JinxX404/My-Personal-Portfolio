@@ -15,9 +15,14 @@ if (!configuredUrl || !configuredKey) {
 
 // Helper function to check if Supabase is configured
 export const isSupabaseConfigured = () => {
-  return Boolean(configuredUrl && configuredKey &&
-    configuredUrl !== 'https://dummy.supabase.co' &&
-    !configuredKey.includes('dummy'));
+  // Placeholder values from .env.example must take the not-configured
+  // path, not throw Invalid supabaseUrl (#151).
+  try {
+    const url = new URL(configuredUrl);
+    return Boolean(configuredKey && url.protocol === 'https:' && url.hostname.includes('.')
+      && !configuredUrl.includes('your_supabase') && !configuredKey.includes('your_supabase')
+      && configuredUrl !== 'https://dummy.supabase.co' && !configuredKey.includes('dummy'));
+  } catch { return false; }
 };
 
 let clientPromise = null;
@@ -25,7 +30,13 @@ let clientPromise = null;
 /** The supabase-js client, downloaded the first time something needs it. */
 export const getSupabase = () => {
   if (!clientPromise) {
-    clientPromise = import('./supabaseClient.js').then((module) => module.supabase);
+    clientPromise = import('./supabaseClient.js')
+      .then((module) => module.supabase)
+      .catch((error) => {
+        // One failed chunk load must not poison auth/writes for the session.
+        clientPromise = null;
+        throw error;
+      });
   }
   return clientPromise;
 };

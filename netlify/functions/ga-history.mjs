@@ -270,9 +270,11 @@ export function summarizeGaReports(reports = {}, now = new Date()) {
     totals: {
       topPages: barItems(reports.pages).total || 0,
       topSources: barItems(reports.sources).total || 0,
-      topCountries: barItems(reports.countries).total || 0,
-      devices: barItems(reports.devices).total || 0,
-      truncated: ['pages','sources','countries','devices'].some((k) => (reports[k]?.rowCount || 0) > 250),
+      // Users, not summed per-country/device users (overlap double-counts, #147).
+      topCountries: summaryOf(reports.last28Days).users || barItems(reports.countries).total || 0,
+      devices: summaryOf(reports.last28Days).users || barItems(reports.devices).total || 0,
+      truncated: ['pages','sources','countries','devices'].some((k) => (reports[k]?.rowCount || 0) > 250)
+        || (reports.events?.rowCount || 0) > 100,
     },
     events: (() => {
       const merged = new Map();
@@ -344,7 +346,7 @@ export function gaQueries() {
 
 const jsonResponse = (status, body) => new Response(JSON.stringify(body), {
   status,
-  headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(status === 405 ? { Allow: 'GET' } : {}) },
 });
 
 const fetchWithTimeout = (fetchImpl, url, options = {}) => fetchImpl(url, {
@@ -366,20 +368,32 @@ export function jwtPayload(token) {
   }
 }
 
+const failedTokens = new Map(); // sha256(token) -> {count, until}; throttles invalid-token floods (#149)
+async function tokenKey(token) {
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch { return ''; }
+}
+
 /** Shared admin gate (also used by search-console.mjs). */
 export async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
   if (!token) return { ok: false, status: 401, error: 'Sign in required.' };
   if (!supabaseUrl || !anonKey) return { ok: false, status: 500, error: 'Supabase is not configured.' };
+  const key = await tokenKey(token);
+  const prior = key ? failedTokens.get(key) : null;
+  if (prior && prior.count >= 5 && prior.until > Date.now()) return { ok: false, status: 401, error: 'Session is not valid.' };
+  const fail = (result) => { if (key) { const cur = failedTokens.get(key); failedTokens.set(key, { count: (cur && cur.until > Date.now() ? cur.count : 0) + 1, until: Date.now() + 60000 }); if (failedTokens.size > 1000) failedTokens.delete(failedTokens.keys().next().value); } return result; };
   const headers = { apikey: anonKey, Authorization: `Bearer ${token}` };
   let user;
   try {
     const response = await fetchWithTimeout(fetchImpl, `${supabaseUrl}/auth/v1/user`, { headers });
-    if (!response.ok) return { ok: false, status: 401, error: 'Session is not valid.' };
+    if (!response.ok) return fail({ ok: false, status: 401, error: 'Session is not valid.' });
     user = await response.json();
   } catch {
     return { ok: false, status: 502, error: 'Could not verify the session.' };
   }
-  if (!user?.id) return { ok: false, status: 401, error: 'Session is not valid.' };
+  if (!user?.id) return fail({ ok: false, status: 401, error: 'Session is not valid.' });
   // Same gate as the admin UI: an enrolled TOTP factor means the
   // session must be AAL2 before admin data is served.
   const hasVerifiedTotp = (Array.isArray(user.factors) ? user.factors : [])
@@ -503,7 +517,7 @@ export function createHandler({
       const warnings = [];
       settled.forEach((result, i) => {
         if (result.status === 'fulfilled') reports[names[i]] = result.value;
-        else { reports[names[i]] = {}; warnings.push(names[i]); }
+        else { if (!names[i].startsWith('prev')) reports[names[i]] = {}; warnings.push(names[i]); } // failed prev = null, not zero (#149)
       });
       if (warnings.filter((name) => !name.startsWith('prev')).length === names.length - 2) throw new Error('GA reports failed');
       const { today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices } = reports;

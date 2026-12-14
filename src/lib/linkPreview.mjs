@@ -25,7 +25,7 @@ export const HEAD_START = '<!--head-meta-->';
 export const HEAD_END = '<!--/head-meta-->';
 export const SHARE_IMAGE_SIZE = { width: 1200, height: 630 };
 
-const MAX_DESCRIPTION = 300;
+const MAX_DESCRIPTION = 160; // snippet length (#148)
 
 const text = (lang, key) => messages[lang]?.[key] ?? messages.en[key] ?? '';
 
@@ -160,6 +160,8 @@ export function buildPreview({ pathname = '/', settings = null, project, project
     locale: lang === 'ar' ? 'ar_EG' : 'en_US',
     alternates: noindex ? [] : alternateUrls(pathname),
     noindex,
+    publishedTime: projectId && project ? (project.published_at || project.created_at || '') : '',
+    authorName: profile.full_name || '',
     twitterHandle: typeof seo.twitter_handle === 'string' ? seo.twitter_handle.trim() : '',
     googleVerification: typeof seo.google_site_verification === 'string' ? seo.google_site_verification.trim() : '',
     jsonLd,
@@ -196,7 +198,10 @@ export function renderHeadTags(p) {
     meta('name', 'twitter:title', p.title),
     meta('name', 'twitter:description', p.description),
     meta('name', 'twitter:image', p.image),
+    meta('name', 'twitter:image:alt', p.imageAlt),
   );
+  if (p.type === 'article' && p.publishedTime) tags.push(meta('property', 'article:published_time', p.publishedTime));
+  if (p.type === 'article' && p.authorName) tags.push(meta('property', 'article:author', p.authorName));
   if (p.twitterHandle) tags.push(meta('name', 'twitter:creator', p.twitterHandle));
   if (p.googleVerification) tags.push(meta('name', 'google-site-verification', p.googleVerification));
   if (p.noindex) tags.push(meta('name', 'robots', 'noindex, nofollow'));
@@ -227,10 +232,10 @@ export function injectHead(html, preview) {
   if (out.includes('<div id="root">') && !out.includes('id="crawler-summary"')) {
     out = out.replace('<div id="root">', `<div id="root"><div id="crawler-summary">${crawlerMarkup(preview)}</div>`);
   }
-  out = out.replace(
-    /<noscript>[\s\S]*?<\/noscript>/,
-    '<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>',
-  );
+  const noscript = preview.lang === 'ar'
+    ? '<noscript><p lang="ar" dir="rtl">يحتاج هذا الموقع إلى تفعيل JavaScript لعرض المشاريع. فعّله ثم أعد تحميل الصفحة.</p></noscript>'
+    : '<noscript><p>This site needs JavaScript to show the projects. Turn it on and reload the page.</p></noscript>';
+  out = out.replace(/<noscript><p>[\s\S]*?<\/p><\/noscript>/, noscript);
   return out;
 }
 

@@ -16,7 +16,7 @@
 // values that look like an email address or a phone number are dropped.
 
 import { isAnalyticsExcludedPath } from './pageMeta.js';
-import { collectCustomEvent, stripPhones } from './collector.js';
+import { collectCustomEvent, parseUtm, stripPhones } from './collector.js';
 
 /**
  * Decides which routes the manual page_view effect in Layout.jsx sends.
@@ -98,6 +98,25 @@ export function cleanGaParams(params = {}) {
     }
   }
   return clean;
+}
+
+/**
+ * Query string safe to put in a GA page_location for `route`
+ * (pathname + search): only the five UTM campaign tags, cleaned by the
+ * collector's parseUtm (emails/phones/markup stripped, values capped).
+ * Every other query parameter is dropped, so a token, email or search
+ * term in the URL never reaches GA. Returns '' or '?utm_...'.
+ * Issue #123: Layout.jsx called this helper without it existing, so
+ * every manual SPA page_view threw ReferenceError.
+ */
+export function cleanUtmQuery(route) {
+  if (typeof route !== 'string') return '';
+  const queryStart = route.indexOf('?');
+  if (queryStart === -1) return '';
+  const query = route.slice(queryStart + 1).split('#')[0];
+  const utm = parseUtm(query);
+  const encoded = new URLSearchParams(utm).toString();
+  return encoded ? `?${encoded}` : '';
 }
 
 export const MAX_PENDING_GA_EVENTS = 50;

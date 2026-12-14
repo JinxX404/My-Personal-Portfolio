@@ -31,6 +31,11 @@ const toCaseStudy = (raw, lang) => {
     tags: Array.isArray(project.technologies)
       ? project.technologies
       : [],
+    // Edge JSON-LD keywords = technologies + tags; mirror it client-side.
+    keywords: [...new Set([
+      ...(Array.isArray(project.technologies) ? project.technologies : []),
+      ...(Array.isArray(project.tags) ? project.tags : []),
+    ].filter((value) => typeof value === 'string' && value.trim()))],
     category: project.category,
     categoryKey: raw.category,
     heroImage: coverForProject(project),

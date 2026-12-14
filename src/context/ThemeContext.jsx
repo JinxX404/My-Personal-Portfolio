@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { safeGetItem, safeSetItem } from '../lib/safeStorage.mjs';
 
 const ThemeContext = createContext();
 const THEME_STORAGE_KEY = 'portfolio-theme-preference';
@@ -6,7 +7,8 @@ const THEME_STORAGE_KEY = 'portfolio-theme-preference';
 const getInitialTheme = () => {
   if (typeof window === 'undefined') return 'dark';
 
-  const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+  // Blocked storage throws on access; fall back to the OS preference (#130).
+  const storedTheme = safeGetItem(THEME_STORAGE_KEY);
   if (storedTheme === 'light' || storedTheme === 'dark') {
     return storedTheme;
   }
@@ -19,11 +21,7 @@ export const ThemeProvider = ({ children }) => {
   const setTheme = useCallback((next) => {
     setThemeState((prev) => {
       const value = typeof next === 'function' ? next(prev) : next;
-      try {
-        window.localStorage.setItem(THEME_STORAGE_KEY, value);
-      } catch {
-        /* private mode */
-      }
+      safeSetItem(THEME_STORAGE_KEY, value);
       return value;
     });
   }, []);

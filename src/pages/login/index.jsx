@@ -8,6 +8,7 @@ import { useTheme } from 'context/ThemeContext';
 import { useToast } from 'context/ToastContext';
 import { loginSchema, validate } from 'lib/validation';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
+import { normalizeTotpInput } from 'lib/mfa.mjs';
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -18,8 +19,9 @@ const Login = () => {
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [selectedFactor, setSelectedFactor] = useState('');
 
-  const { signIn, verifyMfaCode, mfaPending, signOut, isAuthenticated, isAdmin, loading: authLoading, isConfigured } = useAuth();
+  const { signIn, verifyMfaCode, mfaPending, authError, signOut, isAuthenticated, isAdmin, loading: authLoading, isConfigured } = useAuth();
   const { t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
   const toast = useToast();
@@ -72,7 +74,7 @@ const Login = () => {
     }
     setCodeError('');
     setVerifying(true);
-    const result = await verifyMfaCode(mfaPending.factorId, clean);
+    const result = await verifyMfaCode(selectedFactor || mfaPending.factorId, clean);
     if (result.success) {
       toast.success(t('mfa.verified'));
       navigate(from, { replace: true });
@@ -122,13 +124,23 @@ const Login = () => {
           </div>
         )}
 
-        {!authLoading && isAuthenticated && !isAdmin && (
+        {!authLoading && isAuthenticated && !isAdmin && !mfaPending && !authError && (
           <div
             className="mb-6 p-4 border text-sm"
             style={{ borderColor: 'var(--a-bad)', color: 'var(--ink)', background: 'var(--card)' }}
             role="alert"
           >
             This account is signed in, but it does not have admin access.
+          </div>
+        )}
+
+        {!authLoading && authError && !mfaPending && (
+          <div
+            className="mb-6 p-4 border text-sm"
+            style={{ borderColor: 'var(--a-warn)', color: 'var(--ink)', background: 'var(--card)' }}
+            role="alert"
+          >
+            {authError}
           </div>
         )}
 
@@ -140,6 +152,16 @@ const Login = () => {
               <p className="text-sm" style={{ color: 'var(--mute)' }}>{t('mfa.hint')}</p>
             </div>
 
+            {(mfaPending.factors?.length || 0) > 1 && (
+              <div>
+                <label htmlFor="mfa-factor" className="a-label">{t('mfa.factorLabel')}</label>
+                <select id="mfa-factor" value={selectedFactor || mfaPending.factorId} onChange={(e) => setSelectedFactor(e.target.value)}>
+                  {mfaPending.factors.map((factor) => (
+                    <option key={factor.id} value={factor.id}>{factor.friendly_name || t('mfa.title')}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label htmlFor="mfa-code" className="a-label">{t('mfa.codeLabel')}</label>
               <input
@@ -148,7 +170,7 @@ const Login = () => {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => setCode(normalizeTotpInput(e.target.value))}
                 placeholder="123456"
                 disabled={verifying || !isConfigured}
               />
@@ -208,7 +230,7 @@ const Login = () => {
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 a-btn a-btn-ghost !p-1"
-                  tabIndex={-1}
+                  aria-pressed={showPassword}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   <Icon name={showPassword ? 'EyeOff' : 'Eye'} size={16} />

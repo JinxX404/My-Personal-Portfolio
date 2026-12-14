@@ -184,8 +184,8 @@ test('round4: ground-truth multi-visitor multi-day dataset aggregates exactly', 
   assert.equal(stats.leads, 1);
   assert.deepEqual(stats.langSplit, { en: 10, ar: 2, other: 0 });
   assert.equal(stats.viewsPerSession, 1.5);
-  assert.equal(stats.engagedSessions, 6);
-  assert.equal(stats.bounceRate, 25, 'B and F1 bounce of 8 sessions');
+  assert.equal(stats.engagedSessions, 5, 'GA-like engaged (#147)');
+  assert.equal(stats.bounceRate, 38, '3 of 8 bounce under GA-like engaged (#147)');
   assert.equal(stats.newVisitors, 5);
   assert.equal(stats.returningVisitors, 1, 'the /cv hash visitor has no new flag');
 
@@ -247,7 +247,7 @@ test('round4: ground-truth multi-visitor multi-day dataset aggregates exactly', 
 test('round4: empty, one-row, huge and corrupt aggregation states', () => {
   const empty = aggregateEvents([], { days: 7, now: new Date('2026-12-12T12:00:00Z') });
   assert.equal(empty.visitors, 0);
-  assert.equal(empty.bounceRate, 0);
+  assert.equal(empty.bounceRate, null);
   assert.equal(empty.perDay.length, 7);
   assert.deepEqual(empty.recent, []);
   assert.equal(aggregateEvents(null).totalEvents, 0);
@@ -283,7 +283,7 @@ test('round4: empty, one-row, huge and corrupt aggregation states', () => {
   ], { days: 0 });
   assert.equal(corrupt.engagementSamples, 0, 'negative/non-numeric engagement excluded');
   assert.equal(corrupt.scrollDepth[3].count, 1, 'scroll clamped to 100, still one sample');
-  assert.equal(corrupt.bounceRate, 0, 'clamped scroll 100 engages the session');
+  assert.equal(corrupt.bounceRate, 100, 'scroll alone no longer engages (#147)');
 });
 
 test('round4: hostile payloads to sanitizeEvents', () => {
@@ -376,7 +376,7 @@ test('round4: /cv utm, referrer, device and method fuzz', async () => {
     assert.equal(await recordCvDownload(request, fetchImpl, new Date('2026-12-12T10:00:00Z')), true);
     const row = inserts[0][0];
     assert.deepEqual(row.utm, { utm_source: 'linkedin', utm_medium: 'social' });
-    assert.equal(row.referrer, 'https://www.linkedin.com/feed/', 'referrer query dropped');
+    assert.equal(row.referrer, 'https://www.linkedin.com', 'referrer origin only (#147)');
     assert.equal(row.device.type, 'mobile');
     assert.equal(row.device.browser, 'Chrome');
 

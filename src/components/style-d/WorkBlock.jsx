@@ -29,7 +29,7 @@ const WorkBlock = ({ num = '01' }) => {
       </div>
       <div className="d-pl pl">
         {list.map((project, index) => {
-          const title = projectTitle(project) || t('project.untitled');
+          const title = projectTitle(project, lang) || t('project.untitled');
           const meta = projectMetaLine(project, lang);
           const summary = pick(project, 'description', lang);
           return (
@@ -59,9 +59,9 @@ const WorkBlock = ({ num = '01' }) => {
               </button>
             </div>
           </div>
-          <div className="d-strip strip" tabIndex={0}>
+          <div className="d-strip strip" tabIndex={0} role="region" aria-label={t('d.more')}>
             {cards.map((project, index) => {
-              const title = projectTitle(project) || t('project.untitled');
+              const title = projectTitle(project, lang) || t('project.untitled');
               const summary = pick(project, 'description', lang);
               return (
                 <Link

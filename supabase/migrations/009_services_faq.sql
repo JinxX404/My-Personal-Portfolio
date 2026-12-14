@@ -22,6 +22,11 @@
 
 begin;
 
+-- Defined here (not only in schema.md) so a fresh DB can run 009 in order.
+create or replace function public.update_updated_at_column()
+returns trigger language plpgsql set search_path = public as $$
+begin new.updated_at = now(); return new; end; $$;
+
 create table if not exists public.services (
   id uuid primary key default gen_random_uuid(),
   title text not null check (char_length(title) between 1 and 120),
@@ -56,6 +61,18 @@ create table if not exists public.faqs (
 
 create index if not exists services_published_order_idx on public.services (published, order_index);
 create index if not exists faqs_published_order_idx on public.faqs (published, order_index);
+
+-- Defined here so a fresh database can apply this migration (it previously
+-- existed only live / in schema.md). 017 repeats it idempotently.
+create or replace function public.update_updated_at_column()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
 
 drop trigger if exists update_services_updated_at on public.services;
 create trigger update_services_updated_at

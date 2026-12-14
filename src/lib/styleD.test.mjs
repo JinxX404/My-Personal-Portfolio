@@ -158,7 +158,7 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
 });
 
 test('project titles and training names stay on the English field', () => {
-  assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }), 'Mostashar');
+  assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }), 'Mostashar'); assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }, 'ar'), 'مستشار');
   assert.equal(trainingLabel({ training: 'ITI, 2026', training_ar: 'معهد' }), 'ITI, 2026');
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
@@ -390,8 +390,13 @@ test('unknown and hidden paths are 404s and real pages are not', () => {
   assert.equal(shouldServeNotFound('/ar/privacy'), false);
   assert.equal(shouldServeNotFound('/ar/projects/abc'), false);
   assert.equal(shouldServeNotFound('/projects'), false);
+  // Asset paths are not pages (#151); missing ones still plain-404 in the
+  // edge function when answered with the HTML shell (#128).
   assert.equal(shouldServeNotFound('/assets/app.js'), false);
+  assert.equal(shouldServeNotFound('/fonts/nope.woff2'), false);
+  assert.equal(shouldServeNotFound('/screenshot-slices/nope.webp'), false);
   assert.equal(shouldServeNotFound('/sitemap.xml'), false);
+  assert.equal(shouldServeNotFound('/index.html'), false);
 });
 
 test('sticky toc picks the section that has reached the bar and scrolls under it', () => {
@@ -451,14 +456,23 @@ test('isUuid recognizes valid UUIDs and rejects invalid project ids', () => {
   assert.equal(isUuid(null), false);
 });
 
-test('the CSP allows the Cloudflare Web Analytics beacon', () => {
+test('the CSP blocks the Cloudflare Web Analytics beacon (issue #145)', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
   const config = readFileSync(join(root, 'netlify.toml'), 'utf8');
   const policy = config.match(/Content-Security-Policy = """([^"]+)"""/)?.[1] || '';
-  const script = policy.match(/script-src[^;]*/)?.[0] || '';
-  const connect = policy.match(/connect-src[^;]*/)?.[0] || '';
-  assert.match(script, /https:\/\/static\.cloudflareinsights\.com/);
-  assert.match(connect, /https:\/\/cloudflareinsights\.com/);
+  assert.ok(policy, 'CSP present');
+  // Cloudflare auto-injected its beacon on every HTML response incl.
+  // /admin and /login, pre-consent and undisclosed. No allowance may
+  // return: the browser must block the injected script and its
+  // connect even before dashboard auto-injection is disabled.
+  assert.doesNotMatch(policy, /cloudflareinsights\.com/);
+  // Turnstile is a different Cloudflare service and stays allowed.
+  assert.match(policy, /script-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.match(policy, /connect-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+  // Privacy/consent copy names only GA + own analytics; that is true
+  // again only while the beacon cannot run, so pin both together.
+  const messages = readFileSync(join(root, 'src/i18n/messages.mjs'), 'utf8');
+  assert.doesNotMatch(messages, /[Cc]loudflare/);
 });
 
 test('HSTS forces HTTPS on subdomains too, without preload', () => {
@@ -526,4 +540,43 @@ test('project filters use only the types the listed projects actually have', () 
   assert.deepEqual(filterProjectsByType(projects, 'Desktop Software'), []);
   assert.deepEqual(filterProjectsByType([], 'Website'), []);
   assert.deepEqual(projectFilterOptions([]), []);
+});
+
+test('light accent text colour meets WCAG AA on the page background', () => {
+  const css = readFileSync(new URL('../styles/style-d.css', import.meta.url), 'utf8');
+  const accText = css.match(/--acc-text:\s*(#[0-9A-Fa-f]{6})/)[1];
+  const bg = css.match(/--bg:\s*(#[0-9A-Fa-f]{6})/)[1];
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (lum(bg) + 0.05) / (lum(accText) + 0.05);
+  assert.ok(ratio >= 4.5, `--acc-text ${accText} on ${bg} is ${ratio.toFixed(2)}:1`);
+  assert.doesNotMatch(css, /color:\s*var\(--acc\)/);
+});
+
+test('partitionWork sorts null home_order last, not first', () => {
+  const mk = (id, home_order, created_at) => ({
+    id, home_order, home_placement: 'strip', publishing_status: 'published',
+    visibility: 'public', created_at,
+  });
+  const { strip } = partitionWork([
+    mk('order0', 0, '2026-01-01'),
+    mk('unordered', null, '2026-12-01'),
+    mk('order1', 1, '2026-06-01'),
+    mk('also-unordered', undefined, '2026-11-01'),
+  ]);
+  assert.deepEqual(strip.map((p) => p.id), ['order0', 'order1', 'unordered', 'also-unordered']);
+});
+
+test('contactPayload caps field lengths instead of passing them through', () => {
+  const tooLong = contactPayload({
+    name: 'x'.repeat(121), email: 'ada@example.com', subject: 's'.repeat(201), message: 'm'.repeat(5001),
+  });
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.errors.name, 'contact.form.errTooLong');
+  assert.equal(tooLong.errors.subject, 'contact.form.errTooLong');
+  assert.equal(tooLong.errors.message, 'contact.form.errTooLong');
+  assert.equal(contactPayload({ name: 'Ada', email: 'ada@example.com', message: 'm'.repeat(5000) }).ok, true);
 });

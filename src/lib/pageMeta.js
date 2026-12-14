@@ -6,6 +6,11 @@ export const SITE_ORIGIN = 'https://moatazz.site';
 const TEMPLATE_KEYWORDS = 'Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt';
 
 // `page` and `description` are i18n keys (see src/i18n/messages.mjs).
+// Exact page, or the page and anything under it. Plain startsWith would
+// also match junk prefixes (/portfolio-galleryXYZ, /loginXYZ).
+const atOrUnder = (pathname, prefix) =>
+  pathname === prefix || pathname.startsWith(`${prefix}/`);
+
 const ROUTES = [
   {
     match: (pathname) => pathname === '/' || pathname === '/homepage',
@@ -14,13 +19,12 @@ const ROUTES = [
     isHome: true,
   },
   {
-    match: (pathname) =>
-      pathname.startsWith('/portfolio-gallery') || pathname === '/projects',
+    match: (pathname) => pathname === '/portfolio-gallery' || pathname === '/projects',
     page: 'meta.projects.page',
     description: 'meta.projects.description',
   },
   {
-    match: (pathname) => pathname.startsWith('/about-story'),
+    match: (pathname) => pathname === '/about-story',
     page: 'meta.about.page',
     description: 'meta.about.description',
   },
@@ -31,27 +35,33 @@ const ROUTES = [
   },
   {
     match: (pathname) =>
-      /^\/projects\/[^/]+/.test(pathname) || pathname.startsWith('/case-study-detail'),
+      /^\/projects\/[^/]+$/.test(pathname) || atOrUnder(pathname, '/case-study-detail'),
     page: 'meta.project.page',
     description: 'meta.project.description',
   },
   {
     match: (pathname) =>
       ['/admin', '/admin-dashboard', '/project-manager', '/skills-manager', '/projects-manager', '/settings-manager', '/messages-manager', '/services-manager'].some(
-        (path) => pathname.startsWith(path)
+        (path) => atOrUnder(pathname, path)
       ),
     page: 'meta.admin.page',
     description: 'meta.admin.description',
     noindex: true,
   },
   {
-    match: (pathname) => pathname.startsWith('/login'),
+    match: (pathname) => atOrUnder(pathname, '/login'),
     page: 'meta.login.page',
     description: 'meta.login.description',
     noindex: true,
   },
   {
-    match: (pathname) => pathname.startsWith('/forgot-password'),
+    match: (pathname) => atOrUnder(pathname, '/forgot-password'),
+    page: 'meta.reset.page',
+    description: 'meta.reset.description',
+    noindex: true,
+  },
+  {
+    match: (pathname) => atOrUnder(pathname, '/reset-password'),
     page: 'meta.reset.page',
     description: 'meta.reset.description',
     noindex: true,
@@ -73,6 +83,7 @@ const NOT_FOUND = {
 export const ANALYTICS_EXCLUDED_PREFIXES = [
   '/login',
   '/forgot-password',
+  '/reset-password',
   '/admin',
   '/admin-dashboard',
   '/projects-manager',
@@ -98,7 +109,10 @@ export function isAnalyticsExcludedPath(pathname = '/') {
 /** Route meta for a path in either language. Unknown paths are 404s (noindex). */
 export function resolveRouteMeta(pathname) {
   const lang = languageFromPath(pathname);
-  const base = stripLanguage(pathname);
+  // Trailing slashes render the same page (React Router, APP_ROUTES and
+  // LOCALIZED_PATTERNS all allow them), so they must resolve to the same
+  // meta -- not "Page not found" + noindex on a 200 page (#127).
+  const base = stripLanguage(pathname).replace(/\/+$/, '') || '/';
   // Under /ar only the localized pages exist; anything else is a 404 there.
   if (lang === 'ar' && !isLocalizedPath(base)) return NOT_FOUND;
   return ROUTES.find((route) => route.match(base)) || NOT_FOUND;
@@ -120,7 +134,9 @@ const CANONICAL_ALIASES = [
 ];
 
 function canonicalBase(pathname) {
-  let clean = stripLanguage(pathname.split('?')[0].replace(/\/+$/, '') || '/');
+  let clean = stripLanguage(pathname.split('?')[0].replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/');
+  // Uppercase UUIDs are duplicates of the lowercase canonical (#151).
+  clean = clean.replace(/^(\/projects\/)([0-9a-fA-F-]{36})$/, (_, pre, id) => pre + id.toLowerCase());
   for (const [pattern, target] of CANONICAL_ALIASES) {
     if (pattern.test(clean)) {
       clean = clean.replace(pattern, target);

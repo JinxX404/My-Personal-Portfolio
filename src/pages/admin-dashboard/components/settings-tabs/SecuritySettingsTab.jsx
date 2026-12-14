@@ -4,6 +4,7 @@ import {
   enrollmentState,
   enrollTotp,
   listTotpFactors,
+  normalizeTotpInput,
   qrCodeSrc,
   unenrollTotp,
   verifyTotpCode,
@@ -54,7 +55,7 @@ const SecuritySettingsTab = () => {
   // attempt cannot be resumed — Supabase will not show its QR code again,
   // and its friendly name would block a new enrollment — so it is discarded
   // first. It never protected sign-in, so discarding it changes nothing.
-  const handleStart = async () => {
+  const handleStart = async (backup = false) => {
     setBusy('enroll');
     try {
       for (const stale of unverifiedFactors) {
@@ -65,7 +66,7 @@ const SecuritySettingsTab = () => {
           return;
         }
       }
-      const result = await enrollTotp(await getSupabase());
+      const result = await enrollTotp(await getSupabase(), backup ? `Authenticator app ${verifiedFactors.length + 1}` : 'Authenticator app');
       if (!result.success) {
         toast.error(t('mfa.enroll.failed'));
         await load();
@@ -229,7 +230,7 @@ const SecuritySettingsTab = () => {
               inputMode="numeric"
               autoComplete="one-time-code"
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(event) => setCode(normalizeTotpInput(event.target.value))}
               placeholder="123456"
               disabled={busy !== ''}
             />
@@ -283,6 +284,9 @@ const SecuritySettingsTab = () => {
                   </div>
                 ))}
               </div>
+              <button type="button" onClick={() => handleStart(true)} disabled={busy !== ''} className="a-btn a-btn-secondary">
+                {t('mfa.enroll.addBackup')}
+              </button>
             </>
           )}
 
@@ -295,7 +299,7 @@ const SecuritySettingsTab = () => {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={handleStart}
+                  onClick={() => handleStart()}
                   disabled={busy !== ''}
                   className="a-btn a-btn-primary"
                 >
@@ -319,7 +323,7 @@ const SecuritySettingsTab = () => {
               <div>
                 <button
                   type="button"
-                  onClick={handleStart}
+                  onClick={() => handleStart()}
                   disabled={busy !== ''}
                   className="a-btn a-btn-primary"
                 >

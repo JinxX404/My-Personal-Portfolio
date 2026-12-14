@@ -20,10 +20,13 @@ function load() {
   if (!pending) {
     pending = fetchPublishedServices()
       .then((services) => {
-        cache = {
-          services: services.success ? services.data : [],
-          error: !services.success,
-        };
+        if (!services.success) {
+          // Transient failure: report it, but do not cache it for the
+          // session or overwrite the remembered answer — the next mount
+          // retries instead of hiding Services until a full reload.
+          return { services: [], error: true };
+        }
+        cache = { services: services.data, error: false };
         try {
           localStorage.setItem(HAS_SERVICES_KEY, cache.services.length ? '1' : '0');
         } catch {
@@ -31,6 +34,7 @@ function load() {
         }
         return cache;
       })
+      .catch(() => ({ services: [], error: true }))
       .finally(() => {
         pending = null;
       });

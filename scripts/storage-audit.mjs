@@ -34,16 +34,27 @@ export function findUnreferenced(files, texts) {
 
 const env = (name) => String(process.env[name] || '').trim();
 
+const PAGE_SIZE = 1000;
+
 async function listBucket(base, key, bucket, prefix = '') {
-  const response = await fetch(`${base}/storage/v1/object/list/${bucket}`, {
-    method: 'POST',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prefix, limit: 1000 }),
-  });
-  if (!response.ok) throw new Error(`list ${bucket}/${prefix || ''}: HTTP ${response.status}`);
-  const entries = await response.json();
+  // Page with offset until a short page: stopping at the first 1000 entries
+  // could list live files as unreferenced (and --delete would remove them).
+  const entries = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const response = await fetch(`${base}/storage/v1/object/list/${bucket}`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefix, limit: PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' } }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw new Error(`list ${bucket}/${prefix || ''}: HTTP ${response.status}`);
+    const page = await response.json();
+    if (!Array.isArray(page)) break;
+    entries.push(...page);
+    if (page.length < PAGE_SIZE) break;
+  }
   const files = [];
-  for (const entry of Array.isArray(entries) ? entries : []) {
+  for (const entry of entries) {
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.id === null || entry.id === undefined) {
       files.push(...(await listBucket(base, key, bucket, path)));
@@ -55,12 +66,24 @@ async function listBucket(base, key, bucket, prefix = '') {
 }
 
 async function loadRows(base, key, table) {
-  const response = await fetch(`${base}/rest/v1/${table}?select=*`, {
-    headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' },
-  });
-  if (!response.ok) throw new Error(`load ${table}: HTTP ${response.status}`);
-  const rows = await response.json();
-  return Array.isArray(rows) ? rows : [];
+  // Range-page past PostgREST's 1000-row cap: a truncated reference set is
+  // exactly how live files get listed (and deleted) as unreferenced.
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const response = await fetch(`${base}/rest/v1/${table}?select=*`, {
+      headers: {
+        apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json',
+        Range: `${from}-${from + PAGE_SIZE - 1}`,
+      },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw new Error(`load ${table}: HTTP ${response.status}`);
+    const page = await response.json();
+    if (!Array.isArray(page)) break;
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) break;
+  }
+  return rows;
 }
 
 async function deleteFiles(base, key, bucket, paths) {
@@ -68,6 +91,7 @@ async function deleteFiles(base, key, bucket, paths) {
     method: 'DELETE',
     headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ prefixes: paths }),
+    signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) throw new Error(`delete from ${bucket}: HTTP ${response.status}`);
   return response.json();

@@ -2,11 +2,21 @@
 // not-found page. Real files and known routes stay 200.
 // A /projects/<uuid> that the database does not have is also 404. A failed
 // lookup stays 200 so a Supabase blip does not hide a real project.
-import { htmlStatus, isUuid } from '../../src/lib/styleD.mjs';
+//
+// Missing assets (#128): /assets/*, /fonts/*, /screenshot-slices/* and any
+// other dotted path used to fall through to the SPA shell -- 200 text/html
+// with the path's 1-year immutable Cache-Control, so a stale tab asking
+// for a retired hashed chunk got HTML-as-JS cached for a year. Those now
+// answer a plain-text 404 with no-store. Only HTML answers are rewritten:
+// a real file answers with its own content type and passes through.
+import { htmlStatus, isStaticAssetPath, isUuid } from '../../src/lib/styleD.mjs';
 
 function projectUuid(pathname) {
-  const match = pathname.match(/^\/(?:ar\/)?projects\/([^/]+)\/?$/);
-  return match && isUuid(match[1]) ? match[1] : null;
+  const match = pathname.match(/^\/(?:(?:ar\/)?projects|case-study-detail)\/([^/]+)\/?$/);
+  if (!match) return null;
+  let slug = match[1];
+  try { slug = decodeURIComponent(slug); } catch { /* keep raw */ }
+  return isUuid(slug) ? slug : null;
 }
 
 function env(name) {
@@ -44,13 +54,32 @@ export default async (request, context) => {
   const { pathname } = new URL(request.url);
   const id = projectUuid(pathname);
   const exists = id ? await projectExists(id) : null;
-  if (htmlStatus({ pathname, projectExists: exists }) !== 404) return context.next();
+  const assetShaped = isStaticAssetPath(pathname) || /\.[a-z0-9]{1,12}$/i.test(pathname);
+  if (htmlStatus({ pathname, projectExists: exists }) !== 404 && !assetShaped) return context.next();
 
   const response = await context.next();
-  if (!response || response.status !== 200) return response;
+  if (!response) return response;
   const type = response.headers.get('content-type') || '';
   if (!type.includes('text/html')) return response;
 
+  // Asset-shaped path answered with the HTML shell = the file is missing.
+  // The _redirects/netlify.toml 404 rules may already have set the status;
+  // either way the body and the immutable cache header must go.
+  if (assetShaped && !/\.html$/i.test(pathname)) {
+    if (response.status !== 200 && response.status !== 404) return response;
+    return new Response(request.method === 'HEAD' ? null : 'Not found\n', {
+      status: 404,
+      statusText: 'Not Found',
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-robots-tag': 'noindex',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  }
+
+  if (response.status !== 200) return response;
   const headers = new Headers(response.headers);
   headers.delete('content-length');
   headers.set('x-robots-tag', 'noindex');

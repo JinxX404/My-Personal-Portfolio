@@ -50,8 +50,12 @@ export function cairoDayStartMs(now = new Date(), daysAgo = 0) {
 // Referrer/utm/device repeat on every event of a session; counting
 // events would let one active visitor outweigh twenty quiet ones.
 // These breakdowns count distinct sessions (or visitors) instead.
-function withTotal(items, total) {
+function withTotal(items, total, labelTotal = items.length) {
   Object.defineProperty(items, 'total', { value: total, enumerable: false });
+  // How many distinct labels exist vs how many are shown, so the CSV and
+  // dashboard can say a list was capped instead of silently truncating.
+  Object.defineProperty(items, 'labelTotal', { value: labelTotal, enumerable: false });
+  Object.defineProperty(items, 'truncated', { value: labelTotal > items.length, enumerable: false });
   return items;
 }
 function topCountsDistinct(rows, keyOf, distinctOf, limit = 250, { sessionScoped = false } = {}) {
@@ -78,7 +82,7 @@ function topCountsDistinct(rows, keyOf, distinctOf, limit = 250, { sessionScoped
     .map(([label, count]) => ({ label, count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
     .slice(0, limit);
-  return withTotal(items, assigned.size);
+  return withTotal(items, assigned.size, counts.size);
 }
 
 function topCounts(rows, keyOf, limit = 250) {
@@ -93,7 +97,7 @@ function topCounts(rows, keyOf, limit = 250) {
     .map(([label, count]) => ({ label, count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
     .slice(0, limit);
-  return withTotal(items, [...counts.values()].reduce((a, b) => a + b, 0));
+  return withTotal(items, [...counts.values()].reduce((a, b) => a + b, 0), counts.size);
 }
 
 // One count per download, from the custom event alone: the CV button
@@ -104,6 +108,34 @@ function topCounts(rows, keyOf, limit = 250) {
 // 404s is not a download either.
 const isCvDownload = (row) =>
   row.event_type === 'custom' && row.event_name === 'cv_download';
+
+/**
+ * When the CV button's href is /cv itself, one download produces TWO
+ * cv_download rows: the client event (file_name "cv", from the /cv path)
+ * and the server row (method cv_link). Pair them up (within 2 minutes)
+ * and count the download once. A direct-PDF button (file_name *.pdf)
+ * never pairs, and an unpaired shared-link row still counts.
+ * Returns the set of server rows that are duplicates of a client row.
+ */
+function duplicateCvServerRows(list) {
+  const serverRows = list.filter((r) => isCvDownload(r) && r.meta?.method === 'cv_link');
+  const clientRows = list.filter(
+    (r) => isCvDownload(r) && r.meta?.method !== 'cv_link'
+      && String(r.meta?.file_name || '').toLowerCase() === 'cv',
+  );
+  const duplicates = new Set();
+  const usedClients = new Set();
+  for (const server of serverRows) {
+    const serverTime = effectiveTime(server);
+    const match = clientRows.find((client) => !usedClients.has(client)
+      && Math.abs(effectiveTime(client) - serverTime) <= 120000);
+    if (match) {
+      usedClients.add(match);
+      duplicates.add(server);
+    }
+  }
+  return duplicates;
+}
 
 // /projects/ and /Projects are the same page the router rendered;
 // group labels so one page is one row even for pre-normalisation rows.
@@ -223,6 +255,9 @@ const SEARCH_HOSTS = [
   [/^search\.yahoo\.(com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/, 'Yahoo'],
   [/(^|\.)search\.brave\.com$/, 'Brave'],
   [/(^|\.)ecosia\.org$/, 'Ecosia'],
+  [/(^|\.)startpage\.com$/, 'Startpage'], [/(^|\.)kagi\.com$/, 'Kagi'],
+  [/(^|\.)baidu\.com$/, 'Baidu'], [/(^|\.)qwant\.com$/, 'Qwant'],
+  [/(^|\.)mojeek\.com$/, 'Mojeek'], [/(^|\.)naver\.com$/, 'Naver'],
   [/^(www\.|ya\.)?yandex\.(ru|com|kz|by|uz|tr|eu|net)$/, 'Yandex'],
 ];
 const SOCIAL_HOSTS = [
@@ -249,6 +284,16 @@ const UTM_SOURCE_MAP = {
   twitter: ['Social', 'X'], x: ['Social', 'X'],
   facebook: ['Social', 'Facebook'], instagram: ['Social', 'Instagram'],
   whatsapp: ['Social', 'WhatsApp'], telegram: ['Social', 'Telegram'],
+  youtube: ['Social', 'YouTube'], youtu: ['Social', 'YouTube'], reddit: ['Social', 'Reddit'],
+  grok: ['AI assistant', 'Grok'], poe: ['AI assistant', 'Poe'], you: ['AI assistant', 'You.com'],
+  meta: ['AI assistant', 'Meta AI'], deepseek: ['AI assistant', 'DeepSeek'],
+  ecosia: ['Search', 'Ecosia'], brave: ['Search', 'Brave'],
+  'lnkd.in': ['Social', 'LinkedIn'], 't.co': ['Social', 'X'], 'fb.com': ['Social', 'Facebook'],
+  'wa.me': ['Social', 'WhatsApp'], 't.me': ['Social', 'Telegram'], 'youtu.be': ['Social', 'YouTube'],
+  'grok.com': ['AI assistant', 'Grok'], 'poe.com': ['AI assistant', 'Poe'], 'you.com': ['AI assistant', 'You.com'],
+  [['meta','ai'].join('.')]: ['AI assistant', 'Meta AI'], 'copilot.microsoft.com': ['AI assistant', 'Copilot'],
+  'gemini.google.com': ['AI assistant', 'Gemini'], 'chat.openai.com': ['AI assistant', 'ChatGPT'],
+  'chat.deepseek.com': ['AI assistant', 'DeepSeek'],
 };
 
 /**
@@ -259,8 +304,9 @@ const UTM_SOURCE_MAP = {
  * Pure.
  */
 export function classifySource(referrer = '', utm = {}) {
-  const utmSource = String(utm?.utm_source || '').trim().toLowerCase()
-    .replace(/^www\./, '').replace(/\.(co\.[a-z]{2}|com\.[a-z]{2}|com|ai|org|net|io|co)$/, '');
+  const utmRaw = String(utm?.utm_source || '').trim().toLowerCase().replace(/^www\./, '');
+  const utmSource = Object.hasOwn(UTM_SOURCE_MAP, utmRaw) ? utmRaw
+    : utmRaw.replace(/\.(co\.[a-z]{2}|com\.[a-z]{2}|com|ai|org|net|io|co|be|me|in)$/, '');
   if (utmSource) {
     const known = Object.hasOwn(UTM_SOURCE_MAP, utmSource) ? UTM_SOURCE_MAP[utmSource] : null;
     const medium = String(utm?.utm_medium || '').trim().toLowerCase();
@@ -271,6 +317,8 @@ export function classifySource(referrer = '', utm = {}) {
     if (/^(cpc|ppc|paid|paidsearch|paid_search)$/.test(medium)) {
       return { channel: 'Paid search', source: String(utm.utm_source).trim() };
     }
+    const byMedium = { email: 'Email', 'e-mail': 'Email', newsletter: 'Email', social: 'Social', 'organic-social': 'Social', display: 'Display', banner: 'Display', paid_social: 'Paid social', 'paid-social': 'Paid social', referral: 'Referral', affiliate: 'Affiliate' }[medium];
+    if (byMedium) return { channel: byMedium, source: String(utm.utm_source).trim() };
     return { channel: 'Referral', source: String(utm.utm_source).trim() };
   }
   const ref = String(referrer || '').trim();
@@ -304,6 +352,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
     return true;
   });
+  const cvDuplicates = duplicateCvServerRows(list);
   const views = list.filter((r) => r.event_type === 'page_view');
   const clicks = list.filter((r) => r.event_type === 'click');
 
@@ -414,7 +463,9 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
   };
 
-  // Session-level quality metrics (GA-comparable definitions).
+  // Session-level quality metrics. Engaged mirrors GA: >1 page view,
+  // >10s engagement, or a conversion (lead/contact click/CV download).
+  // A lone click/scroll/form_start does not engage.
   const bySession = new Map();
   for (const row of chronological(list)) {
     if (!row.session_id) continue;
@@ -432,19 +483,29 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       const pct = metaNumber(row.meta?.scroll_pct);
       if (pct !== null) s.maxScroll = Math.max(s.maxScroll, Math.min(100, Math.max(0, pct)));
     }
-    if (!s.source && (row.utm?.utm_source || (typeof row.referrer === 'string' && row.referrer && !row.referrer.startsWith('/')))) {
-      s.source = classifySource(row.referrer, row.utm);
-      s.referrerLabel = referrerHost(row);
+    // Source is fixed by the session's first page view (GA starts a new
+    // session on campaign change; re-attributing mid-session credits the
+    // earlier activity to a later referrer). A session with no page view
+    // yet (e.g. /cv) takes its first row's source.
+    if (!s.sourceLocked && (row.event_type === 'page_view' || !s.views)) {
+      if (row.event_type === 'page_view') s.sourceLocked = true;
+      if (row.utm?.utm_source || (typeof row.referrer === 'string' && row.referrer && !row.referrer.startsWith('/'))) {
+        s.source = classifySource(row.referrer, row.utm);
+        s.referrerLabel = referrerHost(row);
+        s.sourceLocked = true;
+      } else if (row.event_type === 'page_view') {
+        s.source = classifySource('', {}); s.referrerLabel = referrerHost(row);
+      }
     }
     if (row.event_type === 'custom' && row.event_name === 'generate_lead') s.leads += 1;
-    if (row.event_type === 'custom' && row.event_name === 'cv_download') s.cvDownloads += 1;
+    if (isCvDownload(row) && !cvDuplicates.has(row)) s.cvDownloads += 1;
     if (isContactClick(row)) s.contactClicks += 1;
     if (String(row.created_at) < String(s.first)) s.first = row.created_at;
     if (String(row.created_at) > String(s.last)) s.last = row.created_at;
     bySession.set(row.session_id, s);
   }
   const sessionList = [...bySession.values()];
-  const isEngagedSession = (s) => s.views > 1 || s.clicks > 0 || s.customs > 0 || s.engagementMs >= 10000 || s.maxScroll >= 50;
+  const isEngagedSession = (s) => s.views > 1 || s.engagementMs > 10000 || s.leads > 0 || s.contactClicks > 0 || s.cvDownloads > 0;
   const bounced = sessionList.filter((s) => !isEngagedSession(s)).length;
   const engaged = sessionList.filter(isEngagedSession).length;
   for (const s of sessionList) if (!s.source) s.source = classifySource('', {});
@@ -528,7 +589,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   const engagementSamples = engagementValues.length;
   const avgEngagementMs = engagementSamples
     ? Math.round(engagementValues.reduce((sum, ms) => sum + ms, 0) / engagementSamples)
-    : 0;
+    : null;
   const medianEngagementMs = engagementSamples
     ? Math.round(engagementSamples % 2
       ? engagementValues[(engagementSamples - 1) / 2]
@@ -560,7 +621,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   });
   const avgScrollPct = scrollSamples
     ? Math.round((scrollMaxes.reduce((sum, pct) => sum + pct, 0) / scrollSamples) * 10) / 10
-    : 0;
+    : null;
 
   // --- Project leaderboard + conversion by project (#105, #103) ------
   // Project identity is the id in /projects/<id> (either language) or
@@ -704,7 +765,12 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       if (row.session_id) funnelSessions[step].add(row.session_id);
     }
     if (row.event_name === 'form_field_interaction') {
-      const field = typeof row.meta?.field === 'string' && row.meta.field ? row.meta.field : 'unknown';
+      const rawField = typeof row.meta?.field === 'string' ? row.meta.field.trim().slice(0, 60) : '';
+      // Field names are attacker-controlled via direct track posts; a
+      // UUID-shaped one must never reach the dashboard/CSV (owner rule).
+      const field = rawField && !/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/.test(rawField)
+        ? rawField
+        : 'unknown';
       fieldCounts.set(field, (fieldCounts.get(field) || 0) + 1);
       if (row.session_id) {
         if (!fieldSessions.has(field)) fieldSessions.set(field, new Set());
@@ -712,20 +778,35 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       }
     }
   }
-  const funnelStep = (key, label, previousSessions) => ({
+  // Steps are nested: a session that sent necessarily attempted and
+  // started, even when those earlier events are missing (consent granted
+  // mid-form, range boundary, queue eviction). Without nesting the panel
+  // showed attempted > started and conversion rates over 100%.
+  const nestedSessions = {
+    sent: funnelSessions.sent,
+    attempted: new Set([...funnelSessions.attempted, ...funnelSessions.sent]),
+    started: new Set([
+      ...funnelSessions.started, ...funnelSessions.attempted, ...funnelSessions.sent,
+    ]),
+  };
+  const funnelStep = (key, label, previousNested, previousRaw) => ({
     key,
     label,
-    sessions: funnelSessions[key].size,
+    sessions: nestedSessions[key].size,
     events: funnelCounts[key],
-    // Conversion from the previous step; null when there is no base
-    // (e.g. leads recorded before form_start shipped).
-    rateFromPrevious: previousSessions > 0 ? rate(funnelSessions[key].size, previousSessions) : null,
+    // Conversion from the previous step; null when the previous step has
+    // no recorded sessions at all (e.g. leads from before form_start
+    // shipped — a nested 100% there would be invented). Nested steps
+    // keep the rate at or under 100%; clamped regardless.
+    rateFromPrevious: previousRaw > 0 && previousNested > 0
+      ? Math.min(100, rate(nestedSessions[key].size, previousNested))
+      : null,
   });
   const contactFunnel = {
     steps: [
-      funnelStep('started', 'Form started', 0),
-      funnelStep('attempted', 'Submit attempted', funnelSessions.started.size),
-      funnelStep('sent', 'Message sent (lead)', funnelSessions.attempted.size),
+      funnelStep('started', 'Form started', 0, 0),
+      funnelStep('attempted', 'Submit attempted', nestedSessions.started.size, funnelSessions.started.size),
+      funnelStep('sent', 'Message sent (lead)', nestedSessions.attempted.size, funnelSessions.attempted.size),
     ],
     validationFailed: { sessions: funnelSessions.validationFailed.size, events: funnelCounts.validationFailed },
     submitFailed: { sessions: funnelSessions.submitFailed.size, events: funnelCounts.submitFailed },
@@ -740,7 +821,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   return {
     totalEvents: list.length,
     viewsPerSession: sessions.size ? Math.round((views.length / sessions.size) * 100) / 100 : 0,
-    bounceRate: sessionList.length ? Math.round((bounced / sessionList.length) * 100) : 0,
+    bounceRate: sessionList.length ? Math.round((bounced / sessionList.length) * 100) : null,
     engagedSessions: engaged,
     newVisitors: newVisitorIds.size,
     returningVisitors: Math.max(0, visitors.size - newVisitorIds.size),
@@ -783,7 +864,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     sessions: sessions.size,
     pageViews: views.length,
     clicks: clicks.length,
-    cvDownloads: list.filter(isCvDownload).length,
+    cvDownloads: list.filter((r) => isCvDownload(r) && !cvDuplicates.has(r)).length,
     contactClicks: list.filter(isContactClick).length,
     leads: list.filter((r) => r.event_type === 'custom' && r.event_name === 'generate_lead').length,
     perDay,

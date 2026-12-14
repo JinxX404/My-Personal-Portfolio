@@ -13,6 +13,7 @@ import {
   projectTitle,
 } from 'lib/styleD.mjs';
 import { PageMeta } from 'components/PageMeta';
+import BidiText from 'components/style-d/BidiText';
 
 const PortfolioGallery = () => {
   const { projects, loading, error } = useProjects();
@@ -67,14 +68,14 @@ const PortfolioGallery = () => {
       {visible.length === 0 && !loading && !error && <p className="d-note">{t('d.filterEmpty')}</p>}
       <div className="d-pl keep">
         {visible.map((project, index) => {
-          const title = projectTitle(project) || t('project.untitled');
+          const title = projectTitle(project, lang) || t('project.untitled');
           const meta = projectMetaLine(project, lang);
           const summary = pick(project, 'description', lang);
           return (
             <Link key={project.id} to={lp(`/projects/${project.id}`)}>
               <span className="n">{String(index + 1).padStart(2, '0')}</span>
-              <h3><bdi>{title}</bdi></h3>
-              <div className="m">{meta && <b>{meta}</b>}{summary}</div>
+              <h2><bdi>{title}</bdi></h2>
+              <div className="m">{meta && <b>{meta}</b>}{lang === 'ar' ? <BidiText text={summary} /> : summary}</div>
             </Link>
           );
         })}

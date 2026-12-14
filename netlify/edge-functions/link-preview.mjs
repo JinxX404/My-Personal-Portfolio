@@ -50,14 +50,14 @@ async function cached(key, load) {
   } catch {
     value = undefined;
   }
-  cache.set(key, { value, expires: Date.now() + (value === undefined ? 60 * 1000 : TTL_MS) });
+  cache.set(key, { value, expires: Date.now() + (value === undefined || value === null ? 60 * 1000 : TTL_MS) }); // null = not-yet-published: recheck soon
   if (cache.size > 500) cache.delete(cache.keys().next().value);
   return value;
 }
 
 const loadSettings = () =>
   cached('settings', async () => {
-    const result = await rest('portfolio_settings?select=profile,site_settings,seo_settings,social_links&limit=1');
+    const result = await rest('portfolio_settings?select=profile,site_settings,seo_settings,social_links&order=updated_at.desc&limit=1');
     return result.ok ? result.rows[0] || null : undefined;
   });
 
@@ -85,10 +85,23 @@ const loadProjects = () =>
   });
 
 export default async (request, context) => {
-  const response = await context.next();
+  let response;
+  if (request.headers.get('range')) {
+    // A Range probe gets the raw 206 shell without the injected head
+    // (#149); re-fetch the full document instead.
+    try {
+      const headers = new Headers(request.headers); headers.delete('range');
+      response = await context.next(new Request(request, { headers }));
+    } catch { response = await context.next(); }
+  } else {
+    response = await context.next();
+  }
   let html = null;
   try {
-    if (request.method !== 'GET' || response.status !== 200) return response;
+    // 404s too: an Arabic not-found page must not ship the English home
+    // head. buildPreview resolves unknown paths to localized noindex meta,
+    // and the status below is preserved.
+    if (request.method !== 'GET' || (response.status !== 200 && response.status !== 404)) return response;
     if (!(response.headers.get('content-type') || '').includes('text/html')) return response;
 
     const url = new URL(request.url);

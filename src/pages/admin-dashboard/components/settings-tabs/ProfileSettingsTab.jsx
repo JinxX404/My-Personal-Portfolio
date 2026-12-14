@@ -78,13 +78,13 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
               className="w-20 h-20 object-cover border shrink-0"
               style={{ borderColor: 'var(--line)', borderRadius: '10px' }}
             />
-            <label className="a-btn a-btn-secondary cursor-pointer">
+            <label className="a-btn a-btn-secondary cursor-pointer a-upload-label">
               <Icon name="Camera" size={14} />
               <span>Upload Photo</span>
               <input
                 type="file"
                 accept="image/*"
-                className="hidden"
+                className="sr-only"
                 onChange={async (e) => {
                   const file = e.target.files[0];
                   if (file) {
@@ -313,13 +313,13 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
             )}
           </div>
           <div className="grid sm:grid-cols-[auto_minmax(0,1fr)] gap-4 items-center">
-            <label className={`a-btn a-btn-secondary cursor-pointer ${uploadingCv ? 'opacity-50 pointer-events-none' : ''}`}>
+            <label className={`a-btn a-btn-secondary cursor-pointer a-upload-label ${uploadingCv ? 'opacity-50 pointer-events-none' : ''}`}>
               <Icon name="Upload" size={14} />
               <span>{uploadingCv ? 'Uploading…' : settings.cv_url ? 'Replace PDF' : 'Upload PDF'}</span>
               <input
                 type="file"
                 accept=".pdf"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => handleCvUpload(e.target.files[0])}
                 disabled={uploadingCv}
               />

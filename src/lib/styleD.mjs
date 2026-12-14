@@ -189,13 +189,19 @@ export function isListedProject(project) {
 }
 
 function homeOrder(project) {
-  const value = Number(project?.home_order);
+  // null/'' means "no explicit order" and sorts last — Number(null) is 0,
+  // which used to jump unordered projects to the front.
+  if (project?.home_order === null || project?.home_order === undefined || project?.home_order === '') {
+    return Number.POSITIVE_INFINITY;
+  }
+  const value = Number(project.home_order);
   return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
 }
 
 function byHomeOrder(a, b) {
-  const diff = homeOrder(a) - homeOrder(b);
-  if (diff !== 0) return diff;
+  const orderA = homeOrder(a);
+  const orderB = homeOrder(b);
+  if (orderA !== orderB) return orderA - orderB;
   return String(b.published_at || b.created_at || '').localeCompare(String(a.published_at || a.created_at || ''));
 }
 
@@ -295,8 +301,9 @@ export function projectDuration(project, lang = 'en') {
     const months = days < 45 ? 1 : Math.round(days / 30.4375);
     return formatUnit(months, 'month', lang);
   }
+  if (start !== null && end !== null && end < start) return '';
   if (start !== null) {
-    const label = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
+    const label = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', {
       month: 'short',
       year: 'numeric',
       timeZone: 'UTC',
@@ -306,9 +313,10 @@ export function projectDuration(project, lang = 'en') {
   return '';
 }
 
-/** English project title. Proper names stay in English on /ar. */
-export function projectTitle(project) {
-  return String(project?.title || '').trim();
+/** Project title in the page language (#148): title_ar when filled on
+ * /ar, English otherwise (proper names stay English until translated). */
+export function projectTitle(project, lang = 'en') {
+  return String(pick(project, 'title', lang) || '').trim();
 }
 
 const BULLET_LINE = /^\s*[-•]\s+(.*)$/;
@@ -448,6 +456,8 @@ export function contactRows(profile, social, labels, lang = 'en') {
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
   const github = safeHref(social?.github);
   if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
+  const leetcode = safeHref(social?.leetcode);
+  if (leetcode) rows.push({ key: 'leetcode', label: 'LeetCode', href: leetcode });
   const phone = phoneLink(profile?.phone);
   if (phone) rows.push({ key: 'phone', label: labels.phone, href: phone.href, value: phone.display });
   const whatsapp = whatsappUrl(profile?.whatsapp || '');
@@ -465,6 +475,8 @@ export function sideLinks(profile, social, labels) {
   if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
   const linkedin = safeHref(social?.linkedin);
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
+  const leetcode = safeHref(social?.leetcode);
+  if (leetcode) rows.push({ key: 'leetcode', label: 'LeetCode', href: leetcode });
   const email = String(profile?.email || '').trim();
   if (email && email.includes('@')) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   const cv = safeHref(profile?.cv_url || profile?.resume_url);
@@ -638,6 +650,12 @@ export function contactPayload(fields, { subjectFallback = 'Website message', ca
   if (!email) errors.email = 'contact.form.errEmail';
   else if (!EMAIL_RE.test(email)) errors.email = 'contact.form.errEmailInvalid';
   if (!message) errors.message = 'contact.form.errMessage';
+  // Length caps mirror the form's maxLength: an over-long paste gets a
+  // translated error here instead of a silent server-side slice.
+  if (name.length > 120) errors.name = 'contact.form.errTooLong';
+  if (email.length > 254) errors.email = 'contact.form.errTooLong';
+  if (subject.length > 200) errors.subject = 'contact.form.errTooLong';
+  if (message.length > 5000) errors.message = 'contact.form.errTooLong';
   if (captchaRequired && !String(fields?.turnstileToken || '').trim()) errors.captcha = 'contact.form.errCaptcha';
   return {
     ok: Object.keys(errors).length === 0,
@@ -666,6 +684,7 @@ export function isUuid(value) {
 /** Paths that are real pages. Everything else can answer 404 on Netlify. */
 const APP_ROUTES = [
   /^\/$/,
+  /^\/index\.html$/,
   /^\/ar\/?$/,
   /^\/projects\/?$/,
   /^\/ar\/projects\/?$/,
@@ -677,23 +696,25 @@ const APP_ROUTES = [
   /^\/ar\/privacy\/?$/,
   /^\/login\/?$/,
   /^\/forgot-password\/?$/,
+  /^\/reset-password\/?$/,
   /^\/homepage\/?$/,
   /^\/portfolio-gallery\/?$/,
   /^\/case-study-detail\/[^/]+\/?$/,
-  /^\/admin(?:\/|$)/,
-  /^\/admin-dashboard(?:\/|$)/,
-  /^\/project-manager(?:\/|$)/,
-  /^\/skills-manager(?:\/|$)/,
-  /^\/projects-manager(?:\/|$)/,
-  /^\/settings-manager(?:\/|$)/,
-  /^\/messages-manager(?:\/|$)/,
-  /^\/services-manager(?:\/|$)/,
+  /^\/admin\/?$/,
+  /^\/admin\/(?:projects(?:\/(?:new|[^/]+))?|messages|skills|services|settings|analytics)\/?$/,
+  /^\/(?:admin-dashboard|project-manager|skills-manager|projects-manager|settings-manager|messages-manager|services-manager)\/?$/,
 ];
 
+const STATIC_EXTENSIONS = new Set(['js','mjs','css','map','json','xml','txt','png','jpg','jpeg','gif','svg','webp','avif','ico','woff','woff2','ttf','otf','pdf','mp4','webm','mp3','wav','html','htm','webmanifest']);
 export function isStaticAssetPath(pathname = '/') {
   const path = String(pathname).split('?')[0];
-  if (path.startsWith('/assets/') || path.startsWith('/screenshot-slices/') || path.startsWith('/.netlify/')) return true;
-  return /\.[a-z0-9]{1,8}$/i.test(path);
+  if (path.startsWith('/assets/') || path.startsWith('/screenshot-slices/') || path.startsWith('/fonts/') || path.startsWith('/.netlify/')) return true;
+  // Only known asset extensions at known roots; dotted junk (/foo.json,
+  // /.env, /cv.txt) is a 404, not an indexable shell (#151). Real root
+  // files (robots.txt, sitemap.xml, favicon.svg, manifest.json...) pass.
+  const match = /^\/[^/]+\.([a-z0-9]{1,12})$/i.exec(path);
+  return Boolean(match && STATIC_EXTENSIONS.has(match[1].toLowerCase())
+    && ['robots.txt','sitemap.xml','favicon.svg','favicon.ico','favicon-32.png','apple-touch-icon.png','icon-192.png','icon-512.png','manifest.json','llms.txt','theme-init.js','fonts-deferred.css','og-image.jpg','og-image-ar.jpg','index.html'].includes(path.slice(1).toLowerCase()));
 }
 
 export function isAppRoute(pathname = '/') {
@@ -701,10 +722,18 @@ export function isAppRoute(pathname = '/') {
   return APP_ROUTES.some((pattern) => pattern.test(path));
 }
 
-/** True when a document request should be served as the SPA with status 404. */
+/**
+ * True when the path is not a real page, so an HTML answer for it is the
+ * SPA shell standing in for something missing and must be a 404 (#128).
+ * That includes asset paths: a missing /assets/*.js used to return the
+ * shell as 200 text/html with a 1-year immutable cache header. Real
+ * files are safe -- the edge function only rewrites HTML responses, and
+ * a real asset answers with its own content type.
+ */
 export function shouldServeNotFound(pathname = '/') {
-  if (isStaticAssetPath(pathname)) return false;
-  return !isAppRoute(pathname);
+  // Real static files / asset prefixes are not pages (#151); the edge
+  // function still plain-404s them when the answer is the HTML shell (#128).
+  return !isAppRoute(pathname) && !isStaticAssetPath(pathname);
 }
 
 /**
@@ -714,7 +743,7 @@ export function shouldServeNotFound(pathname = '/') {
  */
 function projectSlug(pathname = '/') {
   const path = String(pathname).split('?')[0].replace(/\/+$/, '') || '/';
-  const match = path.match(/^\/(?:ar\/)?projects\/([^/]+)$/);
+  const match = path.match(/^\/(?:(?:ar\/)?projects|case-study-detail)\/([^/]+)$/);
   if (!match) return null;
   try {
     return decodeURIComponent(match[1]);

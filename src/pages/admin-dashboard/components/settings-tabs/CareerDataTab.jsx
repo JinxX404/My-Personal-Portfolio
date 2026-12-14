@@ -31,6 +31,14 @@ const CareerDataTab = ({ careerData, onChange, langMode = 'both' }) => {
     onChange({ ...careerData, timeline: updated });
   };
 
+  const moveTimelineItem = (index, direction) => {
+    const target = index + direction;
+    if (target < 0 || target >= timeline.length) return;
+    const updated = [...timeline];
+    [updated[index], updated[target]] = [updated[target], updated[index]];
+    onChange({ ...careerData, timeline: updated });
+  };
+
   const removeTimelineItem = (index) => {
     onChange({ ...careerData, timeline: timeline.filter((_, i) => i !== index) });
   };
@@ -82,6 +90,9 @@ const CareerDataTab = ({ careerData, onChange, langMode = 'both' }) => {
                 >
                   <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: 'var(--line)' }}>
                     <span className="a-mono">Entry {String(index + 1).padStart(2, '0')}</span>
+                    <span className="flex items-center gap-1">
+                    <button type="button" onClick={() => moveTimelineItem(index, -1)} disabled={index === 0} className="a-btn a-btn-ghost !p-1" aria-label="Move timeline entry up"><Icon name="ChevronUp" size={14} /></button>
+                    <button type="button" onClick={() => moveTimelineItem(index, 1)} disabled={index === timeline.length - 1} className="a-btn a-btn-ghost !p-1" aria-label="Move timeline entry down"><Icon name="ChevronDown" size={14} /></button>
                     <button
                       type="button"
                       onClick={() => removeTimelineItem(index)}
@@ -91,6 +102,7 @@ const CareerDataTab = ({ careerData, onChange, langMode = 'both' }) => {
                     >
                       <Icon name="Trash2" size={14} />
                     </button>
+                    </span>
                   </div>
 
                   <div>

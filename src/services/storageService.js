@@ -57,7 +57,7 @@ export const uploadBlob = async (blob, path, contentType = 'image/png') => {
     const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
-      .upload(path, blob, { cacheControl: '31536000', contentType, upsert: false });
+      .upload(path, blob, { cacheControl: '3600', contentType, upsert: false }); // a year value served malformed (#150); 3600 normalizes to max-age
     if (error) throw error;
     const { data: { publicUrl } } = supabase.storage.from(BUCKET_NAME).getPublicUrl(data.path);
     return { success: true, data: publicUrl, path: data.path };

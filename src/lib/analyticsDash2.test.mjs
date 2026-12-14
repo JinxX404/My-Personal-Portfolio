@@ -103,10 +103,10 @@ test('missing geo/engagement/scroll data degrades to zeros and empties', () => {
     assert.deepEqual(stats.topCountries, []);
     assert.deepEqual(stats.topRegions, []);
     assert.deepEqual(stats.topCities, []);
-    assert.equal(stats.avgEngagementMs, 0);
+    assert.equal(stats.avgEngagementMs, null);
     assert.equal(stats.medianEngagementMs, 0);
     assert.equal(stats.engagementSamples, 0);
-    assert.equal(stats.avgScrollPct, 0);
+    assert.equal(stats.avgScrollPct, null);
     assert.equal(stats.scrollSamples, 0);
     assert.deepEqual(stats.scrollDepth, [
       { threshold: 25, count: 0, pct: 0 },

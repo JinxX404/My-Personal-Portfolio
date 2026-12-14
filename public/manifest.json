@@ -30,6 +30,9 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#0F0F0E",
-  "background_color": "#EDEBE5"
+  "theme_color": "#EDEBE5",
+  "background_color": "#EDEBE5",
+  "id": "/",
+  "lang": "en",
+  "dir": "ltr"
 }

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 
@@ -52,10 +52,27 @@ export const StatusMark = ({ tone = 'muted', label }) => {
 };
 
 export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide = false }) => {
+  const sheetRef = useRef(null);
   useEffect(() => {
     if (!isOpen) return undefined;
+    const previouslyFocused = document.activeElement;
+    const focusables = () => [...(sheetRef.current?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) || [])].filter((el) => el.offsetParent !== null || el === document.activeElement);
+    // Move focus inside the modal, keep Tab inside it, restore on close.
+    (focusables()[0] || sheetRef.current)?.focus();
     const onKey = (event) => {
-      if (event.key === 'Escape') onClose?.();
+      if (event.key === 'Escape') { onClose?.(); return; }
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (!items.length) { event.preventDefault(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !sheetRef.current?.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !sheetRef.current?.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
     };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -63,6 +80,7 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', onKey);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus?.();
     };
   }, [isOpen, onClose]);
 
@@ -78,7 +96,7 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
         if (event.target === event.currentTarget) onClose?.();
       }}
     >
-      <div className={`a-sheet ${wide ? 'a-sheet-wide' : ''}`}>
+      <div ref={sheetRef} tabIndex={-1} className={`a-sheet ${wide ? 'a-sheet-wide' : ''}`}>
         <div className="a-sheet-head">
           <div className="min-w-0">
             <h2 className="a-cond text-xl">{title}</h2>

@@ -1,13 +1,15 @@
-// Contact endpoint. The public form posts here first and falls back to a
-// direct insert only when this function is missing or not configured.
+// Contact endpoint. This function is the only writer of
+// contact_submissions (#126): migration 018 drops the anon INSERT policy,
+// so there is no browser fallback to a direct insert.
 // - Without TURNSTILE_SECRET_KEY the insert still succeeds, so a
 //   half-configured captcha cannot take the form offline.
 // - With RESEND_API_KEY, ALERT_EMAIL_TO and ALERT_EMAIL_FROM set, a new
 //   message also sends an email alert; without them it is skipped silently.
 //   A failed email never fails the request: the message is already saved.
-// - Inserts use SUPABASE_SERVICE_ROLE_KEY when set, otherwise the anon key.
-//   Direct anon inserts stay allowed by RLS until that policy is tightened
-//   (see MORNING.md: only after the service key is set here).
+// - Inserts require SUPABASE_SERVICE_ROLE_KEY. Without it the function
+//   answers 503 not_configured instead of inserting with the anon key:
+//   an anon insert would bypass Turnstile/rate-limit/alert and, after
+//   migration 018, is rejected by RLS anyway.
 import { sendContactAlert } from '../lib/contactAlert.mjs';
 
 const INSERT_PATH = '/rest/v1/contact_submissions';
@@ -21,31 +23,40 @@ function readEnv(name) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function json(body, status) {
+function json(body, status, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
   });
 }
 
 function clean(value, max) {
   if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
+  // NUL/control chars and lone surrogates make Postgres reject the whole
+  // insert and the message is lost (#149); strip them, keep \n/\t.
+  const wellFormed = typeof value.toWellFormed === 'function' ? value.toWellFormed() : value;
+  const trimmed = wellFormed.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
   if (!trimmed) return null;
   return trimmed.slice(0, max);
 }
+export { clean as cleanContactField };
 
 const contactHits = new Map();
 export default async (req, context) => {
   if (req.method !== 'POST') {
-    return json({ ok: false, error: 'Method not allowed' }, 405);
+    return json({ ok: false, error: 'Method not allowed' }, 405, { Allow: 'POST' });
   }
 
+  if (!/^application\/json\b/i.test(req.headers.get('content-type') || '')) {
+    return json({ ok: false, error: 'Invalid request' }, 415);
+  }
   const origin = req.headers.get('origin');
   if (origin) {
     try {
       const host = new URL(origin).hostname.replace(/\.+$/, '');
-      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1'].includes(host)) {
+      const extraHosts = (readEnv('ALLOWED_ORIGINS') || readEnv('SITE_ORIGIN')).split(',').map((s) => { try { return new URL(s.trim()).hostname; } catch { return s.trim(); } }).filter(Boolean);
+      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts].includes(host)
+        && !(readEnv('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'))) {
         return json({ ok: false, error: 'Invalid request' }, 403);
       }
     } catch { return json({ ok: false, error: 'Invalid request' }, 403); }
@@ -97,16 +108,14 @@ export default async (req, context) => {
     }
 
     const verifyPayload = await verifyResponse.json().catch(() => ({}));
-    if (!verifyPayload.success) {
+    if (!verifyResponse.ok || verifyPayload.success !== true) {
       return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 403);
     }
   }
 
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
-  const insertKey =
-    readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
   if (!supabaseUrl || !insertKey) {
-    // 503 + code lets the browser fall back to its direct insert.
     return json({ ok: false, code: 'not_configured', error: 'Contact form is not configured.' }, 503);
   }
 

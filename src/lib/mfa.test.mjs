@@ -14,12 +14,13 @@ import {
   enrollTotp,
   unenrollTotp,
   qrCodeSrc,
+  normalizeTotpInput,
 } from './mfa.mjs';
 import { messages } from '../i18n/messages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, challengeError = null, enrollData = null, enrollError = null, unenrollError = null, listError = null } = {}) {
+function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, challengeError = null, enrollData = null, enrollError = null, unenrollError = null, listError = null, aalError = null } = {}) {
   const calls = [];
   return {
     calls,
@@ -48,7 +49,7 @@ function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, ch
           if (unenrollError) return { data: null, error: unenrollError };
           return { data: { id: args.factorId }, error: null };
         },
-        getAuthenticatorAssuranceLevel: async () => ({ data: aal, error: null }),
+        getAuthenticatorAssuranceLevel: async () => (aalError ? { data: null, error: aalError } : { data: aal, error: null }),
         challenge: async ({ factorId }) => {
           calls.push(['challenge', factorId]);
           if (challengeError) return { data: null, error: challengeError };
@@ -95,12 +96,29 @@ test('mfaStatus reports the verified factor and both assurance levels', async ()
   assert.equal(status.factor.id, 'totp-1');
   assert.equal(status.currentLevel, 'aal1');
   assert.equal(status.nextLevel, 'aal2');
+  assert.equal(status.error, null);
 });
 
-test('mfaStatus never throws: an unreadable session means no factor', async () => {
+test('mfaStatus fails closed: an unreadable factor list is an error, not "no factor" (#129)', async () => {
   const broken = { auth: { mfa: { listFactors: async () => { throw new Error('down'); } } } };
-  const status = await mfaStatus(broken);
-  assert.deepEqual(status, { factor: null, currentLevel: null, nextLevel: null });
+  assert.deepEqual(await mfaStatus(broken), {
+    factor: null, factors: [], currentLevel: null, nextLevel: null, error: 'down',
+  });
+
+  const denied = fakeClient({ listError: { message: 'not allowed' } });
+  const deniedStatus = await mfaStatus(denied);
+  assert.equal(deniedStatus.factor, null);
+  assert.equal(deniedStatus.error, 'not allowed');
+
+  // Factor known but level unreadable: still asks for the code.
+  const aalDown = fakeClient({
+    factors: { totp: [{ id: 'totp-1', status: 'verified' }] },
+    aalError: { message: 'aal down' },
+  });
+  const aalStatus = await mfaStatus(aalDown);
+  assert.equal(aalStatus.factor.id, 'totp-1');
+  assert.equal(aalStatus.error, 'aal down');
+  assert.equal(needsMfaChallenge(aalStatus.factor, { currentLevel: aalStatus.currentLevel }), true);
 });
 
 test('verifyTotpCode challenges then verifies with the 6-digit code', async () => {
@@ -146,7 +164,7 @@ test('admin access is gated on AAL2 and the login page has the code step', async
   assert.match(auth, /mfaRequired: true/);
 
   const login = await readFile(join(root, 'src/pages/login/index.jsx'), 'utf8');
-  assert.match(login, /verifyMfaCode\(mfaPending\.factorId, clean\)/);
+  assert.match(login, /verifyMfaCode\(selectedFactor \|\| mfaPending\.factorId, clean\)/);
   assert.match(login, /autoComplete="one-time-code"/);
   assert.match(login, /t\('mfa\.codeLabel'\)/);
   assert.match(login, /t\('mfa\.wrong'\)/);
@@ -274,7 +292,7 @@ test('the Security tab wires enroll, verify, and unenroll into Settings', async 
     join(root, 'src/pages/admin-dashboard/components/settings-tabs/SecuritySettingsTab.jsx'),
     'utf8',
   );
-  assert.match(tab, /enrollTotp\(await getSupabase\(\)\)/);
+  assert.match(tab, /enrollTotp\(await getSupabase\(\)/);
   assert.match(tab, /verifyTotpCode\(await getSupabase\(\), enrollment\.factorId, clean\)/);
   assert.match(tab, /unenrollTotp\(await getSupabase\(\), confirmRemove\.id\)/);
   assert.match(tab, /qrCodeSrc\(enrollment\.qrCode\)/);
@@ -325,4 +343,40 @@ test('the enrollment copy exists in English and Arabic', () => {
     assert.ok(messages.en[key], `missing EN ${key}`);
     assert.ok(messages.ar[key], `missing AR ${key}`);
   }
+});
+
+test('password reset, sign-out and MFA fail-closed wiring (#129)', async () => {
+  const forgot = await readFile(join(root, 'src/pages/forgot-password/index.jsx'), 'utf8');
+  assert.match(forgot, /redirectTo: `\$\{window\.location\.origin\}\/reset-password`/);
+
+  const reset = await readFile(join(root, 'src/pages/reset-password/index.jsx'), 'utf8');
+  assert.match(reset, /PASSWORD_RECOVERY/);
+  assert.match(reset, /auth\.updateUser\(\{ password \}\)/);
+  assert.match(reset, /autoComplete="new-password"/);
+  assert.match(reset, /signOut\(\{ scope: 'local' \}\)/);
+
+  const routes = await readFile(join(root, 'src/Routes.jsx'), 'utf8');
+  assert.match(routes, /path="\/reset-password"/);
+
+  const auth = await readFile(join(root, 'src/context/AuthContext.jsx'), 'utf8');
+  assert.match(auth, /status\.error/);
+  assert.match(auth, /authError/);
+  assert.match(auth, /signOut\(\{ scope:/);
+  assert.match(auth, /arg = 'local'/);
+
+  const requireAuth = await readFile(join(root, 'src/components/RequireAuth.jsx'), 'utf8');
+  assert.match(requireAuth, /mfaPending \|\| authError/);
+  assert.match(requireAuth, /Enter code/);
+
+  const sidebar = await readFile(join(root, 'src/pages/admin-dashboard/components/Sidebar.jsx'), 'utf8');
+  assert.match(sidebar, /Sign out/);
+  assert.match(sidebar, /signOut\(\{ scope: 'local' \}\)/);
+});
+
+test('normalizeTotpInput keeps Arabic-Indic and Eastern digits', () => {
+  assert.equal(normalizeTotpInput('١٢٣٤٥٦'), '123456');
+  assert.equal(normalizeTotpInput('۱۲۳۴۵۶'), '123456');
+  assert.equal(normalizeTotpInput(' 12-34 56 '), '123456');
+  assert.equal(normalizeTotpInput('1234567'), '123456');
+  assert.equal(normalizeTotpInput(''), '');
 });

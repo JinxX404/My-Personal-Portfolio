@@ -84,6 +84,8 @@ test('analytics stays off login and admin, including /ar', () => {
   assert.equal(isAnalyticsExcludedPath('/projects/abc'), false);
   assert.equal(isAnalyticsExcludedPath('/ar/about-story'), false);
   assert.equal(isAnalyticsExcludedPath('/forgot-password'), true);
+  assert.equal(isAnalyticsExcludedPath('/reset-password'), true);
+  assert.equal(resolveRouteMeta('/reset-password').noindex, true);
   assert.equal(isAnalyticsExcludedPath('/forgot-password/'), true);
   assert.equal(isAnalyticsExcludedPath('/ar/forgot-password'), true);
   assert.equal(isAnalyticsExcludedPath('/admin-dashboard'), true);
@@ -168,4 +170,34 @@ test('project json-ld inlines the author and adds image, dates, keywords, breadc
   assert.equal('image' in plain['@graph'][0], false);
   assert.equal('keywords' in plain['@graph'][0], false);
   assert.equal('dateCreated' in plain['@graph'][0], false);
+});
+
+test('trailing-slash pages resolve to the real page meta, not not-found (#127)', () => {
+  for (const [slashed, plain] of [
+    ['/projects/', '/projects'],
+    ['/ar/projects/', '/ar/projects'],
+    ['/privacy/', '/privacy'],
+    ['/ar/privacy/', '/ar/privacy'],
+    ['/homepage/', '/homepage'],
+    ['/about-story/', '/about-story'],
+    ['/ar/about-story/', '/ar/about-story'],
+    ['/login/', '/login'],
+    ['/forgot-password/', '/forgot-password'],
+    ['/admin/', '/admin'],
+  ]) {
+    assert.deepEqual(resolveRouteMeta(slashed), resolveRouteMeta(plain), slashed);
+    assert.notEqual(resolveRouteMeta(slashed).page, 'meta.notFound.page', slashed);
+  }
+  assert.equal(resolveRouteMeta('/projects/').noindex, undefined);
+  assert.equal(resolveRouteMeta('/ar/privacy/').page, 'meta.privacy.page');
+});
+
+test('junk prefixes do not inherit a real page meta (#127)', () => {
+  for (const junk of ['/portfolio-galleryXYZ', '/about-storyXYZ', '/loginXYZ', '/adminXYZ', '/projectsXYZ', '/privacyXYZ']) {
+    assert.equal(resolveRouteMeta(junk).page, 'meta.notFound.page', junk);
+    assert.equal(resolveRouteMeta(junk).noindex, true, junk);
+  }
+  // Real sub-paths still match.
+  assert.equal(resolveRouteMeta('/admin/projects').page, 'meta.admin.page');
+  assert.equal(resolveRouteMeta('/projects/abc').page, 'meta.project.page');
 });

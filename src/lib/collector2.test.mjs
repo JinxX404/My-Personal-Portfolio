@@ -39,7 +39,7 @@ test('scrollPercent: scrollable progress, short pages, degenerate input', () => 
   assert.equal(scrollPercent(1000, 1000, 2000), 100);
   assert.equal(scrollPercent(5000, 1000, 2000), 100, 'overscroll clamps');
   assert.equal(scrollPercent(-50, 1000, 2000), 0, 'negative clamps');
-  assert.equal(scrollPercent(0, 1000, 800), 100, 'page fits viewport: fully seen');
+  assert.equal(scrollPercent(0, 1000, 800), 0, 'page fits viewport: no depth reached (#147)');
   assert.equal(scrollPercent(0, 1000, 0), 0, 'no document height: no guess');
   assert.equal(scrollPercent(undefined, undefined, undefined), 0);
 });

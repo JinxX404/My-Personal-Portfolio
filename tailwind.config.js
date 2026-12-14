@@ -15,7 +15,7 @@ module.exports = {
   darkMode: 'class',
   content: [
     "./src/**/*.{js,jsx,ts,tsx}",
-    "./public/index.html"
+    "./index.html"
   ],
   theme: {
     extend: {
@@ -215,85 +215,13 @@ module.exports = {
       },
     },
   },
+  // typography (prose) and aspect-ratio plugins removed: no prose/aspect-*
+  // classes anywhere in src; they only added dead CSS. forms stays: its
+  // base input styles are relied on implicitly.
   plugins: [
-    require('@tailwindcss/typography'),
     require('@tailwindcss/forms'),
-    require('@tailwindcss/aspect-ratio'),
   ],
-  safelist: [
-    // Custom color system — full background utilities
-    'bg-accent-50', 'bg-accent-100', 'bg-accent-200', 'bg-accent-300', 'bg-accent-400', 'bg-accent-500', 'bg-accent-600', 'bg-accent-700', 'bg-accent-800', 'bg-accent-900',
-    'bg-success-50', 'bg-success-100', 'bg-success-200', 'bg-success-500', 'bg-success-600', 'bg-success-700', 'bg-success-800',
-    'bg-cta-50', 'bg-cta-100', 'bg-cta-200', 'bg-cta-400', 'bg-cta-500', 'bg-cta-600', 'bg-cta-700', 'bg-cta-800',
-    'bg-primary-50', 'bg-primary-100', 'bg-primary-200', 'bg-primary-300', 'bg-primary-400', 'bg-primary-500', 'bg-primary-600', 'bg-primary-700', 'bg-primary-800', 'bg-primary-900',
-    'bg-warning-50', 'bg-warning-100', 'bg-warning-200', 'bg-warning-500', 'bg-warning-600', 'bg-warning-700', 'bg-warning-800',
-    'bg-error-50', 'bg-error-100', 'bg-error-200', 'bg-error-500', 'bg-error-600', 'bg-error-700', 'bg-error-800',
-    'bg-secondary-50', 'bg-secondary-100', 'bg-secondary-200', 'bg-secondary-300', 'bg-secondary-400', 'bg-secondary-500', 'bg-secondary-600', 'bg-secondary-700', 'bg-secondary-800',
-    'bg-text-primary', 'bg-text-secondary', 'bg-surface', 'bg-background', 'bg-muted',
-
-    // Custom color system — text utilities
-    'text-accent-50', 'text-accent-100', 'text-accent-200', 'text-accent-300', 'text-accent-400', 'text-accent-500', 'text-accent-600', 'text-accent-700', 'text-accent-800', 'text-accent-900',
-    'text-success-50', 'text-success-100', 'text-success-200', 'text-success-500', 'text-success-600', 'text-success-700', 'text-success-800',
-    'text-cta-50', 'text-cta-100', 'text-cta-200', 'text-cta-400', 'text-cta-500', 'text-cta-600', 'text-cta-700', 'text-cta-800',
-    'text-primary-50', 'text-primary-100', 'text-primary-200', 'text-primary-300', 'text-primary-400', 'text-primary-500', 'text-primary-600', 'text-primary-700', 'text-primary-800', 'text-primary-900',
-    'text-warning-50', 'text-warning-100', 'text-warning-200', 'text-warning-500', 'text-warning-600', 'text-warning-700', 'text-warning-800',
-    'text-error-50', 'text-error-100', 'text-error-200', 'text-error-500', 'text-error-600', 'text-error-700', 'text-error-800',
-    'text-secondary-50', 'text-secondary-100', 'text-secondary-200', 'text-secondary-300', 'text-secondary-400', 'text-secondary-500', 'text-secondary-600', 'text-secondary-700', 'text-secondary-800',
-    'text-text-primary', 'text-text-secondary', 'text-surface', 'text-background', 'text-muted',
-
-    // Custom color system — border utilities
-    'border-accent', 'border-accent-50', 'border-accent-100', 'border-accent-200', 'border-accent-300', 'border-accent-400', 'border-accent-500', 'border-accent-600', 'border-accent-700', 'border-accent-800', 'border-accent-900',
-    'border-success', 'border-success-50', 'border-success-100', 'border-success-200', 'border-success-500', 'border-success-600', 'border-success-700', 'border-success-800',
-    'border-cta', 'border-cta-50', 'border-cta-100', 'border-cta-200', 'border-cta-400', 'border-cta-500', 'border-cta-600', 'border-cta-700', 'border-cta-800',
-    'border-primary', 'border-primary-50', 'border-primary-100', 'border-primary-200', 'border-primary-300', 'border-primary-400', 'border-primary-500', 'border-primary-600', 'border-primary-700', 'border-primary-800', 'border-primary-900',
-    'border-warning', 'border-warning-50', 'border-warning-100', 'border-warning-200', 'border-warning-500', 'border-warning-600', 'border-warning-700', 'border-warning-800',
-    'border-error', 'border-error-50', 'border-error-100', 'border-error-200', 'border-error-500', 'border-error-600', 'border-error-700', 'border-error-800',
-    'border-secondary', 'border-secondary-50', 'border-secondary-100', 'border-secondary-200', 'border-secondary-300', 'border-secondary-400', 'border-secondary-500', 'border-secondary-600', 'border-secondary-700', 'border-secondary-800',
-    'border-text-primary', 'border-text-secondary', 'border-surface', 'border-background', 'border-muted', 'border-border', 'border-border-strong',
-
-    // Custom color system — solid bg (for selected states)
-    'bg-accent', 'bg-success', 'bg-cta', 'bg-primary', 'bg-warning', 'bg-secondary', 'bg-surface', 'bg-background', 'bg-muted',
-
-    // Custom color system — opacity utilities
-    'bg-accent/5', 'bg-accent/10', 'bg-accent/15', 'bg-accent/20', 'bg-accent/30', 'bg-accent/50',
-    'bg-success/5', 'bg-success/10', 'bg-success/15', 'bg-success/20', 'bg-success/30', 'bg-success/50',
-    'bg-cta/5', 'bg-cta/10', 'bg-cta/15', 'bg-cta/20', 'bg-cta/30', 'bg-cta/50',
-    'bg-primary/5', 'bg-primary/10', 'bg-primary/15', 'bg-primary/20', 'bg-primary/30', 'bg-primary/50',
-    'bg-warning/5', 'bg-warning/10', 'bg-warning/15', 'bg-warning/20', 'bg-warning/30', 'bg-warning/50',
-    'bg-error/5', 'bg-error/10', 'bg-error/15', 'bg-error/20', 'bg-error/30', 'bg-error/50',
-    'bg-secondary/5', 'bg-secondary/10', 'bg-secondary/15', 'bg-secondary/20', 'bg-secondary/30', 'bg-secondary/50',
-    'bg-surface/5', 'bg-surface/10', 'bg-surface/15', 'bg-surface/20', 'bg-surface/30', 'bg-surface/50', 'bg-surface/60', 'bg-surface/70', 'bg-surface/80', 'bg-surface/90', 'bg-surface/95',
-    'bg-background/5', 'bg-background/10', 'bg-background/15', 'bg-background/20', 'bg-background/30', 'bg-background/50', 'bg-background/60', 'bg-background/70', 'bg-background/80', 'bg-background/90',
-    'bg-muted/5', 'bg-muted/10', 'bg-muted/15', 'bg-muted/20', 'bg-muted/30', 'bg-muted/50',
-
-    // Standard Tailwind colors — used in platform detection & skill color picker
-    'bg-blue-50', 'bg-blue-100', 'bg-blue-200', 'bg-blue-400', 'bg-blue-500', 'bg-blue-600', 'bg-blue-700',
-    'text-blue-400', 'text-blue-500', 'text-blue-600', 'text-blue-700',
-    'border-blue-400', 'border-blue-500', 'border-blue-600', 'border-blue-700',
-    'bg-gray-50', 'bg-gray-100', 'bg-gray-200', 'bg-gray-700', 'bg-gray-800', 'bg-gray-900',
-    'text-gray-400', 'text-gray-600', 'text-gray-700', 'text-gray-800', 'text-gray-900',
-    'border-gray-700', 'border-gray-800', 'border-gray-900',
-    'bg-pink-50', 'bg-pink-100', 'bg-pink-500', 'bg-pink-600',
-    'text-pink-500', 'text-pink-600',
-    'border-pink-500', 'border-pink-600',
-    'bg-red-50', 'bg-red-100', 'bg-red-600',
-    'text-red-600',
-    'border-red-600',
-    'bg-orange-50', 'bg-orange-100', 'bg-orange-500', 'bg-orange-600',
-    'text-orange-500', 'text-orange-600',
-    'border-orange-500', 'border-orange-600',
-    'bg-green-50', 'bg-green-100', 'bg-green-500', 'bg-green-600',
-    'text-green-500', 'text-green-600',
-    'border-green-500', 'border-green-600',
-    'bg-purple-50', 'bg-purple-100', 'bg-purple-500', 'bg-purple-600',
-    'text-purple-500', 'text-purple-600',
-    'border-purple-500', 'border-purple-600',
-    'bg-indigo-50', 'bg-indigo-100', 'bg-indigo-500', 'bg-indigo-600',
-    'text-indigo-500', 'text-indigo-600',
-    'border-indigo-500', 'border-indigo-600',
-    'bg-yellow-50', 'bg-yellow-100', 'bg-yellow-400',
-    'text-yellow-400',
-    'border-yellow-400',
-    'bg-white', 'text-white', 'text-black',
-  ],
+  // No safelist: every utility class in use is a literal in src (content
+  // scan finds it, e.g. ToastContext bg-*-500). The old 358-entry safelist
+  // shipped ~57 KB of dead CSS on every page.
 }

@@ -6,13 +6,14 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 ## Design & Architecture
 
-- **Style D design system**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `IBM Plex Sans Arabic`).
+- **Style D design system**: High-contrast light/dark theme (`#EDEBE5` warm stone / `#0F0F0E` charcoal, vermilion `#E4471B` / `#FF6A3D` accents, `1px` hairline borders, `Archivo` display typography, `JetBrains Mono`, and `Alexandria` for Arabic).
 - **Bilingual EN / AR (RTL)**: Every public page is served at both its default English path and `/ar/...` with full RTL layout and `.ltr-isolate` handling for code, URLs, emails, and phone numbers.
 - **Public Routes** (each also under `/ar`):
   - `/` — Hero, availability, about excerpt, featured work in list/strip modes, skills, and contact section (the contact form opens as a dialog, with optional Cloudflare Turnstile)
   - `/projects` — Filterable project gallery, in the same order as the home page Work list
   - `/projects/:id` — Project detail with multi-screenshot showcase, per-screenshot captions and alt text
   - `/about-story` — Bio, career timeline, skills, and interactive stack map
+  - `/privacy` — Privacy policy (analytics/consent disclosure)
 - **Auth & Admin CMS**:
   - `/login`, `/forgot-password` — Supabase Auth
   - `/admin` — Projects (with gallery screenshots, bilingual fields, and per-screenshot captions/alt text), Messages, Skills & Stack Map, Services, and Settings (profile, social links, availability, SEO, CV PDF upload)
@@ -24,9 +25,9 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 | Layer | Technologies |
 | --- | --- |
-| **Frontend** | React `18.2`, React Router `6`, Vite `5.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
+| **Frontend** | React `18.3`, React Router `7`, Vite `5.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
 | **Backend & DB** | Supabase (`@supabase/supabase-js` `2.75` — PostgreSQL, Auth, Storage, Row Level Security) |
-| **Serverless & Edge** | Netlify Functions (`contact-submit`, `sitemap`, `supabase-keepalive`) & Edge Functions (`link-preview`, `not-found-status`) |
+| **Serverless & Edge** | Netlify Functions (`contact-submit`, `sitemap`, `supabase-keepalive`, `cv`, `track`, `ga-history`, `search-console`, `cv-diagnostic`) & Edge Functions (`link-preview`, `not-found-status`) |
 | **Email Alerts** | Resend (via `netlify/functions/contact-submit.mjs`) |
 
 ---
@@ -66,17 +67,39 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 3. **Run database migrations**
 
-   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `014_supabase_hygiene.sql`) in the Supabase SQL Editor.
+   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `021_contact_force_fields.sql`, skipping none — 015/016 are the analytics table/hardening, 017 MFA-in-RLS, 018 contact service-role inserts, 019 DB-drift capture, 020_fresh_db_capture.sql fresh-DB columns/triggers, 021 contact force-fields) in the Supabase SQL Editor. Before 018, set SUPABASE_SERVICE_ROLE_KEY in Netlify Functions scope and deploy the matching code, or the contact form goes offline.
 
-4. **Start the dev server**
+4. **Create the admin user** (without this, `/admin` can never be entered)
+
+   In Supabase Authentication → Users, add your user (email + password), then
+   disable new signups (Authentication → Providers → Email). Allow that user
+   in the SQL Editor:
+
+   ```sql
+   insert into public.admin_users (user_id)
+   select id from auth.users where email = 'you@example.com'
+   on conflict do nothing;
+   ```
+
+   (Setting the user's Auth `app_metadata` to `{"is_admin": true}` also works;
+   `public.is_admin()` honors both.) Then enrol TOTP MFA from the admin
+   Settings → Security tab after first sign-in.
+
+5. **Start the dev server**
 
    ```bash
    npm start
    ```
 
+   Open http://localhost:4028 (fixed port; if it is taken, stop the other
+   process or change `server.port` in `vite.config.mjs`). Plain Vite does
+   not run Netlify Functions/Edge Functions, so `/cv`, `/sitemap.xml`, link
+   previews and 404 statuses will not behave like production locally — use
+   `npx netlify dev` for the full stack.
+
 ## Mobile performance
 
-Measured Dec 10, 2026 on the production home page: mobile Lighthouse 76–80 (desktop ~99, CLS 0). The work already done toward 90+:
+Measured Dec 12, 2026 after the self-hosted-fonts work (#85): mobile PageSpeed median-of-3 Performance 92 EN / 90 AR, LCP 3.2s / 3.5s. The work behind that:
 
 - Routes are code-split with `React.lazy` (admin, login and case-study code never ships on the home page); `zod` stays in the lazy chunks that use it.
 - `AuthProvider` mounts only on `/login` and `/admin/*`, so public pages never run the auth session check or its listener.
@@ -84,7 +107,7 @@ Measured Dec 10, 2026 on the production home page: mobile Lighthouse 76–80 (de
 - The case-study hero image (the LCP element) has `fetchpriority="high"`; gallery and strip images are `loading="lazy"` with `decoding="async"` and stored width/height, so they reserve their aspect ratio.
 - Hashed assets get `Cache-Control: public, max-age=31536000, immutable` (see `netlify.toml`).
 
-Home-page first-load JavaScript is still about 170 KB gzip (`index` ~45 KB, `react-vendor` ~65 KB, `supabase` ~60 KB) plus ~20 KB gzip of CSS; Supabase data is what renders the content, so that chunk cannot be deferred without a skeleton. **Lighthouse was not re-measured locally** — there is no browser in this environment — so after deploying, re-run mobile Lighthouse (median of 3 runs) on `/`, `/ar`, `/projects` and a project page and record the numbers here.
+`supabase-js` is lazy-loaded and is not part of first load on public pages. After a performance-affecting deploy, re-run mobile PageSpeed (median of 3 runs) on `/`, `/ar`, `/projects` and a project page and record the numbers here.
 
 ## Meta descriptions
 
@@ -95,12 +118,13 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 ## Supabase hygiene
 
 - Migration `014_supabase_hygiene.sql` adds the missing index on `skills.category_id`, fixes the `auth_rls_initplan` warning on `admin_users` (and inside `is_admin()`), and drops the public SELECT policies on `storage.objects` so the anon key can no longer list the public buckets. Files still load from their public URLs, and the app never calls the storage list API.
+- Migration `017_mfa_aal2_rls.sql` enforces MFA in RLS: `is_admin()` now also requires an AAL2 session when the admin has a verified MFA factor, so a password-only token used directly against the REST/Storage APIs no longer passes admin policies. Admins with no verified factor are unaffected. Apply it in the SQL editor after merging, then check a password-only token reads no `contact_submissions` rows while password + TOTP sign-in still works.
 - Unreferenced storage files are not deleted by any migration. Audit them first (dry run):
   ```bash
   SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<service role key> node scripts/storage-audit.mjs
   ```
   It lists files no project or settings row references, including content-section text. Delete only after checking the list, with `--delete --yes`.
-- Two items are dashboard settings, not code: turn on leaked password protection in Supabase Authentication > Policies, and enrol TOTP MFA for the admin account in Authentication > Users.
+- TOTP MFA is enrolled for the admin account (#80) and enforced in the admin UI and Netlify functions. Leaked-password protection is a Supabase Pro feature; on the Free plan it is an accepted risk (#44), mitigated by a long unique admin password.
 - The "duplicate permissive SELECT policies" warning on `projects` and `services` is recorded as accepted: migrations 006 and 009 already replaced the old any-authenticated policies with one public policy (published rows) plus one admin policy (`is_admin()`). The remaining overlap is intentional, so a signed-in admin browsing the public site still sees published rows.
 
 ## Scripts
@@ -120,17 +144,17 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 ```text
 ├── netlify/
 │   ├── edge-functions/      # OpenGraph link previews & HTTP 404 status handling
-│   ├── functions/           # Contact submission, sitemap XML, Supabase keepalive
+│   ├── functions/           # Contact, sitemap, keepalive, CV, analytics track/GA/GSC, CV diagnostic
 │   └── lib/                 # Email alert helpers
 ├── public/                  # Static assets, fonts, and pre-rendered screenshot slices
 ├── scripts/                 # Asset build helpers
 ├── src/
 │   ├── components/          # Shared public, admin, and feedback UI
-│   ├── contexts/            # Auth, PortfolioData, and Theme contexts
+│   ├── context/             # Auth, settings, projects, skills, theme contexts
 │   ├── i18n/                # EN/AR dictionaries, routing helpers, and tests
 │   ├── lib/                 # Validation, layout helpers, and unit tests
 │   ├── pages/               # Public routes, auth pages, and /admin CMS pages
 │   ├── services/            # Supabase data access layer
 │   └── styles/              # Editorial theme, admin UI, and Tailwind stylesheets
-└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–014)
+└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–021)
 ```

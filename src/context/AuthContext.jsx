@@ -35,6 +35,9 @@ export const AuthProvider = ({ children }) => {
   // { factorId } while a signed-in admin still owes the 6-digit TOTP code,
   // null otherwise. Accounts with no enrolled factor never see this.
   const [mfaPending, setMfaPending] = useState(null);
+  // Non-null when the session/MFA state could not be verified. Admin
+  // access stays closed while this is set (#129, fail closed).
+  const [authError, setAuthError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isConfigured] = useState(isSupabaseConfigured());
   const adminRequest = useRef(0);
@@ -47,6 +50,7 @@ export const AuthProvider = ({ children }) => {
       verifiedUserRef.current = { id: null, isAdmin: false };
       setIsAdmin(false);
       setMfaPending(null);
+      setAuthError(null);
       setLoading(false);
       return;
     }
@@ -55,20 +59,59 @@ export const AuthProvider = ({ children }) => {
     if (!silent && !alreadyVerifiedSameUser) {
       setLoading(true);
     }
+    // A session already verified at AAL2 (or with no factor) keeps its
+    // grant if a silent re-check (token refresh) hits a transient error;
+    // a first check that cannot verify MFA state fails closed.
+    const keepVerifiedGrant = alreadyVerifiedSameUser && verifiedUserRef.current.isAdmin;
 
-    userIsAdmin(currentUser).then(async (admin) => {
-      if (requestId !== adminRequest.current) return;
-      // Admin access needs AAL2 when a TOTP factor is enrolled. A session
-      // that is still AAL1 with a verified factor has not finished signing
-      // in yet, so it stays out of /admin until the code is verified.
-      const { factor, currentLevel } = await mfaStatus(await getSupabase());
-      if (requestId !== adminRequest.current) return;
-      const pending = admin && needsMfaChallenge(factor, { currentLevel });
-      verifiedUserRef.current = { id: currentUser.id, isAdmin: admin && !pending };
-      setIsAdmin(admin && !pending);
-      setMfaPending(pending ? { factorId: factor.id } : null);
-      setLoading(false);
-    });
+    (async () => {
+      try {
+        const admin = await userIsAdmin(currentUser);
+        if (requestId !== adminRequest.current) return;
+        if (!admin) {
+          verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
+          setIsAdmin(false);
+          setMfaPending(null);
+          setAuthError(null);
+          setLoading(false);
+          return;
+        }
+        // Admin access needs AAL2 when a TOTP factor is enrolled. A session
+        // that is still AAL1 with a verified factor has not finished signing
+        // in yet, so it stays out of /admin until the code is verified.
+        const status = await mfaStatus(await getSupabase());
+        if (requestId !== adminRequest.current) return;
+        const pending = needsMfaChallenge(status.factor, { currentLevel: status.currentLevel });
+        if (pending) {
+          verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
+          setIsAdmin(false);
+          setMfaPending({ factorId: status.factor.id, factors: (status.factors?.length ? status.factors : [status.factor]).map((x) => ({ id: x.id, friendly_name: x.friendly_name || '' })) });
+          setAuthError(null);
+        } else if (status.error && !keepVerifiedGrant) {
+          // Factor state unknown: do not grant on a guess (#129).
+          verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
+          setIsAdmin(false);
+          setMfaPending(null);
+          setAuthError('Could not verify the MFA status of this session. Check your connection and sign in again.');
+        } else {
+          verifiedUserRef.current = { id: currentUser.id, isAdmin: true };
+          setIsAdmin(true);
+          setMfaPending(null);
+          setAuthError(null);
+        }
+        setLoading(false);
+      } catch {
+        // e.g. the lazy supabase chunk failed to load: never leave
+        // RequireAuth on "Checking session..." forever (#129).
+        if (requestId !== adminRequest.current) return;
+        if (!keepVerifiedGrant) {
+          setIsAdmin(false);
+          setMfaPending(null);
+          setAuthError('Could not verify this session. Check your connection and sign in again.');
+        }
+        setLoading(false);
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -133,10 +176,14 @@ export const AuthProvider = ({ children }) => {
       // Password is right. If a TOTP factor is enrolled the session is only
       // AAL1 — admin access waits for the 6-digit code. No factor means the
       // password-only flow, unchanged.
-      const { factor, currentLevel } = await mfaStatus(supabase);
+      const { factor, factors, currentLevel } = await mfaStatus(supabase);
       if (needsMfaChallenge(factor, { currentLevel })) {
-        setMfaPending({ factorId: factor.id });
-        return { success: true, user: data.user, mfaRequired: true, factorId: factor.id };
+        setMfaPending({ factorId: factor.id, factors: (factors || [factor]).map((x) => ({ id: x.id, friendly_name: x.friendly_name || '' })) });
+        return { success: true, user: data.user, mfaRequired: true, factorId: factor.id };      const { error: mfaError } = await mfaStatus(supabase);
+      if (mfaError) {
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        return { success: false, error: 'Could not verify MFA status. Check your connection and try again.' };
+      }
       }
       setMfaPending(null);
       return { success: true, user: data.user };
@@ -157,14 +204,16 @@ export const AuthProvider = ({ children }) => {
     return result;
   }, [isConfigured]);
 
-  const signOut = useCallback(async () => {
+  // Local scope by default; accepts signOut(), signOut('global') or signOut({ scope }).
+  const signOut = useCallback(async (arg = 'local') => {
+    const scope = typeof arg === 'string' ? arg : (arg?.scope || 'local');
     if (!isConfigured) {
       return { success: false, error: 'Supabase not configured' };
     }
 
     try {
       const supabase = await getSupabase();
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope: scope === 'global' ? 'global' : 'local' });
 
       if (error) {
         return { success: false, error: error.message };
@@ -174,6 +223,7 @@ export const AuthProvider = ({ children }) => {
       setSession(null);
       setIsAdmin(false);
       setMfaPending(null);
+      setAuthError(null);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -188,10 +238,11 @@ export const AuthProvider = ({ children }) => {
     isAuthenticated: !!user,
     isAdmin,
     mfaPending,
+    authError,
     signIn,
     verifyMfaCode,
     signOut,
-  }), [user, session, loading, isConfigured, isAdmin, mfaPending, signIn, verifyMfaCode, signOut]);
+  }), [user, session, loading, isConfigured, isAdmin, mfaPending, authError, signIn, verifyMfaCode, signOut]);
 
   return (
     <AuthContext.Provider value={value}>

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from 'i18n/I18nContext';
 
 export function turnstileSiteKey() {
@@ -25,6 +25,8 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
   const widgetIdRef = useRef(undefined);
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const onCaptchaInvalidRef = useRef(onCaptchaInvalid);
   onCaptchaInvalidRef.current = onCaptchaInvalid;
 
@@ -63,10 +65,20 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
       document.head.appendChild(script);
     }
 
+    // A blocked script must not poll forever: give up after 15s, drop the
+    // dead script element so a retry can load it again, and say so.
+    const deadline = Date.now() + 15000;
     const timer = window.setInterval(() => {
       if (window.turnstile) {
         window.clearInterval(timer);
         renderWidget();
+      } else if (Date.now() > deadline) {
+        window.clearInterval(timer);
+        document.getElementById('cf-turnstile-script')?.remove();
+        if (!cancelled) {
+          setLoadFailed(true);
+          onCaptchaInvalidRef.current?.();
+        }
       }
     }, 200);
 
@@ -78,7 +90,7 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
       }
       widgetIdRef.current = undefined;
     };
-  }, [siteKey, lang]);
+  }, [siteKey, lang, attempt]);
 
   // Fresh challenge after a failed send: the old token is single use and
   // already spent, so reset the widget and drop the token. The widget
@@ -93,6 +105,19 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
 
   if (!siteKey) return null;
 
+  if (loadFailed) {
+    return (
+      <div className="min-h-[65px]">
+        <p className="err" role="alert">{lang === 'ar' ? 'تعذّر تحميل التحقق.' : 'The captcha could not load.'}</p>
+        <button
+          type="button"
+          onClick={() => { setLoadFailed(false); setAttempt((n) => n + 1); }}
+        >
+          {lang === 'ar' ? 'حاول مرة أخرى' : 'Retry captcha'}
+        </button>
+      </div>
+    );
+  }
   return <div ref={containerRef} className="min-h-[65px]" />;
 };
 

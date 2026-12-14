@@ -9,7 +9,7 @@ import 'styles/admin-d.css';
  * only bypasses this gate during local development.
  */
 const RequireAuth = ({ children }) => {
-  const { isAuthenticated, isAdmin, loading, isConfigured, signOut } = useAuth();
+  const { isAuthenticated, isAdmin, loading, isConfigured, signOut, mfaPending, authError } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -55,6 +55,30 @@ const RequireAuth = ({ children }) => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!isAdmin && (mfaPending || authError)) {
+    return (
+      <div className="a-site min-h-screen flex items-center justify-center p-6">
+        <div className="a-panel max-w-md w-full text-center" role="alert">
+          <p className="a-mono mb-2" style={{ color: 'var(--a-warn)' }}>{mfaPending ? 'MFA CODE NEEDED' : 'SESSION CHECK FAILED'}</p>
+          <h1 className="a-cond text-2xl mb-2">{mfaPending ? 'One more step' : 'Could not verify this session'}</h1>
+          <p className="text-sm mb-6">
+            {mfaPending
+              ? 'This account is signed in with its password, but the 6-digit authenticator code is still owed before admin access.'
+              : authError}
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <Link to="/login" className="a-btn a-btn-primary">
+              {mfaPending ? 'Enter code' : 'Back to sign in'}
+            </Link>
+            <button type="button" onClick={() => signOut()} className="a-btn a-btn-secondary">
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!isAdmin) {

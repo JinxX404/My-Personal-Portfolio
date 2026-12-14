@@ -174,3 +174,18 @@ test('missing-table errors keep their PostgREST code and message', async () => {
   assert.equal(result.error.code, 'PGRST205');
   assert.match(result.error.message, /services/);
 });
+
+test('reads carry an abort signal so a hung connection times out', async () => {
+  let seenSignal = null;
+  const { readRows } = createRestReader({
+    url: 'https://proj.supabase.co',
+    anonKey: 'anon-key',
+    fetchImpl: async (url, init) => {
+      seenSignal = init.signal;
+      return jsonResponse(200, []);
+    },
+    getStoredToken: () => '',
+  });
+  await readRows('projects', { select: 'id' });
+  assert.ok(seenSignal instanceof AbortSignal);
+});

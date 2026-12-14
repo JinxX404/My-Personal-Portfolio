@@ -134,6 +134,15 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
       </div>
 
       <div
+        role="button"
+        tabIndex={0}
+        aria-label={`Upload ${title}: choose files`}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.currentTarget.click();
+          }
+        }}
         className="border border-dashed p-6 text-center transition-colors cursor-pointer"
         style={{
           borderColor: dragActive ? 'var(--acc)' : 'var(--line)',
@@ -156,7 +165,7 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
         }}
       >
         <p className="text-sm" style={{ color: 'var(--ink)' }}>
-          Drop images here, or click to select from disk
+          Drop images here, or click / press Enter to select from disk
         </p>
         <p className="a-mono mt-1">
           {images.length >= maxFiles
@@ -309,6 +318,7 @@ const VisualAssets = ({ formData, setFormData }) => (
       maxFiles={3}
       formData={formData}
       setFormData={setFormData}
+      reorderable
     />
     <DropZone
       zone="screenshots"

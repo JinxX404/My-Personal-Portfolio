@@ -16,10 +16,14 @@
  * flow is testable with a fake client; nothing here reads a real session.
  */
 
+/** All verified TOTP factors (backup authenticators included, #150). */
+export function verifiedTotpFactors(factors) {
+  const list = Array.isArray(factors?.totp) ? factors.totp : [];
+  return list.filter((factor) => factor?.status === 'verified');
+}
 /** The verified TOTP factor in mfa.listFactors() data, or null. */
 export function verifiedTotpFactor(factors) {
-  const list = Array.isArray(factors?.totp) ? factors.totp : [];
-  return list.find((factor) => factor?.status === 'verified') || null;
+  return verifiedTotpFactors(factors)[0] || null;
 }
 
 /**
@@ -34,22 +38,40 @@ export function needsMfaChallenge(factor, aal) {
 
 /**
  * Read the MFA state for the current session. Returns
- * { factor, currentLevel, nextLevel } — factor is the verified TOTP factor or
- * null, levels are 'aal1'/'aal2' or null when they cannot be read. Never
- * throws: unreadable state means "no factor", i.e. the password-only flow.
+ * { factor, currentLevel, nextLevel, error } -- factor is the verified
+ * TOTP factor or null, levels are 'aal1'/'aal2' or null when they cannot
+ * be read, and error is non-null when the state could not be read at all.
+ * Never throws, but callers must fail closed on error (#129): an
+ * unreadable factor list used to read as "no factor", granting the admin
+ * UI at AAL1 on a transient listFactors failure.
  */
 export async function mfaStatus(client) {
+  let factor;
+  let verifiedFactors = [];
   try {
-    const { data: factors } = await client.auth.mfa.listFactors();
-    const factor = verifiedTotpFactor(factors);
-    const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: factors, error } = await client.auth.mfa.listFactors();
+    if (error) {
+      return { factor: null, factors: [], currentLevel: null, nextLevel: null, error: error.message || 'could not read MFA factors' };
+    }
+    factor = verifiedTotpFactor(factors);
+    verifiedFactors = verifiedTotpFactors(factors);
+  } catch (error) {
+    return { factor: null, factors: [], currentLevel: null, nextLevel: null, error: error?.message || 'could not read MFA factors' };
+  }
+  try {
+    const { data: aal, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error) {
+      return { factor, factors: verifiedFactors, currentLevel: null, nextLevel: null, error: error.message || 'could not read assurance level' };
+    }
     return {
       factor,
+      factors: verifiedFactors,
       currentLevel: aal?.currentLevel ?? null,
       nextLevel: aal?.nextLevel ?? null,
+      error: null,
     };
-  } catch {
-    return { factor: null, currentLevel: null, nextLevel: null };
+  } catch (error) {
+    return { factor, factors: verifiedFactors, currentLevel: null, nextLevel: null, error: error?.message || 'could not read assurance level' };
   }
 }
 
@@ -166,4 +188,17 @@ export function qrCodeSrc(qrCode) {
   if (!value) return '';
   if (value.startsWith('data:')) return value;
   return `data:image/svg+xml;utf-8,${encodeURIComponent(value)}`;
+}
+
+/**
+ * Normalize a typed TOTP code: Arabic-Indic (٠-٩) and Eastern Arabic
+ * (۰-۹) digits become Latin digits instead of being stripped, then
+ * everything else non-numeric is dropped and the result capped at 6.
+ */
+export function normalizeTotpInput(value) {
+  return String(value || '')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\D/g, '')
+    .slice(0, 6);
 }

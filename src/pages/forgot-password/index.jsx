@@ -27,7 +27,7 @@ const ForgotPassword = () => {
     try {
       const supabase = await getSupabase();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/login`,
+        redirectTo: `${window.location.origin}/reset-password`,
       });
 
       if (resetError) {

@@ -2,7 +2,7 @@
 // the anon key (the same rows the public site can already read). If Supabase is
 // unreachable it still answers with the fixed pages, so crawlers never get a 5xx.
 
-const SITE_ORIGIN = 'https://moatazz.site';
+const siteOrigin = () => (readEnv('SITE_ORIGIN') || 'https://moatazz.site').replace(/\/+$/, '');
 const STATIC_PATHS = [
   '/',
   '/projects',
@@ -12,6 +12,14 @@ const STATIC_PATHS = [
 const PROJECTS_PATH =
   '/rest/v1/projects?select=id,updated_at,created_at' +
   '&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc';
+// Was missing the /rest/v1/ prefix, so the settings fetch always failed
+// (host-mangled URL) and static lastmod always fell back to the newest
+// project date. Newest row first, matching the /cv function.
+const SETTINGS_PATH =
+  '/rest/v1/portfolio_settings?select=updated_at&order=updated_at.desc&limit=1';
+const PAGE_SIZE = 1000;
+// A sitemap file may hold 50,000 URLs; EN+AR pairs cap projects at 25k.
+const MAX_PROJECT_PAGES = 25;
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -49,7 +57,7 @@ export function staticLastmodFor({ settingsUpdatedAt, projects = [] } = {}) {
 
 // Every page is listed in English and Arabic (/ar), each with hreflang links to
 // both versions plus x-default (English), as Google asks for bilingual sites.
-export function buildSitemap(projects = [], { staticLastmod = '' } = {}) {
+export function buildSitemap(projects = [], { staticLastmod = '', origin = 'https://moatazz.site' } = {}) {
   const pages = [
     ...STATIC_PATHS.map((path) => ({ path, lastmod: staticLastmod })),
     ...projects
@@ -61,8 +69,8 @@ export function buildSitemap(projects = [], { staticLastmod = '' } = {}) {
   ];
   const body = pages
     .flatMap(({ path, lastmod }) => {
-      const en = `${SITE_ORIGIN}${path}`;
-      const ar = `${SITE_ORIGIN}${arabicPath(path)}`;
+      const en = `${origin}${path}`;
+      const ar = `${origin}${arabicPath(path)}`;
       const links = [
         `    <xhtml:link rel="alternate" hreflang="en" href="${escapeXml(en)}"/>`,
         `    <xhtml:link rel="alternate" hreflang="ar" href="${escapeXml(ar)}"/>`,
@@ -77,13 +85,16 @@ export function buildSitemap(projects = [], { staticLastmod = '' } = {}) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${body}\n</urlset>\n`;
 }
 
-async function loadRows(path) {
-  const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
-  const anonKey = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+async function loadRows(path, { fetchImpl = fetch, supabaseUrl: urlOverride, anonKey: keyOverride } = {}) {
+  const supabaseUrl = (urlOverride ?? (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL'))).replace(/\/+$/, '');
+  const anonKey = keyOverride ?? (readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY'));
   if (!supabaseUrl || !anonKey) return [];
   try {
-    const response = await fetch(`${supabaseUrl}${path}`, {
+    const response = await fetchImpl(`${supabaseUrl}${path}`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
+      // Bounded: a hung Supabase must not hang the sitemap for crawlers;
+      // the static-pages fallback answers instead.
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
     if (!response.ok) {
       console.error(`sitemap: Supabase HTTP ${response.status}`);
@@ -97,12 +108,37 @@ async function loadRows(path) {
   }
 }
 
-export default async () => {
+/**
+ * Every public project row, paginated: PostgREST caps a response at
+ * 1000 rows by default, so an unpaginated query would silently drop
+ * project pages from the sitemap once the portfolio grew past that.
+ */
+export async function loadProjectRows(options = {}) {
+  const projects = [];
+  for (let page = 0; page < MAX_PROJECT_PAGES; page += 1) {
+    const rows = await loadRows(
+      `${PROJECTS_PATH}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`,
+      options,
+    );
+    projects.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return projects;
+}
+
+let sitemapCache = null;
+export default async (request) => {
+  const method = request?.method || 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (sitemapCache && Date.now() - sitemapCache.at < 5 * 60 * 1000) return sitemapCache.response.clone();
   const [projects, settingsRows] = await Promise.all([
-    loadRows(PROJECTS_PATH),
-    loadRows('portfolio_settings?select=updated_at&limit=1'),
+    loadProjectRows(),
+    loadRows(SETTINGS_PATH),
   ]);
-  return new Response(buildSitemap(projects, {
+  const response = new Response(buildSitemap(projects, {
+    origin: siteOrigin(),
     staticLastmod: staticLastmodFor({
       settingsUpdatedAt: settingsRows[0]?.updated_at,
       projects,
@@ -114,8 +150,17 @@ export default async () => {
       // Crawlers re-read often enough; the CDN keeps Supabase load low.
       'cache-control': 'public, max-age=0, must-revalidate',
       'netlify-cdn-cache-control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+      // Function responses bypass netlify.toml [[headers]], so the
+      // security headers are repeated here.
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'strict-transport-security': 'max-age=31536000; includeSubDomains',
+      'content-security-policy': "default-src 'none'; sandbox",
     },
   });
+  sitemapCache = { at: Date.now(), response: response.clone() };
+  return response;
 };
 
 // Takes precedence over public/sitemap.xml, which stays as the offline fallback.

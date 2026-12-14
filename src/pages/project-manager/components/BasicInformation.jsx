@@ -75,6 +75,9 @@ const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
             onChange={(e) => handleInputChange('projectType', e.target.value)}
           >
             <option value="">Select project type</option>
+            {formData?.projectType && !PROJECT_TYPES.includes(formData.projectType) && (
+              <option value={formData.projectType}>{formData.projectType} (current)</option>
+            )}
             {PROJECT_TYPES.map((type) => (
               <option key={type} value={type}>{type}</option>
             ))}

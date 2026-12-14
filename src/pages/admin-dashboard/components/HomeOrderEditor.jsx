@@ -15,10 +15,72 @@ const move = (ids, index, delta) => {
   return next;
 };
 
+const Column = ({ group, label, hint, ids, titleOf, onMove, onTransfer }) => (
+  <div className="a-panel">
+    <div className="flex items-baseline justify-between gap-2 pb-3 border-b mb-2" style={{ borderColor: 'var(--line)' }}>
+      <div>
+        <h3 className="a-cond text-base">{label}</h3>
+        <p className="text-xs mt-0.5">{hint}</p>
+      </div>
+      <span className="a-mono">{ids.length}</span>
+    </div>
+
+    {ids.length === 0 ? (
+      <p className="a-mono py-6 text-center">Empty slot. Move a project here.</p>
+    ) : (
+      <ul>
+        {ids.map((id, index) => (
+          <li
+            key={id}
+            className="flex items-center justify-between gap-3 py-3 border-b"
+            style={{ borderColor: 'var(--line)' }}
+          >
+            <div className="flex items-baseline gap-3 min-w-0">
+              <span className="a-row-idx">{String(index + 1).padStart(2, '0')}</span>
+              <span dir="auto" className="text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                {titleOf(id)}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => onMove(group, index, -1)}
+                disabled={index === 0}
+                className="a-btn a-btn-ghost !px-2 !py-1"
+                aria-label="Move up"
+                title="Move up"
+              >
+                <Icon name="ChevronUp" size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onMove(group, index, 1)}
+                disabled={index === ids.length - 1}
+                className="a-btn a-btn-ghost !px-2 !py-1"
+                aria-label="Move down"
+                title="Move down"
+              >
+                <Icon name="ChevronDown" size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onTransfer(group, id)}
+                className="a-btn a-btn-ghost !px-2 !py-1"
+              >
+                {group === 'list' ? 'To strip →' : '← To list'}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+);
+
 /** Which projects appear in the numbered list vs compact strip on Home, and their order. */
 const HomeOrderEditor = () => {
   const { projects, editProject } = useProjects();
-  const { settings, siteSettings, updateSettings } = usePortfolioSettings();
+  const { siteSettings, updateSettings } = usePortfolioSettings();
   const toast = useToast();
 
   const published = useMemo(() => (projects || []).filter(isListedProject), [projects]);
@@ -46,40 +108,70 @@ const HomeOrderEditor = () => {
   }, [published, siteSettings]);
 
   const [groups, setGroups] = useState(initial);
-  useEffect(() => { setGroups(initial); }, [initial]);
+  const [dirty, setDirty] = useState(false);
+  // Follow server changes only while there is no unsaved rearrangement to lose.
+  useEffect(() => { if (!dirty) setGroups(initial); }, [initial, dirty]);
   const [saving, setSaving] = useState(false);
+
+  const handleMove = (group, index, delta) => {
+    setDirty(true);
+    setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, delta) }));
+  };
+  const handleTransfer = (group, id) => {
+    const other = group === 'list' ? 'strip' : 'list';
+    setDirty(true);
+    setGroups((prev) => ({
+      ...prev,
+      [group]: prev[group].filter((item) => item !== id),
+      [other]: [...prev[other], id],
+    }));
+  };
 
   const titleOf = (id) => published.find((project) => project.id === id)?.title || id;
 
   const save = async () => {
     setSaving(true);
-    const work_layout = { list: groups.list, strip: groups.strip };
-    const result = await updateSettings({
-      ...settings,
-      site_settings: { ...(settings.site_settings || {}), work_layout },
-    });
+    try {
+      const work_layout = { list: groups.list, strip: groups.strip };
+      const result = await updateSettings(
+        { site_settings: { work_layout } },
+        { merge: ['site_settings'] },
+      );
 
-    let skipped = false;
-    let failed = false;
-    for (const [group, ids] of [['list', groups.list], ['strip', groups.strip]]) {
-      for (let index = 0; index < ids.length; index += 1) {
-        const saved = await editProject(ids[index], { home_placement: group, home_order: index });
-        if (saved?.homeColumnsSkipped) skipped = true;
-        else if (!saved?.success) failed = true;
+      // Nothing else is touched until the settings save is known to have
+      // succeeded — previously every project row changed live even when
+      // this failed, under a "could not save" toast.
+      if (!result?.success) {
+        toast.error(result?.error || 'Could not save the homepage order. Nothing was changed.');
+        return;
       }
-    }
 
-    setSaving(false);
-    if (!result?.success) {
-      toast.error(result?.error || 'Could not save the homepage order.');
-      return;
-    }
-    if (failed) {
-      toast.warning('Saved in site settings, though some project rows could not be updated.');
-    } else if (skipped) {
-      toast.info('Saved in site settings. Run migration 011 to also store group on each project row.');
-    } else {
-      toast.success('Homepage placement order saved.');
+      let skipped = false;
+      let failed = false;
+      for (const [group, ids] of [['list', groups.list], ['strip', groups.strip]]) {
+        for (let index = 0; index < ids.length; index += 1) {
+          const saved = await editProject(ids[index], { home_placement: group, home_order: index });
+          if (saved?.homeColumnsSkipped) skipped = true;
+          else if (!saved?.success) failed = true;
+        }
+      }
+
+      if (failed) {
+        // Rows win over work_layout on the homepage, so a partial row
+        // failure can show a mixed order until Save is retried; keep the
+        // arrangement marked unsaved so it is not silently reset.
+        toast.warning('Order saved in site settings, but some project rows could not be updated, so Home may show a mixed order. Press Save Order again to retry.');
+      } else if (skipped) {
+        setDirty(false);
+        toast.info('Saved in site settings. Run migration 011 to also store group on each project row.');
+      } else {
+        setDirty(false);
+        toast.success('Homepage placement order saved.');
+      }
+    } catch (error) {
+      toast.error(error?.message || 'Could not save the homepage order.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -91,75 +183,6 @@ const HomeOrderEditor = () => {
       />
     );
   }
-
-  const Column = ({ group, label, hint }) => (
-    <div className="a-panel">
-      <div className="flex items-baseline justify-between gap-2 pb-3 border-b mb-2" style={{ borderColor: 'var(--line)' }}>
-        <div>
-          <h3 className="a-cond text-base">{label}</h3>
-          <p className="text-xs mt-0.5">{hint}</p>
-        </div>
-        <span className="a-mono">{groups[group].length}</span>
-      </div>
-
-      {groups[group].length === 0 ? (
-        <p className="a-mono py-6 text-center">Empty slot. Move a project here.</p>
-      ) : (
-        <ul>
-          {groups[group].map((id, index) => (
-            <li
-              key={id}
-              className="flex items-center justify-between gap-3 py-3 border-b"
-              style={{ borderColor: 'var(--line)' }}
-            >
-              <div className="flex items-baseline gap-3 min-w-0">
-                <span className="a-row-idx">{String(index + 1).padStart(2, '0')}</span>
-                <span dir="auto" className="text-sm font-semibold truncate" style={{ color: 'var(--ink)' }}>
-                  {titleOf(id)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, -1) }))}
-                  disabled={index === 0}
-                  className="a-btn a-btn-ghost !px-2 !py-1"
-                  aria-label="Move up"
-                  title="Move up"
-                >
-                  <Icon name="ChevronUp" size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGroups((prev) => ({ ...prev, [group]: move(prev[group], index, 1) }))}
-                  disabled={index === groups[group].length - 1}
-                  className="a-btn a-btn-ghost !px-2 !py-1"
-                  aria-label="Move down"
-                  title="Move down"
-                >
-                  <Icon name="ChevronDown" size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const other = group === 'list' ? 'strip' : 'list';
-                    setGroups((prev) => ({
-                      ...prev,
-                      [group]: prev[group].filter((item) => item !== id),
-                      [other]: [...prev[other], id],
-                    }));
-                  }}
-                  className="a-btn a-btn-ghost !px-2 !py-1"
-                >
-                  {group === 'list' ? 'To strip →' : '← To list'}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 
   return (
     <div>
@@ -185,11 +208,19 @@ const HomeOrderEditor = () => {
           group="list"
           label="Numbered List"
           hint="Primary projects displayed with large typography in #work."
+          ids={groups.list}
+          titleOf={titleOf}
+          onMove={handleMove}
+          onTransfer={handleTransfer}
         />
         <Column
           group="strip"
           label="More Projects Strip"
           hint="Compact grid shown below the numbered showcase."
+          ids={groups.strip}
+          titleOf={titleOf}
+          onMove={handleMove}
+          onTransfer={handleTransfer}
         />
       </div>
     </div>

@@ -136,6 +136,14 @@ export function cleanHref(value) {
   }
 }
 
+/** External referrers are stored as origin only (#147): a profile path
+ * can identify the referring person; the site is all classification needs. */
+export function cleanReferrer(value) {
+  const cleaned = cleanHref(value);
+  if (!cleaned || cleaned.startsWith('/') || cleaned.startsWith('#')) return cleaned.startsWith('/') ? cleaned : '';
+  try { return new URL(cleaned).origin; } catch { return ''; }
+}
+
 /**
  * Allowlisted jsonb fields. Numbers are only kept for keys declared
  * numeric (with a per-key cap, default 100000 — screen widths and the
@@ -340,25 +348,6 @@ function decodeGeoHeader(value) {
 }
 
 /** Region subtag of the first accept-language range that carries one. */
-function countryFromAcceptLanguage(value) {
-  if (typeof value !== 'string') return '';
-  const ranges = value.split(',').map((range) => {
-    const [tag, ...params] = range.split(';');
-    const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
-    return { tag: tag.trim(), q: qParam ? Number(qParam.slice(2)) : 1 };
-  }).filter((r) => r.q > 0).sort((a, b) => b.q - a.q);
-  for (const { tag: rawTag } of ranges) {
-    const tag = rawTag.replace(/_/g, '-');
-    if (!tag || tag === '*' || /-x-/i.test(tag)) continue;
-    // Skip the language subtag; a 2-letter subtag after it is the
-    // region (ar-EG, zh-Hant-TW). 3-digit UN M.49 regions (es-419)
-    // are not country codes and are ignored.
-    const region = tag.split('-').slice(1).find((part) => /^[A-Za-z]{2}$/.test(part));
-    if (region) return region.toUpperCase();
-  }
-  return '';
-}
-
 function headerGet(headers, name) {
   if (!headers) return '';
   if (typeof headers.get === 'function') {
@@ -401,12 +390,9 @@ export function parseGeo(headers, context) {
   for (const key of GEO_KEYS) {
     if (fromContext[key]) merged[key] = fromContext[key];
   }
-  const cleaned = cleanGeoFields(merged);
-  if (!cleaned.country) {
-    const fallback = countryFromAcceptLanguage(headerGet(headerSource, 'accept-language'));
-    if (fallback) cleaned.country = fallback;
-  }
-  return cleaned;
+  // Country is connection geo only (#147): an Accept-Language region is
+  // the browser's language, not where the connection appears to come from.
+  return cleanGeoFields(merged);
 }
 
 // --- Rate limiting -------------------------------------------------------
@@ -557,7 +543,7 @@ function cleanPath(value) {
 }
 
 const EXCLUDED_PREFIXES = [
-  'admin', 'login', 'forgot-password', 'admin-dashboard', 'projects-manager',
+  'admin', 'login', 'forgot-password', 'reset-password', 'admin-dashboard', 'projects-manager',
   'project-manager', 'messages-manager', 'skills-manager', 'services-manager',
   'settings-manager',
 ];
@@ -625,7 +611,7 @@ export function sanitizeEvents(payload, geo = {}) {
       lang: /^\/ar(\/|$)/i.test(path) ? 'ar' : 'en',
       session_id: cleanId(item.session_id),
       visitor_id: cleanId(item.visitor_id),
-      referrer: (() => { const r = cleanHref(item.referrer); return /^(https?:\/\/|\/)/.test(r) && !/[0-9]{10,}/.test(r) ? r : ''; })(),
+      referrer: (() => { const r = cleanReferrer(item.referrer); return /^(https?:\/\/|\/)/.test(r) && !/[0-9]{10,}/.test(r) ? r : ''; })(),
       utm: cleanJsonObject(item.utm, ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'], 100),
       device,
       element: cleanJsonObject(item.element, ['tag', 'text', 'href', 'section'], 120),
@@ -664,7 +650,10 @@ export function sanitizeEvents(payload, geo = {}) {
 
 export default async (req, context) => {
   if (req.method !== 'POST') {
-    return new Response(null, { status: 405 });
+    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  }
+  if (!/^application\/json\b/i.test(req.headers.get('content-type') || '')) {
+    return new Response(null, { status: 415 });
   }
   // Browsers always send Origin on POST; reject cross-origin browser
   // posts so other sites cannot inject events into the dashboard.
@@ -677,7 +666,9 @@ export default async (req, context) => {
       const originUrl = new URL(origin);
       const host = originUrl.hostname.replace(/\.+$/, '');
       const local = host === 'localhost' || host === '127.0.0.1';
-      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1'].includes(host)
+      const extraHosts = (readEnv('ALLOWED_ORIGINS') || readEnv('SITE_ORIGIN')).split(',').map((s) => { try { return new URL(s.trim()).hostname; } catch { return s.trim(); } }).filter(Boolean);
+      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts].includes(host)
+        && !(readEnv('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'))
         || (!local && originUrl.protocol !== 'https:')) {
         return new Response(null, { status: 204 });
       }
@@ -726,6 +717,9 @@ export default async (req, context) => {
     return new Response(null, { status: 400 });
   }
 
+  if (/bot|crawler|spider|headless|prerender|lighthouse|pingdom|uptime/i.test(req.headers.get('user-agent') || '')) {
+    return new Response(null, { status: 204 }); // known bots are not visitors (#147)
+  }
   const rows = sanitizeEvents(payload, parseGeo(req.headers, context));
   if (!rows.length) return new Response(null, { status: 204 });
   if (!rateLimiter.allowEvents(bucketKey, rows.length)) {
@@ -735,7 +729,7 @@ export default async (req, context) => {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const insertKey =
     readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
-  if (!supabaseUrl || !insertKey) return new Response(null, { status: 204 });
+  if (!supabaseUrl || !insertKey) return new Response(null, { status: 503 }); // collector retries (#147)
 
   try {
     const response = await fetch(`${supabaseUrl}${INSERT_PATH}`, {
@@ -752,9 +746,12 @@ export default async (req, context) => {
     // fetch resolves on HTTP errors too; log the status only (never
     // the key or body) so a broken insert is visible in function logs
     // instead of silently undercounting.
-    if (!response.ok) console.error(`track: Supabase HTTP ${response.status}`);
+    if (!response.ok) {
+      console.error(`track: Supabase HTTP ${response.status}`);
+      return new Response(null, { status: 503 }); // surface so collector requeues (#147)
+    }
   } catch {
-    // Best effort: a lost analytics batch must never affect visitors.
+    return new Response(null, { status: 503 });
   }
   return new Response(null, { status: 204 });
 };

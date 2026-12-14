@@ -38,7 +38,7 @@
   try {
     var path = location.pathname;
     var isArabic = path === '/ar' || path.indexOf('/ar/') === 0;
-    var localized = /^\/($|projects(\/[^/]+)?\/?$|about-story\/?$)/;
+    var localized = /^\/($|projects(\/[^/]+)?\/?$|about-story\/?$|privacy\/?$)/;
     if (!isArabic && localized.test(path) && localStorage.getItem('portfolio-language') === 'ar') {
       history.replaceState(history.state, '', (path === '/' ? '/ar' : '/ar' + path) + location.search + location.hash);
       isArabic = true;

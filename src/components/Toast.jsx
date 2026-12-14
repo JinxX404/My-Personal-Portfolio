@@ -47,7 +47,7 @@ const Toast = () => {
             <button
               type="button"
               onClick={() => removeToast(toast.id)}
-              className="shrink-0 p-1 opacity-70 hover:opacity-100 transition-opacity"
+              className="shrink-0 p-1 min-w-[24px] min-h-[24px] opacity-70 hover:opacity-100 transition-opacity"
               style={{ color: 'var(--mute, #5F5D58)' }}
               aria-label={translate(lang, 'toast.dismissLabel')}
               title={translate(lang, 'toast.dismiss')}
