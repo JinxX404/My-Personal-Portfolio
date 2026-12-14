@@ -708,6 +708,32 @@ html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
   cursor: pointer;
 }
 .d-send:hover { color: var(--acc-text, var(--acc)); }
+/* CTA hierarchy: one filled primary (WhatsApp), one quiet secondary (form). */
+.d-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 22px; }
+.d-cta-primary {
+  display: inline-flex; align-items: center; gap: 9px;
+  background: var(--acc); color: #fff; border: 0; cursor: pointer;
+  font: inherit; font-weight: 750; font-size: 17px; line-height: 1;
+  padding: 15px 24px; border-radius: 999px; text-decoration: none;
+  transition: transform .18s, background .18s;
+}
+.d-cta-primary:hover { transform: translateY(-1px); }
+.d-cta-primary:focus-visible, .d-cta-secondary:focus-visible { outline: 2px solid var(--acc-text, var(--acc)); outline-offset: 3px; }
+.d-cta-secondary {
+  background: none; border: 0; padding: 6px 0; cursor: pointer;
+  color: var(--mute); font: inherit; font-weight: 650; font-size: 15px;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.d-cta-secondary:hover { color: var(--acc-text, var(--acc)); }
+.d-hero-cta { margin-top: 30px; }
+@media (min-width: 901px) {
+  .d-hero.hero-11 .d-hero-cta { max-width: 42em; margin: -36px auto 72px; padding: 0 32px; width: 100%; box-sizing: border-box; }
+}
+.d-project-cta { border-top: 2px solid var(--ink); padding: 36px 0 44px; margin-top: 12px; }
+.d-project-cta h2 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.08; font-weight: 850; letter-spacing: -.02em; }
+html[lang="ar"] .d-project-cta h2 { font-family: Alexandria, sans-serif; letter-spacing: 0; line-height: 1.3; }
+@media (prefers-reduced-motion: reduce) { .d-cta-primary { transition: none; } .d-cta-primary:hover { transform: none; } }
+
 
 .d-sheet {
   position: fixed;

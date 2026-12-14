@@ -11,6 +11,7 @@ import { SITE_ORIGIN, absoluteHttpsUrl, defaultShareImage, projectJsonLd } from 
 import { localizePath } from 'i18n/paths.mjs';
 import { activeTocSection, caseStudySectionKind, caseStudySectionTitle, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
+import CtaPair from 'components/style-d/CtaPair';
 import { normalizeGalleryImages } from 'lib/projectMedia';
 import { screenshotAlt, screenshotCaption } from 'lib/screenshotLayout.mjs';
 import { framePartsFor, NARROW_MEDIA } from 'lib/screenshotSlices.mjs';
@@ -419,6 +420,10 @@ const CaseStudyView = ({
             </Chapter>
           )}
         </div>
+      </div>
+      <div className="d-project-cta">
+        <h2>{t('d.projectCtaLead')}</h2>
+        <CtaPair location="project" projectTitle={title} />
       </div>
       {(previous || next) && (
         <div className="d-pn">
