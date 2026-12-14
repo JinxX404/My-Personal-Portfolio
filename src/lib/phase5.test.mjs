@@ -109,9 +109,9 @@ test('the privacy page exists in both languages and is linked for crawlers', asy
   const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
   const seoTab = await readFile(new URL('../pages/admin-dashboard/components/settings-tabs/SEOSettingsTab.jsx', import.meta.url), 'utf8');
   const sitemap = await readFile(new URL('../../netlify/functions/sitemap.mjs', import.meta.url), 'utf8');
-  assert.ok(layout.includes('ConsentBanner'), 'the banner is wired into the layout');
-  assert.ok(layout.includes('shouldLoadAnalytics({ consentRequired, consent })'), 'consent gates the analytics script');
-  assert.ok(seoTab.includes('analytics_consent_required'), 'the owner toggles consent in the SEO settings');
+  assert.ok(!layout.includes('ConsentBanner'), 'no consent banner');
+  assert.ok(layout.includes('const analyticsAllowed = settingsKnown'), 'analytics always on');
+  assert.ok(!seoTab.includes('analytics_consent_required'), 'no consent toggle');
   assert.ok(sitemap.includes("'/privacy'"), 'the privacy page is in the sitemap');
   assert.ok(crawlerLinks('en').some((link) => link.href === '/privacy'), 'crawlers can follow the privacy link');
   assert.ok(crawlerLinks('ar').some((link) => link.href === '/ar/privacy'), 'the Arabic privacy link exists too');

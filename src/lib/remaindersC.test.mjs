@@ -121,28 +121,22 @@ test('#147 GA load retry backoff is capped and finite', () => {
   const layout = read('src/components/Layout.jsx');
   assert.match(layout, /gaLoadRetryDelay\(attempt\)/);
   assert.match(layout, /__portfolioGaRetryTimer = window\.setTimeout\(loadTag, delay\)/);
-  assert.match(layout, /CONSENT_CHANGE_EVENT/);
+  assert.doesNotMatch(layout, /ConsentBanner/);
 });
 
-test('#147 privacy inventory names processors, retention and storage keys EN+AR', () => {
+test('privacy page is simple, no consent UI or internal keys EN+AR', () => {
   for (const lang of ['en', 'ar']) {
     const m = messages[lang];
-    for (const key of ['privacy.processors', 'privacy.retention', 'privacy.consentBody',
-      'consent.statusGranted', 'consent.statusDenied', 'consent.statusNone',
-      'consent.recorded', 'consent.withdraw']) {
+    for (const key of ['privacy.contact', 'privacy.analytics', 'privacy.deletion']) {
       assert.ok(m[key]?.length > 3, `${lang} ${key}`);
     }
-    for (const name of ['Google', 'Supabase', 'Netlify', 'Cloudflare', 'Turnstile']) {
-      assert.ok(m['privacy.processors'].includes(name), `${lang} processors names ${name}`);
+    const all = Object.values(m).join(' ');
+    for (const internal of ['portfolio-analytics:visitor', 'portfolio-consent', '_ga_<measurement-id>']) {
+      assert.ok(!all.includes(internal), `${lang} hides ${internal}`);
     }
-    for (const keyName of ['_ga', 'portfolio-consent-analytics', 'portfolio-analytics:visitor',
-      'portfolio-analytics:session-seen', 'portfolio-consent:analytics',
-      'portfolio-theme-preference', 'portfolio-language']) {
-      assert.ok(m['privacy.cookies'].includes(keyName), `${lang} cookies names ${keyName}`);
-    }
+    assert.ok(!m['consent.label'], `${lang} no consent label`);
   }
   const page = read('src/pages/privacy/index.jsx');
-  assert.match(page, /clearConsent/);
-  assert.match(page, /id="consent"/);
-  assert.match(read('src/components/Layout.jsx'), /#consent/);
+  assert.doesNotMatch(page, /storeConsent|clearConsent|id="consent"/);
+  assert.doesNotMatch(read('src/components/Layout.jsx'), /#consent|ConsentBanner/);
 });

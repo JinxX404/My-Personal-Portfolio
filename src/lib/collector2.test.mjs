@@ -125,11 +125,11 @@ test('cleanGaParams drops personal data, bad keys and non-finite numbers', () =>
   );
 });
 
-test('layout wires the gate: prepare, storage revocation, GA disable, flush', async () => {
+test('layout wires the gate: prepare, GA disable, flush (no consent UI)', async () => {
   const layout = await readFile(new URL('../components/Layout.jsx', import.meta.url), 'utf8');
   assert.ok(layout.includes('prepareCollector(isAnalyticsExcludedPath)'), 'early capture armed on mount');
-  assert.ok(layout.includes("window.addEventListener('storage', onStorage)"), 'cross-tab consent changes heard');
-  assert.ok(layout.includes('consentFromStorageEvent(event)'), 'storage events parsed via privacy helper');
+  assert.ok(!layout.includes('ConsentBanner'), 'no consent banner');
+  assert.ok(!layout.includes('#consent'), 'no consent footer link');
   assert.ok(layout.includes('dropPendingCollector()'), 'pending dropped when gate fails');
   assert.ok(layout.includes('setCollectorEnabled(false)'), 'collector disabled on revocation');
   assert.ok(layout.includes('setGaEnabled(false)'), 'GA queue disabled on revocation');

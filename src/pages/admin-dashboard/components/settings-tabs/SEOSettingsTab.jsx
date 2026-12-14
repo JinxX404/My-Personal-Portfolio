@@ -102,18 +102,6 @@ const SEOSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
           />
         </div>
 
-        <div className="md:col-span-2">
-          <label className="a-label" htmlFor="seo-consent">
-            <input
-              id="seo-consent"
-              type="checkbox"
-              checked={settings.analytics_consent_required === true}
-              onChange={(e) => onChange({ ...settings, analytics_consent_required: e.target.checked })}
-            />
-            {' '}Require consent before loading analytics (Google Analytics + this site's own collector)
-          </label>
-          <p className="text-xs mt-1">When on, visitors see a banner and both Google Analytics and this site's own analytics collector load only after they accept. The choice is stored in their browser. Off keeps the current behaviour: analytics loads for all visitors. See the Privacy page (/privacy).</p>
-        </div>
       </div>
     </div>
   );

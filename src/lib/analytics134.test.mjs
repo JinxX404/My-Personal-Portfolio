@@ -111,13 +111,13 @@ test('consent cookie mirror round-trips (#134)', () => {
   assert.equal(parseConsentCookie(''), null);
 });
 
-test('/cv counting honours the consent switch (#134)', () => {
+test('/cv counting always on, consent UI removed', () => {
   const request = (cookie) => ({
     headers: { get: (name) => (name === 'cookie' ? cookie : null) },
   });
   assert.equal(cvCountingAllowed(request(''), false), true);
-  assert.equal(cvCountingAllowed(request(''), true), false);
-  assert.equal(cvCountingAllowed(request('portfolio-consent-analytics=denied'), true), false);
+  assert.equal(cvCountingAllowed(request(''), true), true);
+  assert.equal(cvCountingAllowed(request('portfolio-consent-analytics=denied'), true), true);
   assert.equal(cvCountingAllowed(request('portfolio-consent-analytics=granted'), true), true);
 });
 

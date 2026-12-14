@@ -81,7 +81,7 @@ test('dashboard route, nav and collector gates are wired', async () => {
   assert.ok(routes.includes('path="analytics"'), 'admin analytics route exists');
   assert.ok(sidebar.includes("path: '/admin/analytics'"), 'sidebar links to analytics');
   assert.ok(layout.includes('startCollector(isAnalyticsExcludedPath)'), 'collector respects excluded paths');
-  assert.ok(layout.includes('shouldLoadAnalytics({ consentRequired, consent })'), 'collector respects consent switch');
+  assert.ok(layout.includes('const analyticsAllowed = settingsKnown'), 'analytics always on, no consent gate'); assert.ok(!layout.includes('ConsentBanner'), 'no consent banner');
   assert.ok(migration.includes('public.is_admin()'), 'admin-only read policy');
   assert.ok(migration.includes('GRANT INSERT ON TABLE public.analytics_events TO anon'), 'anon insert only');
   assert.ok(!migration.includes('GRANT SELECT ON TABLE public.analytics_events TO anon'), 'anon cannot read');
