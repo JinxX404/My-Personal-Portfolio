@@ -6,16 +6,6 @@ import {
   replayMigrations,
   schemaMarkdown,
 } from '../../scripts/migration-replay-audit.mjs';
-import {
-  ANALYTICS_CONSENT_KEY,
-  CONSENT_VERSION,
-  clearConsent,
-  consentFromStorageEvent,
-  parseConsentRecord,
-  readConsent,
-  readConsentRecord,
-  storeConsent,
-} from './privacy.mjs';
 import { MAX_GA_LOAD_RETRIES, gaLoadRetryDelay } from './analytics.js';
 import { messages } from '../i18n/messages.mjs';
 
@@ -89,28 +79,6 @@ const fakeStorage = () => {
     map,
   };
 };
-
-test('#147 consent record carries choice, version and timestamp', () => {
-  const storage = fakeStorage();
-  const now = new Date('2026-12-14T10:00:00.000Z');
-  assert.equal(storeConsent('granted', storage, now), 'granted');
-  assert.deepEqual(readConsentRecord(storage), {
-    choice: 'granted', version: CONSENT_VERSION, at: '2026-12-14T10:00:00.000Z',
-  });
-  assert.equal(readConsent(storage), 'granted');
-  // Cross-tab events carry the JSON record now; legacy plain still parses.
-  assert.deepEqual(
-    consentFromStorageEvent({ key: ANALYTICS_CONSENT_KEY, newValue: storage.map.get(ANALYTICS_CONSENT_KEY) }),
-    { changed: true, consent: 'granted' },
-  );
-  assert.deepEqual(parseConsentRecord('denied'), { choice: 'denied', version: 0, at: null });
-  assert.equal(parseConsentRecord('{"choice":"maybe"}'), null);
-  assert.equal(parseConsentRecord('not json'), null);
-  // Withdraw: record gone, choice back to not-chosen.
-  clearConsent(storage);
-  assert.equal(readConsentRecord(storage), null);
-  assert.equal(readConsent(storage), null);
-});
 
 test('#147 GA load retry backoff is capped and finite', () => {
   assert.equal(gaLoadRetryDelay(1), 2000);

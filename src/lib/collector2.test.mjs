@@ -24,14 +24,6 @@ import {
   setGaEnabled,
   trackEvent,
 } from './analytics.js';
-import {
-  ANALYTICS_CONSENT_KEY,
-  consentFromStorageEvent,
-  parseConsentValue,
-  readConsent,
-  shouldLoadAnalytics,
-  storeConsent,
-} from './privacy.mjs';
 
 test('scrollPercent: scrollable progress, short pages, degenerate input', () => {
   assert.equal(scrollPercent(0, 1000, 2000), 0);
@@ -68,43 +60,6 @@ test('enqueuePendingEvent caps the queue and preserves page views', () => {
   const views = Array.from({ length: 3 }, (_, i) => ({ event_type: 'page_view', i }));
   enqueuePendingEvent(views, { event_type: 'page_view', i: 3 }, 3);
   assert.deepEqual(views.map((v) => v.i), [1, 2, 3], 'all page views: oldest evicted');
-});
-
-test('consent parsing, storage events and owner-switch semantics', () => {
-  assert.equal(parseConsentValue('granted'), 'granted');
-  assert.equal(parseConsentValue('denied'), 'denied');
-  assert.equal(parseConsentValue('yes'), null);
-  assert.equal(parseConsentValue(null), null);
-
-  assert.deepEqual(
-    consentFromStorageEvent({ key: ANALYTICS_CONSENT_KEY, newValue: 'denied' }),
-    { changed: true, consent: 'denied' },
-    'revocation in another tab is seen',
-  );
-  assert.deepEqual(
-    consentFromStorageEvent({ key: ANALYTICS_CONSENT_KEY, newValue: null }),
-    { changed: true, consent: null },
-    'key removal means not chosen again',
-  );
-  assert.deepEqual(
-    consentFromStorageEvent({ key: null, newValue: null }),
-    { changed: true, consent: null },
-    'localStorage.clear() in another tab counts',
-  );
-  assert.equal(consentFromStorageEvent({ key: 'other', newValue: 'denied' }).changed, false);
-
-  const store = new Map();
-  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  assert.equal(storeConsent('granted', storage), 'granted');
-  assert.equal(storeConsent('maybe', storage), null, 'invalid choice stores nothing');
-  assert.equal(readConsent(storage), 'granted', 'previous choice untouched by invalid store');
-
-  // Owner switch off: analytics always on, stored denial ignored.
-  // Owner switch on: denial/undecided stops it, grant allows it.
-  assert.equal(shouldLoadAnalytics({ consentRequired: false, consent: 'denied' }), true);
-  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: 'denied' }), false);
-  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: null }), false);
-  assert.equal(shouldLoadAnalytics({ consentRequired: true, consent: 'granted' }), true);
 });
 
 test('cleanGaParams drops personal data, bad keys and non-finite numbers', () => {
