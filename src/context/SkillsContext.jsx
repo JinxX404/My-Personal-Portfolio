@@ -9,35 +9,21 @@ import {
   deleteSkill as deleteSkillService,
 } from '../services/skillsService';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { useI18n } from '../i18n/I18nContext';
-import { pick } from '../i18n/content.mjs';
 import { parseSkillCategories, safeGetItem, safeRemoveItem, safeSetItem } from '../lib/safeStorage.mjs';
 
 const SkillsContext = createContext();
 
 /**
- * Skills for the current page language: on /ar, category titles and skill
- * names use their Arabic text where it is filled in. The admin (English)
- * always gets the raw values, including the `_ar` fields it edits.
+ * Skill and category names stay in English on both / and /ar (owner
+ * direction 2026-12-14: Arabic skill names are not meaningful). The raw
+ * `_ar` fields remain available for the admin editor.
  */
 export const useSkills = () => {
   const context = useContext(SkillsContext);
   if (!context) {
     throw new Error('useSkills must be used within a SkillsProvider');
   }
-  const { lang } = useI18n();
-  return useMemo(() => {
-    if (lang !== 'ar') return context;
-    const skillCategories = {};
-    Object.entries(context.skillCategories || {}).forEach(([key, category]) => {
-      skillCategories[key] = {
-        ...category,
-        title: pick(category, 'title', lang),
-        skills: (category.skills || []).map((skill) => ({ ...skill, name: pick(skill, 'name', lang) })),
-      };
-    });
-    return { ...context, skillCategories };
-  }, [context, lang]);
+  return context;
 };
 
 export const SkillsProvider = ({ children, enabled = true }) => {
