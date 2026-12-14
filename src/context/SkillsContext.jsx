@@ -192,8 +192,10 @@ export const SkillsProvider = ({ children }) => {
           level: skill.level,
           icon: skill.icon,
         });
-        if (result.success) {
+        if (result.success && result.data?.id) {
           newSkillId = result.data.id;
+        } else if (result.success) {
+          return { success: false, error: 'Skill was created without an id; reload and try again.' };
         } else {
           return result;
         }

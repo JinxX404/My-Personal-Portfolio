@@ -212,13 +212,87 @@ const summaryOf = (report) => {
   };
 };
 
+/**
+ * GA pagePath -> storable pathname. GA records whatever page_location
+ * carried, including enhanced-measurement loads this app did not
+ * clean: full URLs, query strings with tokens/emails, encoded or
+ * PII-shaped segments, duplicate slashes, /index.html and other
+ * aliases of one page. Reduce to the canonical pathname only;
+ * email/phone-shaped segments are dropped. Pure.
+ */
+export function cleanGaPathname(value) {
+  let raw = String(value || '').trim();
+  if (!raw || raw === '(not set)') return '/';
+  try {
+    if (/^https?:\/\//i.test(raw)) raw = new URL(raw).pathname;
+  } catch { /* fall through to path cleaning */ }
+  raw = raw.split(/[?#]/)[0];
+  for (let i = 0; i < 3; i += 1) {
+    try { const next = decodeURIComponent(raw); if (next === raw) break; raw = next; } catch { break; }
+  }
+  const segments = raw.replace(/\\/g, '/').split('/')
+    .filter((segment) => segment && segment !== '.' && segment !== '..')
+    .filter((segment) => /^[0-9a-fA-F-]{36}$/.test(segment)
+      || (!/@/.test(segment)
+        && !/^\+?[\d\s().-]{10,}$/.test(segment)
+        && !/\d{10,}/.test(segment.replace(/[\s().-]/g, ''))));
+  let path = `/${segments.join('/')}`.toLowerCase().replace(/(.)\/+$/, '$1') || '/';
+  if (path === '/index.html' || path === '/homepage') path = '/';
+  if (path === '/ar/index.html' || path === '/ar/homepage') path = '/ar';
+  path = path.replace(/^\/case-study-detail\//, '/projects/');
+  return path.slice(0, 300);
+}
+
+/**
+ * GA sessionSourceMedium / referrer label -> display label. A source
+ * can arrive as a full referring URL (profile path included) or carry
+ * an email/phone from a tagged link; keep the host or the plain
+ * source name, never the identifying path/value. Pure.
+ */
+export function cleanGaSource(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '(not set)';
+  // A URL source must be parsed before splitting on '/', or the
+  // scheme slashes shred it ("https:" as the source).
+  const urlMatch = raw.match(/^(https?:\/\/[^\s]+?)(?:\s+\/\s+(.+))?$/i);
+  let source;
+  let medium = '';
+  if (urlMatch) {
+    try { source = new URL(urlMatch[1]).hostname; } catch { source = ''; }
+    medium = urlMatch[2] || '';
+  } else {
+    const [sourcePart, ...mediumParts] = raw.split('/');
+    source = sourcePart.trim();
+    medium = mediumParts.join('/').trim();
+  }
+  source = source.replace(/[\w.+-]+@[^\s/]*/g, '').replace(/[<>"'`\\]/g, '')
+    .replace(/\+?\d[\d\s().-]{8,}\d/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!source) source = '(other)';
+  const cleanMedium = medium.replace(/[\w.+-]+@[^\s/]*/g, '')
+    .replace(/[<>"'`\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return cleanMedium ? `${source} / ${cleanMedium}` : source;
+}
+
 /** Shape the raw runReport responses into the dashboard payload. Pure. */
 const mergePageItems = (items) => {
   // Query/hash/trailing-slash variants of one page are one row; views
   // sum, users take the max (distinct users cannot be summed).
   const merged = new Map();
   for (const item of items) {
-    const label = (String(item.label || '/').split(/[?#]/)[0].replace(/(.)\/+$/, '$1') || '/').toLowerCase();
+    const label = cleanGaPathname(item.label);
+    const existing = merged.get(label);
+    if (existing) {
+      existing.count += item.count;
+      existing.users = Math.max(existing.users || 0, item.users || 0);
+    } else merged.set(label, { ...item, label });
+  }
+  return [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+};
+
+const mergeSourceItems = (items) => {
+  const merged = new Map();
+  for (const item of items) {
+    const label = cleanGaSource(item.label);
     const existing = merged.get(label);
     if (existing) {
       existing.count += item.count;
@@ -264,7 +338,7 @@ export function summarizeGaReports(reports = {}, now = new Date()) {
       });
     })(),
     topPages: mergePageItems(barItems(reports.pages)),
-    topSources: barItems(reports.sources),
+    topSources: mergeSourceItems(barItems(reports.sources)),
     topCountries: barItems(reports.countries),
     devices: barItems(reports.devices),
     totals: {
@@ -275,12 +349,23 @@ export function summarizeGaReports(reports = {}, now = new Date()) {
       devices: summaryOf(reports.last28Days).users || barItems(reports.devices).total || 0,
       truncated: ['pages','sources','countries','devices'].some((k) => (reports[k]?.rowCount || 0) > 250)
         || (reports.events?.rowCount || 0) > 100,
+      // Per-list row counts so the dashboard can name which panels
+      // were capped and by how much (array props do not survive JSON).
+      rowCounts: {
+        topPages: reports.pages?.rowCount ?? null,
+        topSources: reports.sources?.rowCount ?? null,
+        topCountries: reports.countries?.rowCount ?? null,
+        devices: reports.devices?.rowCount ?? null,
+        events: reports.events?.rowCount ?? null,
+      },
     },
     events: (() => {
       const merged = new Map();
       for (const row of reportRows(reports.events)) {
         const label = row.dims[0] || '(not set)';
-        const method = row.dims[1] && row.dims[1] !== '(not set)' ? row.dims[1] : '';
+        const rawMethod = row.dims[1] && row.dims[1] !== '(not set)' ? row.dims[1] : '';
+        const method = /@|\d{10,}/.test(rawMethod.replace(/[\s().-]/g, ''))
+          ? '' : rawMethod.replace(/[<>"'`\\]/g, '').slice(0, 60);
         const key = `${label}\u0000${method}`;
         const existing = merged.get(key);
         if (existing) existing.count += row.metrics[0] || 0;

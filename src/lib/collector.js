@@ -101,9 +101,16 @@ export function sanitizeHref(href) {
     // wa.me/<phone> and api.whatsapp.com/send?phone= embed the number.
     if (url.hostname === 'wa.me' || url.hostname.endsWith('.wa.me') || url.hostname === 'whatsapp.com' || url.hostname.endsWith('.whatsapp.com')) return url.origin;
     if (url.hostname === 'moatazz.site' || url.hostname === 'www.moatazz.site') {
-      return url.pathname.slice(0, 300);
+      // Strip email/phone-shaped segments, mirroring the server's
+      // cleanUrlPath; the raw pathname used to carry them through.
+      return stripPhones(normalizeDigits(url.pathname)
+        .replace(/[\w.+-]+@[^/\s]*/g, ''))
+        .replace(/[\s<>"'`\\]/g, '').slice(0, 300);
     }
-    return `${url.origin}${url.pathname}`.slice(0, 300);
+    // External hrefs/referrers are origin-only (mirrors track.mjs
+    // cleanHref): the path identifies a person/account, the site is
+    // all the dashboard needs.
+    return url.origin;
   } catch {
     return '';
   }
@@ -419,34 +426,57 @@ function flushBatch(batch) {
   const body = JSON.stringify(batch);
   inFlightBatches.push(batch);
   const done = () => { inFlightBatches = inFlightBatches.filter((b) => b !== batch); };
+  const requeue = () => {
+    flushFailures += 1;
+    if (mode === 'active' && generation === collectorGeneration && flushFailures <= 5) {
+      queue = [...batch, ...queue].sort((a,b)=>(a.meta?.client_ts||0)-(b.meta?.client_ts||0)).slice(0, MAX_QUEUE);
+      if (flushTimer) { window.clearTimeout?.(flushTimer); flushTimer = null; }
+      flushTimer = window.setTimeout(() => { flushTimer = null; flushCollector(); },
+        Math.min(30000, 1500 * 2 ** flushFailures));
+    }
+  };
+  const beacon = () => {
+    // Last resort only: sendBeacon reports queueing, not delivery, so
+    // a 503 from track used to look like success and the batch was
+    // lost instead of requeued. fetch+keepalive is primary because it
+    // survives pagehide AND surfaces the response status.
+    try {
+      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+        return navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }));
+      }
+    } catch { /* fall through */ }
+    return false;
+  };
   try {
-    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-      try {
-        const blob = new Blob([body], { type: 'application/json' });
-        if (navigator.sendBeacon(ENDPOINT, blob)) { done(); flushFailures = 0; return; }
-      } catch { /* fall through to fetch */ }
+    if (typeof fetch !== 'function') {
+      if (beacon()) flushFailures = 0; else requeue();
+      done();
+      return;
     }
     fetch(ENDPOINT, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body,
-      keepalive: true,
+      // keepalive bodies are capped (~64KB); an oversized batch sent
+      // with keepalive rejects outright, so only small batches use it.
+      keepalive: body.length <= 60000,
     }).then((res) => {
       done();
       if (res.status >= 400 && res.status < 500) return; // poison batch: drop
-      if (!res.ok) throw new Error('track failed');
+      if (!res.ok) { requeue(); return; } // 5xx: server asked to retry later
       flushFailures = 0;
     }).catch(() => {
       done();
-      flushFailures += 1;
-      if (mode === 'active' && generation === collectorGeneration && flushFailures <= 5) {
-        queue = [...batch, ...queue].sort((a,b)=>(a.meta?.client_ts||0)-(b.meta?.client_ts||0)).slice(0, MAX_QUEUE);
-        if (flushTimer) { window.clearTimeout?.(flushTimer); flushTimer = null; }
-        flushTimer = window.setTimeout(() => { flushTimer = null; flushCollector(); },
-          Math.min(30000, 1500 * 2 ** flushFailures));
-      }
+      // Network-level failure (offline, unload race): one beacon
+      // attempt before requeueing. If the fetch actually landed, the
+      // duplicate carries the same event_ids and aggregation dedupes.
+      if (beacon()) { flushFailures = 0; return; }
+      requeue();
     });
-  } catch { done(); }
+  } catch {
+    done();
+    if (!beacon()) requeue();
+  }
 }
 
 /** Send every queued batch now (active mode only). Returns events sent. */

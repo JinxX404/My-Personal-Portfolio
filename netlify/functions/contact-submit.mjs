@@ -37,7 +37,10 @@ function clean(value, max) {
   const wellFormed = typeof value.toWellFormed === 'function' ? value.toWellFormed() : value;
   const trimmed = wellFormed.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
   if (!trimmed) return null;
-  return trimmed.slice(0, max);
+  // Slice can split a surrogate pair at the cap; re-well-form so the
+  // insert never carries a lone surrogate Postgres would reject.
+  const capped = trimmed.slice(0, max);
+  return typeof capped.toWellFormed === 'function' ? capped.toWellFormed() : capped.replace(/[\ud800-\udbff]$/, '');
 }
 export { clean as cleanContactField };
 

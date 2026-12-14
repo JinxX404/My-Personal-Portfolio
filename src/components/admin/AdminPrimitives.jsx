@@ -53,6 +53,12 @@ export const StatusMark = ({ tone = 'muted', label }) => {
 
 export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide = false }) => {
   const sheetRef = useRef(null);
+  // Callers pass inline onClose arrows (new identity every render). Keep the
+  // latest in a ref so the focus-trap effect below depends only on isOpen:
+  // depending on onClose re-ran it on every keystroke in a Sheet form,
+  // stealing focus back to the Close button (#138 regression).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!isOpen) return undefined;
     const previouslyFocused = document.activeElement;
@@ -62,7 +68,7 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
     // Move focus inside the modal, keep Tab inside it, restore on close.
     (focusables()[0] || sheetRef.current)?.focus();
     const onKey = (event) => {
-      if (event.key === 'Escape') { onClose?.(); return; }
+      if (event.key === 'Escape') { onCloseRef.current?.(); return; }
       if (event.key !== 'Tab') return;
       const items = focusables();
       if (!items.length) { event.preventDefault(); return; }
@@ -82,7 +88,7 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
       document.removeEventListener('keydown', onKey);
       if (previouslyFocused?.isConnected) previouslyFocused.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

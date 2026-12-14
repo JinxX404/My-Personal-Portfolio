@@ -201,3 +201,11 @@ test('junk prefixes do not inherit a real page meta (#127)', () => {
   assert.equal(resolveRouteMeta('/admin/projects').page, 'meta.admin.page');
   assert.equal(resolveRouteMeta('/projects/abc').page, 'meta.project.page');
 });
+
+test('/index.html is home meta with root canonical; case-study uppercase uuid lowercases', () => {
+  assert.equal(resolveRouteMeta('/index.html').isHome, true);
+  assert.equal(resolveRouteMeta('/index.html').noindex, undefined);
+  assert.equal(canonicalUrl('/index.html'), 'https://moatazz.site/');
+  const id = 'B15D7E3B-A77B-4E2B-9A1B-1234567890AB';
+  assert.equal(canonicalUrl(`/case-study-detail/${id}`), `https://moatazz.site/projects/${id.toLowerCase()}`);
+});

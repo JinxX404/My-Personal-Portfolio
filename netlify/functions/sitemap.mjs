@@ -159,7 +159,11 @@ export default async (request) => {
       'content-security-policy': "default-src 'none'; sandbox",
     },
   });
-  sitemapCache = { at: Date.now(), response: response.clone() };
+  // Never cache a degraded answer (Supabase down => static pages only)
+  // in memory; the next crawler hit should retry the real query.
+  if (projects.length > 0 || settingsRows.length > 0) {
+    sitemapCache = { at: Date.now(), response: response.clone() };
+  }
   return response;
 };
 

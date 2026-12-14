@@ -125,10 +125,39 @@ function duplicateCvServerRows(list) {
   );
   const duplicates = new Set();
   const usedClients = new Set();
+  // Pairing must not merge two different people who downloaded within
+  // the same 2 minutes: language and device (type/browser/os) have to
+  // agree when both rows carry them. Brave client rows read as Chrome
+  // server-side (same UA), so that pair is compatible. A shared
+  // visitor_id is identity, not coincidence, and pairs regardless.
+  const langOf = (row) => {
+    const lang = String(row.lang || row.meta?.language || '').toLowerCase();
+    return lang === 'ar' || lang === 'en' ? lang : '';
+  };
+  const deviceField = (row, field) => String(row.device?.[field] || '').toLowerCase();
+  const compatible = (client, server) => {
+    if (client.visitor_id && client.visitor_id === server.visitor_id) return true;
+    const [clientLang, serverLang] = [langOf(client), langOf(server)];
+    if (clientLang && serverLang && clientLang !== serverLang) return false;
+    for (const field of ['type', 'browser', 'os']) {
+      const [a, b] = [deviceField(client, field), deviceField(server, field)];
+      if (!a || !b || a === b) continue;
+      if (field === 'browser' && [a, b].sort().join('|') === 'brave|chrome') continue;
+      return false;
+    }
+    return true;
+  };
   for (const server of serverRows) {
     const serverTime = effectiveTime(server);
-    const match = clientRows.find((client) => !usedClients.has(client)
-      && Math.abs(effectiveTime(client) - serverTime) <= 120000);
+    // Closest compatible client wins, not the first in list order
+    // (the dashboard fetches newest-first, so first != nearest).
+    let match = null;
+    let matchDelta = Infinity;
+    for (const client of clientRows) {
+      if (usedClients.has(client) || !compatible(client, server)) continue;
+      const delta = Math.abs(effectiveTime(client) - serverTime);
+      if (delta <= 120000 && delta < matchDelta) { match = client; matchDelta = delta; }
+    }
     if (match) {
       usedClients.add(match);
       duplicates.add(server);
@@ -343,7 +372,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   days = Number.isFinite(days) && days > 0 ? Math.trunc(days) : 0;
   now = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   const seenEventIds = new Set();
-  const list = (Array.isArray(rows) ? rows : []).filter((row) => {
+  const dedupedByEventId = (Array.isArray(rows) ? rows : []).filter((row) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
     const eventId = row.meta?.event_id;
     if (typeof eventId === 'string' && eventId) {
@@ -352,7 +381,13 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
     return true;
   });
-  const cvDuplicates = duplicateCvServerRows(list);
+  const cvDuplicates = duplicateCvServerRows(dedupedByEventId);
+  // A paired /cv server row is the same download as its client row, so
+  // it leaves EVERY aggregate, not just the CV count: keeping it
+  // inflated the session/visitor denominators (bounce, views/session,
+  // channel sessions, device shares, per-day visitors) with a phantom
+  // hash visitor who never viewed a page.
+  const list = dedupedByEventId.filter((row) => !cvDuplicates.has(row));
   const views = list.filter((r) => r.event_type === 'page_view');
   const clicks = list.filter((r) => r.event_type === 'click');
 
@@ -498,7 +533,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       }
     }
     if (row.event_type === 'custom' && row.event_name === 'generate_lead') s.leads += 1;
-    if (isCvDownload(row) && !cvDuplicates.has(row)) s.cvDownloads += 1;
+    if (isCvDownload(row)) s.cvDownloads += 1;
     if (isContactClick(row)) s.contactClicks += 1;
     if (String(row.created_at) < String(s.first)) s.first = row.created_at;
     if (String(row.created_at) > String(s.last)) s.last = row.created_at;
@@ -594,7 +629,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     ? Math.round(engagementSamples % 2
       ? engagementValues[(engagementSamples - 1) / 2]
       : (engagementValues[engagementSamples / 2 - 1] + engagementValues[engagementSamples / 2]) / 2)
-    : 0;
+    : null; // no samples is unknown, not 0ms (avgEngagementMs is null too)
 
   // Scroll depth: scroll_depth fires per threshold crossed and
   // page_engagement carries the final max, so take the max per
@@ -789,24 +824,34 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       ...funnelSessions.started, ...funnelSessions.attempted, ...funnelSessions.sent,
     ]),
   };
-  const funnelStep = (key, label, previousNested, previousRaw) => ({
-    key,
-    label,
-    sessions: nestedSessions[key].size,
-    events: funnelCounts[key],
-    // Conversion from the previous step; null when the previous step has
-    // no recorded sessions at all (e.g. leads from before form_start
-    // shipped — a nested 100% there would be invented). Nested steps
-    // keep the rate at or under 100%; clamped regardless.
-    rateFromPrevious: previousRaw > 0 && previousNested > 0
-      ? Math.min(100, rate(nestedSessions[key].size, previousNested))
-      : null,
-  });
+  // Rate is a cohort rate over the previous step's RECORDED sessions:
+  // of the sessions seen starting, how many were seen attempting (or
+  // sending, which implies an attempt)? The old nested/nested rate
+  // invented conversions: a lead-only session inflated both nested
+  // steps, so attempted could read 50-100% with zero attempt events,
+  // and a disjoint started session diluted a real attempt. Null when
+  // the previous step recorded nobody (e.g. leads from before
+  // form_start shipped — any rate there would be invented).
+  const funnelStep = (key, label, previousRawSessions) => {
+    const reached = nestedSessions[key];
+    const cohort = previousRawSessions
+      ? [...previousRawSessions].filter((session) => reached.has(session)).length
+      : 0;
+    return {
+      key,
+      label,
+      sessions: nestedSessions[key].size,
+      events: funnelCounts[key],
+      rateFromPrevious: previousRawSessions?.size
+        ? Math.min(100, rate(cohort, previousRawSessions.size))
+        : null,
+    };
+  };
   const contactFunnel = {
     steps: [
-      funnelStep('started', 'Form started', 0, 0),
-      funnelStep('attempted', 'Submit attempted', nestedSessions.started.size, funnelSessions.started.size),
-      funnelStep('sent', 'Message sent (lead)', nestedSessions.attempted.size, funnelSessions.attempted.size),
+      funnelStep('started', 'Form started', null),
+      funnelStep('attempted', 'Submit attempted', funnelSessions.started),
+      funnelStep('sent', 'Message sent (lead)', funnelSessions.attempted),
     ],
     validationFailed: { sessions: funnelSessions.validationFailed.size, events: funnelCounts.validationFailed },
     submitFailed: { sessions: funnelSessions.submitFailed.size, events: funnelCounts.submitFailed },
@@ -851,6 +896,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     contactFunnel,
     utmTerms: topCountsDistinct(list, (r) => r.utm?.utm_term, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
     utmContents: topCountsDistinct(list, (r) => r.utm?.utm_content, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
+    recentSessionsTotal: sessionList.length,
     recentSessions: sessionList
       .sort((a, b) => String(b.last).localeCompare(String(a.last)))
       .slice(0, 100)
@@ -864,7 +910,8 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     sessions: sessions.size,
     pageViews: views.length,
     clicks: clicks.length,
-    cvDownloads: list.filter((r) => isCvDownload(r) && !cvDuplicates.has(r)).length,
+    cvDownloads: list.filter((r) => isCvDownload(r)).length,
+    cvDuplicateDownloads: cvDuplicates.size,
     contactClicks: list.filter(isContactClick).length,
     leads: list.filter((r) => r.event_type === 'custom' && r.event_name === 'generate_lead').length,
     perDay,

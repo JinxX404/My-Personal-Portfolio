@@ -451,7 +451,7 @@ test('round4: ga-history service-account fuzz, events failure, refresh bypass', 
 test('round4: 30-minute session boundary is exact', async () => {
   const { collectCustomEvent, collectPageView, flushCollector, prepareCollector, startCollector } =
     await import('./collector.js');
-  const previous = { window: globalThis.window, document: globalThis.document, navigator: globalThis.navigator, dateNow: Date.now };
+  const previous = { window: globalThis.window, document: globalThis.document, navigator: globalThis.navigator, fetch: globalThis.fetch, dateNow: Date.now };
   let now = 1_700_000_000_000;
   Date.now = () => now;
   const store = new Map();
@@ -473,6 +473,10 @@ test('round4: 30-minute session boundary is exact', async () => {
     userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/120',
     sendBeacon: (url, blob) => { beacons.push(blob); return true; },
   });
+  globalThis.fetch = async (url, options) => {
+    beacons.push(new Blob([options.body]));
+    return { ok: true, status: 204 };
+  };
   const sent = async () => {
     const events = [];
     for (const blob of beacons.splice(0)) events.push(...JSON.parse(await blob.text()));
@@ -512,6 +516,7 @@ test('round4: 30-minute session boundary is exact', async () => {
     assert.equal(rotated.visitor_id, first.visitor_id, 'visitor survives session rotation');
   } finally {
     Date.now = previous.dateNow;
+    globalThis.fetch = previous.fetch;
     for (const key of ['window', 'document', 'navigator']) {
       if (previous[key] === undefined) delete globalThis[key];
       else setGlobal(key, previous[key]);

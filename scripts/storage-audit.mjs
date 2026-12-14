@@ -70,7 +70,9 @@ async function loadRows(base, key, table) {
   // exactly how live files get listed (and deleted) as unreferenced.
   const rows = [];
   for (let from = 0; ; from += PAGE_SIZE) {
-    const response = await fetch(`${base}/rest/v1/${table}?select=*`, {
+    // order=id: Range paging without a stable order can repeat or skip
+    // rows between pages, truncating the reference set.
+    const response = await fetch(`${base}/rest/v1/${table}?select=*&order=id`, {
       headers: {
         apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json',
         Range: `${from}-${from + PAGE_SIZE - 1}`,

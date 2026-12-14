@@ -13,3 +13,8 @@ test('#149 contact/Turnstile/405/content-type hardening present',()=>{
  assert.match(c,/toWellFormed/); assert.match(c,/success !== true/); assert.match(c,/Allow: 'POST'/); assert.match(c,/415/);
  assert.match(read('public/_redirects'),/\/ar\/sitemap\.xml \/sitemap\.xml 301/);
 });
+import { cleanContactField } from '../../netlify/functions/contact-submit.mjs';
+test('#149 contact cap never splits a surrogate pair',()=>{
+ const capped=cleanContactField('a'.repeat(4999)+'\u{1F600}'+'b'.repeat(10),5000);
+ assert.equal(capped.isWellFormed(),true);
+});

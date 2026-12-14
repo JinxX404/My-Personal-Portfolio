@@ -478,7 +478,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     headers: { 'user-agent': 'TestBrowser/1.0', 'accept-language': 'ar-EG' },
   });
 
-  // Payload: anonymous daily client_id, no personal data, cv_link method.
+  // Payload: stable anonymous client_id, no personal data, cv_link method.
   const payload = cvDownloadPayload(request, new Date('2026-12-12T10:00:00Z'));
   assert.match(payload.client_id, /^\d+\.\d+$/);
   assert.equal(payload.timestamp_micros, Date.parse('2026-12-12T10:00:00Z') * 1000);
@@ -496,13 +496,19 @@ test('/cv visits ping GA server-side only when configured, and never block the r
   // Realtime surfacing) can silently ignore it.
   assert.equal(typeof payload.events[0].params.session_id, 'string', 'session_id is a string');
   assert.match(payload.events[0].params.session_id, /^\d+$/, 'session_id is epoch-seconds shaped');
+  // session_id is the epoch-seconds start of the 30-minute bucket.
+  assert.equal(payload.events[0].params.session_id, String(Date.parse('2026-12-12T10:00:00Z') / 1000));
   assert.equal(
-    cvDownloadPayload(request, new Date('2026-12-12T23:00:00Z')).events[0].params.session_id,
+    cvDownloadPayload(request, new Date('2026-12-12T10:29:59Z')).events[0].params.session_id,
     payload.events[0].params.session_id,
-    'same visitor, same day, same session_id',
+    'same 30-minute bucket, same session_id',
   );
-  assert.equal(cvDownloadPayload(request, new Date('2026-12-12T23:00:00Z')).client_id, payload.client_id, 'same visitor, same day, same id');
-  assert.notEqual(cvDownloadPayload(request, new Date('2026-12-13T10:00:00Z')).client_id, payload.client_id, 'the id rotates daily');
+  assert.notEqual(
+    cvDownloadPayload(request, new Date('2026-12-12T10:30:00Z')).events[0].params.session_id,
+    payload.events[0].params.session_id,
+    'next bucket, new session_id',
+  );
+  assert.equal(cvDownloadPayload(request, new Date('2026-12-13T10:00:00Z')).client_id, payload.client_id, 'identity is stable across days, no daily rotation');
   assert.ok(!JSON.stringify(payload).includes('TestBrowser'), 'no raw user-agent in the payload');
 
   const previousFetch = globalThis.fetch;
