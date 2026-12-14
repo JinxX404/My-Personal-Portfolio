@@ -6,7 +6,7 @@ import { pick } from 'i18n/content.mjs';
 import { contactRows } from 'lib/styleD.mjs';
 import { trackContactRow } from 'lib/analytics.js';
 import BidiText from './BidiText';
-import { useContactPanel } from './ContactPanel';
+import CtaPair from './CtaPair';
 
 const ROW_ICONS = {
   email: Mail,
@@ -26,7 +26,6 @@ const AVAILABILITY_KEYS = {
 const ContactSection = ({ numbered = true, num = '06' }) => {
   const { settings, socialLinks } = usePortfolioSettings();
   const { t, lang } = useI18n();
-  const openContact = useContactPanel();
   const profile = settings?.profile || {};
   const headline = String(pick(profile, 'contact_headline', lang) || '').trim() || t('d.emailLead');
   const availability = profile?.availability && AVAILABILITY_KEYS[profile.availability] ? profile.availability : null;
@@ -34,7 +33,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
     email: t('d.email'),
     phone: t('d.phone'),
     cv: t('d.cv'),
-  }, lang);
+  }, lang).filter((row) => row.key !== 'whatsapp');
 
   return (
     <section className={`d-sec d-ct${numbered ? '' : ' d-page'}`} id={numbered ? 'contact' : undefined}>
@@ -77,7 +76,7 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
             })}
           </ul>
         )}
-        <button type="button" className="d-send" onClick={openContact}>{t('d.sendMessage')}</button>
+        <CtaPair location="contact" />
       </div>
     </section>
   );
