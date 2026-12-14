@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { buildPreview, renderHeadTags } from './linkPreview.mjs';
 import { projectTitle } from './styleD.mjs';
 const read=(f)=>readFileSync(new URL('../../'+f,import.meta.url),'utf8');
-test('#148 title_ar, privacy footer, contact aria, rAF gating',()=>{
+test('#148 title_ar, no privacy footer, contact aria, rAF gating',()=>{
  assert.equal(projectTitle({title:'Blog',title_ar:'مدونة'},'ar'),'مدونة');
- assert.match(read('src/components/Layout.jsx'),/d-foot[\s\S]{0,120}nav\.privacy/);
+ assert.doesNotMatch(read('src/components/Layout.jsx'),/d-foot|nav\.privacy/);
  assert.match(read('src/components/style-d/ContactPanel.jsx'),/aria-describedby/);
  assert.match(read('src/components/style-d/useStyleMotion.js'),/needsLoop/);
 });

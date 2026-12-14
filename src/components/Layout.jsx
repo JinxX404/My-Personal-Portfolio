@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
 import { ContactProvider } from 'components/style-d/ContactPanel';
+import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
@@ -41,7 +42,7 @@ const Layout = ({ children }) => {
   const location = useLocation();
   const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
   const pageMeta = usePageMetaOverride();
-  const { t, lang, lp } = useI18n();
+  const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
   const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : t(routeMeta.page));
   const pageDescription = pageMeta?.override?.description || t(routeMeta.description);
@@ -68,8 +69,8 @@ const Layout = ({ children }) => {
   // unknown (defaults say off): that is settled-unknown, so pending
   // events are dropped rather than held or guessed at. With cached
   // settings the switch is known even if the fresh fetch fails.
-  const settingsKnown = settingsReady; // fallback defaults are safe to render/collect on
-  const settingsSettledUnknown = false;
+  const settingsKnown = settingsReady && !(settingsError && !hasCachedSettings);
+  const settingsSettledUnknown = settingsReady && Boolean(settingsError) && !hasCachedSettings;
   // Revocation only bites while the owner requires consent: with the
   // owner switch off analytics is always on, whatever is stored.
   const analyticsAllowed = settingsKnown; // analytics always on (owner removed consent UI)
@@ -406,15 +407,18 @@ const Layout = ({ children }) => {
             {t('layout.skip')}
           </a>
           <PublicChrome />
-          {/* Settings fetch failed: cached/bundled defaults stay on screen
-              and the context retries silently — visitors never see an
-              error banner for a transient backend hiccup. */}
+          {settingsError && (
+            <div className="d-wrap">
+              <LoadError
+                title={t('layout.settingsError')}
+                message={settingsError}
+                onRetry={loadSettings}
+              />
+            </div>
+          )}
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
-          <footer className="d-foot">
-            <Link to={lp('/privacy')}>{t('nav.privacy')}</Link>
-          </footer>
           </ContactProvider>
         </div>
       )}

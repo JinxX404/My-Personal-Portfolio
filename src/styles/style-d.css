@@ -757,12 +757,12 @@ html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, -
   .d-cta-arrow { width: auto; height: auto; background: none; color: inherit; }
   .d-cta-primary:hover .d-cta-arrow { transform: translate(2px, 0); }
   html[dir="rtl"] .d-cta-primary:hover .d-cta-arrow { transform: translate(-2px, 0); }
-  /* Desktop split: contact rows right, hairline divider between. */
-  .d-ct .d-clinks { border-top: 0; border-inline-start: 1px solid var(--line); padding-inline-start: 40px; }
-}
-.d-hero-cta { margin-top: 30px; }
-@media (min-width: 901px) {
-  .d-hero.hero-11 .d-hero-cta { max-width: 42em; margin: -36px auto 72px; padding: 0 32px; width: 100%; box-sizing: border-box; }
+  /* Desktop: headline + CTA on top, contact rows stretched full
+     width below them, taller rows taking the whole section. */
+  .d-ct .body { grid-template-columns: 1fr; gap: 36px; }
+  .d-ct .d-clinks { width: 100%; }
+  .d-ct .d-clinks a { padding-top: 24px; padding-bottom: 24px; font-size: 20px; }
+  .d-ct .d-clinks a::after { top: 26px; }
 }
 .d-project-cta { border-top: 2px solid var(--ink); padding: 36px 0 44px; margin-top: 12px; }
 .d-project-cta h2 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.08; font-weight: 850; letter-spacing: -.02em; }
@@ -1426,5 +1426,3 @@ html:not([lang="ar"]) .d-hero.hero-11 .d-big {
 
 /* 44px touch targets (#138); header block padding shrank to compensate. */
 .d-top a, .d-top button { min-height: 44px; display: inline-flex; align-items: center; }
-.d-foot { padding: 24px; border-top: 1px solid var(--line, currentColor); font-size: 13px; }
-.d-foot a { min-height: 24px; display: inline-flex; align-items: center; }
