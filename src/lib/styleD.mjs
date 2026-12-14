@@ -456,8 +456,6 @@ export function contactRows(profile, social, labels, lang = 'en') {
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
   const github = safeHref(social?.github);
   if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
-  const leetcode = safeHref(social?.leetcode);
-  if (leetcode) rows.push({ key: 'leetcode', label: 'LeetCode', href: leetcode });
   const phone = phoneLink(profile?.phone);
   if (phone) rows.push({ key: 'phone', label: labels.phone, href: phone.href, value: phone.display });
   const whatsapp = whatsappUrl(profile?.whatsapp || '');
@@ -475,8 +473,6 @@ export function sideLinks(profile, social, labels) {
   if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
   const linkedin = safeHref(social?.linkedin);
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
-  const leetcode = safeHref(social?.leetcode);
-  if (leetcode) rows.push({ key: 'leetcode', label: 'LeetCode', href: leetcode });
   const email = String(profile?.email || '').trim();
   if (email && email.includes('@')) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   const cv = safeHref(profile?.cv_url || profile?.resume_url);

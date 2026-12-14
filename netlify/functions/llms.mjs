@@ -70,7 +70,6 @@ ${projectLines('ar')}
 
 - GitHub: https://github.com/JinxX404
 - LinkedIn: https://www.linkedin.com/in/moatazxi/
-- LeetCode: https://leetcode.com/u/JinxX404/
 
 ## نبذة (Arabic)
 

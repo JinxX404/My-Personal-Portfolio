@@ -131,6 +131,12 @@ test('person json-ld names the person in Arabic and lists skills, education and 
     { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
   ]);
   assert.deepEqual(person.homeLocation, { '@type': 'Place', name: 'Assiut, Egypt' });
+  const withSocials = personJsonLd({ full_name: 'Moataz Mohammed' }, {
+    github: 'https://github.com/JinxX404',
+    leetcode: 'https://leetcode.com/u/JinxX404/',
+    coding: 'https://www.leetcode.com/u/JinxX404/',
+  })['@graph'][0];
+  assert.deepEqual(withSocials.sameAs, ['https://github.com/JinxX404']);
 });
 
 test('project json-ld inlines the author and adds image, dates, keywords, breadcrumbs', () => {

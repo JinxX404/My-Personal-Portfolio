@@ -45,7 +45,6 @@ const defaultSettings = {
   },
   social_links: {
     github: '',
-    leetcode: '',
     linkedin: '',
     email: '',
   },

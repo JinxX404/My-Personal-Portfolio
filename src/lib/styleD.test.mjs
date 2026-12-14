@@ -39,6 +39,7 @@ import {
   htmlStatus,
   shouldServeNotFound,
   tocScrollTop,
+  sideLinks,
   sideSlogan,
   splitDisplayName,
   splitTimeline,
@@ -141,7 +142,7 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
 
   const withPhone = contactRows(
     { email: 'me@example.com', phone: '+20 10 4567 8210', whatsapp: '+20 10 4567 8210', cv_url: 'https://cdn.example.com/cv.pdf' },
-    { linkedin: 'https://linkedin.com/in/example', github: 'https://github.com/example' },
+    { linkedin: 'https://linkedin.com/in/example', github: 'https://github.com/example', leetcode: 'https://leetcode.com/u/example/' },
     { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
   );
   assert.deepEqual(withPhone.map((row) => row.key), ['email', 'cv', 'linkedin', 'github', 'phone', 'whatsapp']);
@@ -155,6 +156,13 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
     'ar',
   );
   assert.equal(arabic.find((row) => row.key === 'whatsapp').label, 'واتساب');
+  // A stale stored LeetCode link never renders in contact or side links.
+  const side = sideLinks(
+    { email: 'me@example.com' },
+    { github: 'https://github.com/example', linkedin: 'https://linkedin.com/in/example', leetcode: 'https://leetcode.com/u/example/' },
+    { email: 'Email', cv: 'CV' },
+  );
+  assert.deepEqual(side.map((row) => row.key), ['github', 'linkedin', 'email']);
 });
 
 test('project titles and training names stay on the English field', () => {
