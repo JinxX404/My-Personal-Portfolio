@@ -10,7 +10,6 @@ import { variantUrlFor } from 'lib/imageVariants.mjs';
 import variantManifest from 'data/image-variants.json';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
-import LoadError from 'components/ui/LoadError';
 
 const WorkBlock = ({ num = '01' }) => {
   const { projects, error, loading, loadProjects } = useProjects();
@@ -32,7 +31,7 @@ const WorkBlock = ({ num = '01' }) => {
         {total > 0 && <Link to={lp('/projects')}>{t('d.allCount', { n: total })}</Link>}
       </div>
       {error && total === 0 && !loading && (
-        <LoadError onRetry={() => loadProjects()} />
+        <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
       )}
       <div className="d-pl pl">
         {list.map((project, index) => {

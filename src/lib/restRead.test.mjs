@@ -189,3 +189,21 @@ test('reads carry an abort signal so a hung connection times out', async () => {
   await readRows('projects', { select: 'id' });
   assert.ok(seenSignal instanceof AbortSignal);
 });
+
+test('transient timeout retries silently with backoff instead of erroring', async () => {
+  let calls = 0;
+  const reader = createRestReader({
+    url: 'https://x.supabase.co', anonKey: 'anon',
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls < 3) throw new Error('signal timed out');
+      return { ok: true, status: 200, json: async () => [{ id: 1 }], headers: { get: () => null } };
+    },
+    getStoredToken: () => '', refreshToken: async () => '',
+    retryDelayMs: 1, sleep: async () => {},
+  });
+  const { data, error } = await reader.readRows('projects', { select: '*' });
+  assert.equal(calls, 3);
+  assert.equal(error, null);
+  assert.equal(data.length, 1);
+});
