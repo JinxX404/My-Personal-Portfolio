@@ -37,7 +37,9 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
     const timeout = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
     const embedModel = env('GEMINI_EMBED_MODEL') || 'gemini-embedding-001';
-    const model = env('GEMINI_MODEL') || 'gemini-2.5-flash';
+    // gemini-2.5-flash is closed to new projects (404 "no longer available
+    // to new users", Dec 2026); default to its replacement, fall back once.
+    const models = [...new Set([env('GEMINI_MODEL') || 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'])];
 
     let chunks = [];
     try {
@@ -58,8 +60,10 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       const rows = await mr.json();
       if (!Array.isArray(rows)) throw new Error('match shape');
       chunks = rows.filter((c) => Number.isFinite(c?.similarity) && c.similarity >= MIN_SIMILARITY && typeof c.title === 'string' && typeof c.content === 'string');
-    } catch {
-      return json(502, { error: lang === 'ar' ? 'حصلت مشكلة. جرّب تاني أو كلّم معتز واتساب.' : 'Something went wrong. Try again or WhatsApp Moataz.' });
+    } catch (e) {
+      // 200, not 502: Cloudflare replaces origin 502 bodies with plain
+      // "error code: 502", which breaks the chat UI's JSON parse.
+      return json(200, { answer: lang === 'ar' ? 'حصلت مشكلة. جرّب تاني أو كلّم معتز واتساب.' : 'Something went wrong. Try again or WhatsApp Moataz.', citations: [], answered: false, stage: String(e?.message || 'retrieve').slice(0, 40) });
     }
 
     const log = (answered) => fetchImpl(`${supabaseUrl}/rest/v1/rag_questions`, {
@@ -70,23 +74,27 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
 
     if (!chunks.length) { await log(false); return json(200, { answer: refuseText(lang), citations: [], answered: false }); }
 
-    try {
-      const gr = await fetchImpl(`${GEMINI}/${model}:generateContent`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: groundedPrompt({ question, chunks, lang }) }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 500 },
-        }),
-        signal: timeout(20000),
-      });
-      if (!gr.ok) throw new Error(`generate ${gr.status}`);
-      const answer = (await gr.json())?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim().slice(0, 2000);
-      if (!answer) throw new Error('empty answer');
-      await log(true);
-      return json(200, { answer, citations: citationsFrom(chunks), answered: true });
-    } catch {
-      return json(502, { error: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية.' : 'Assistant is busy right now. Try again shortly.' });
+    let lastErr = 'generate';
+    for (const model of models) {
+      try {
+        const gr = await fetchImpl(`${GEMINI}/${model}:generateContent`, {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: groundedPrompt({ question, chunks, lang }) }] }],
+            // No sampling params: Gemini 3 models reject temperature etc.
+            generationConfig: { maxOutputTokens: 800 },
+          }),
+          signal: timeout(20000),
+        });
+        if (!gr.ok) throw new Error(`generate ${gr.status}`);
+        const answer = (await gr.json())?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim().slice(0, 2000);
+        if (!answer) throw new Error('empty answer');
+        await log(true);
+        return json(200, { answer, citations: citationsFrom(chunks), answered: true });
+      } catch (e) { lastErr = String(e?.message || 'generate').slice(0, 40); }
     }
+    await log(false);
+    return json(200, { answer: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية أو كلّم معتز واتساب.' : 'Assistant is busy right now. Try again shortly or WhatsApp Moataz.', citations: [], answered: false, stage: lastErr });
   };
 }
 export default createHandler();

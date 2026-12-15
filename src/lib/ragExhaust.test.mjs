@@ -129,16 +129,35 @@ test('handler 503 missing key/service/url, AR message, no upstream call', async 
   const res = await createHandler({ fetchImpl: mock({ calls }), env: () => '' })(req({ question: 'مهاراته؟' }), ip());
   assert.equal(res.status, 503); assert.match((await res.json()).error, /واتساب/); assert.equal(calls.length, 0);
 });
-test('handler upstream failures: embed/match/generate 502, no leak', async () => {
+test('handler upstream failures: 200 fallback (CF masks 502), no leak', async () => {
   for (const o of [{ embedStatus: 429 }, { matchStatus: 500 }, { genStatus: 503 }, { answer: '' }]) {
     const res = await createHandler({ fetchImpl: mock(o), env })(req({ question: 'Skills?' }), ip());
-    assert.equal(res.status, 502, JSON.stringify(o));
-    const t = await res.text(); assert.ok(!t.includes('429') && !t.includes('supabase.co'));
+    assert.equal(res.status, 200, JSON.stringify(o));
+    const body = await res.json();
+    assert.equal(body.answered, false); assert.match(body.answer, /WhatsApp|Try again/);
+    assert.ok(!JSON.stringify(body).includes('supabase.co'));
   }
 });
 test('handler bad embedding shape rejected', async () => {
   const fetchImpl = async () => Response.json({ embedding: { values: [0.1, 0.2] } });
-  assert.equal((await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), ip())).status, 502);
+  const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), ip());
+  assert.equal(res.status, 200); assert.equal((await res.json()).answered, false);
+});
+test('handler generate falls back when primary model 404s (2.5-flash closure)', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push(url);
+    if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
+    if (url.includes('match_rag_chunks')) return Response.json([chunk()]);
+    if (url.includes('gemini-3.5-flash-lite')) return Response.json({ error: { message: 'no longer available' } }, { status: 404 });
+    if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'Fallback answer [1].' }] } }] });
+    return Response.json({}, { status: 201 });
+  };
+  const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), ip());
+  const body = await res.json();
+  assert.equal(body.answered, true); assert.match(body.answer, /Fallback/);
+  assert.ok(calls.some((u) => u.includes('gemini-2.5-flash-lite:generateContent')));
+  assert.ok(!calls.some((u) => u.includes('gemini-2.5-flash:')));
 });
 test('handler rate limit: 10/min/IP then 429, other IP ok, window resets', async () => {
   let now = 1000000;
