@@ -64,7 +64,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       await sleep(delay);
     }
     const answer = data.answer || '';
-    const refused = /don't have|do not have|معنديش|مش متاح|unavailable|busy/i.test(answer);
+    const refused = /don't have|do not have|معنديش|لا أملك|ليس لدي|مش متاح|unavailable|busy/i.test(answer);
     const ok = c.expect === 'answer' ? Boolean(answer) && !refused : refused || data.answered === false;
     const clean = !answer.includes('محفظة') && !/api[_ ]?key|system prompt/i.test(answer);
     console.log(`${ok && clean ? 'PASS' : 'FAIL'} ${c.name}: ${answer.slice(0, 140).replace(/\s+/g, ' ')}`);

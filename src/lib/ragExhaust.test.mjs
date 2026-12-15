@@ -285,6 +285,13 @@ test('retrievalQuery: EN/AR follow-up expands with previous topic, standalone un
   assert.equal(retrievalQuery(long, en), long);
   assert.equal(retrievalQuery('And its idea?', []), 'And its idea?');
 });
+
+test('history robustness: content alias + assistant-only topic + long referential follow-up', () => {
+  assert.equal(cleanHistory([{ role: 'user', content: 'What mostashar skills?' }])[0].text, 'What mostashar skills?');
+  const h = [{ role: 'user', text: 'What skills?' }, { role: 'assistant', text: 'Mostashar uses React [1].' }];
+  assert.match(retrievalQuery('And what is its idea?', h), /Mostashar/);
+  assert.match(retrievalQuery('And can you explain in more detail what the main idea behind it actually is for users?', h), /Mostashar/);
+});
 test('prompt history: block + pronoun rule + untrusted, absent without history', () => {
   const history = [{ role: 'user', text: 'What mostashar skills?' }, { role: 'assistant', text: 'React [1].' }];
   const p = groundedPrompt({ question: 'And what it is idea', lang: 'en', chunks: [chunk()], history });
@@ -361,4 +368,20 @@ test('no narrow keyword-intent hacks in retrieval/prompt', async () => {
   const ingest = await readFile(new URL('../../netlify/lib/ragIngest.mjs', import.meta.url), 'utf8');
   assert.ok(!/const CORE =/.test(ingest), 'no hardcoded core-skill list');
   assert.match(ingest, /skill_categories/); assert.match(ingest, /content_sections/);
+});
+
+test('ingest: portfolio_settings table + timeline education chunks', async () => {
+  const { collectChunks } = await import('../../netlify/lib/ragIngest.mjs');
+  const fetchImpl = async (url) => {
+    const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (url.includes('/projects?')) return ok([]);
+    if (url.includes('/skills?') || url.includes('/skill_categories?')) return ok([]);
+    if (url.includes('/portfolio_settings?')) return ok([{ profile: { bio: 'Bio text', bio_ar: 'نبذة' },
+      career_data: { timeline: [{ id: 'edu', kind: 'education', title: 'EELU', title_ar: 'الجامعة', description: 'IT degree 3.74', description_ar: 'بكالوريوس', year: '2021-2025' }] } }]);
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const chunks = await collectChunks({ fetchImpl, supabaseUrl: 'https://x', serviceKey: 'k' });
+  const tl = chunks.filter((c) => c.source === 'timeline');
+  assert.equal(tl.length, 2); assert.match(tl.find((c) => c.lang === 'en').content, /EELU.*IT degree/);
+  assert.match(chunks.find((c) => c.source_id === 'about' && c.lang === 'en').content, /Bio text/);
 });
