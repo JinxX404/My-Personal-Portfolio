@@ -16,8 +16,10 @@ test('grounded prompt refuses invention, cites sources', () => {
 });
 test('citations dedupe, arabic detect/refuse', () => {
   const c = citationsFrom([{ source: 'project', source_id: '1', title: 'A', url: '/projects/1' },
-    { source: 'project', source_id: '1', title: 'A', url: '/projects/1' }]);
+    { source: 'project', source_id: '1', title: 'A', url: '/projects/1' }], 'Built A [1].');
   assert.equal(c.length, 1);
+  // uncited chunks never dumped
+  assert.equal(citationsFrom([{ source: 'project', source_id: '1', title: 'A', url: '/projects/1' }], 'No cite.').length, 0);
   assert.ok(isArabic('مهاراته إيه؟')); assert.match(refuseText('ar'), /واتساب/);
 });
 test('migration is service-only pgvector', async () => {
