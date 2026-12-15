@@ -170,7 +170,7 @@ test('migration: pgvector hnsw, RLS, revokes, service grants, lang filter', asyn
   assert.ok(!/create policy/.test(sql), 'no public policies');
 });
 test('ingest: contact chunk EN/AR, stale delete, embedding shape, public-only', async () => {
-  const s = await readFile(new URL('../../scripts/rag-ingest.mjs', import.meta.url), 'utf8');
+  const s = await readFile(new URL('../../netlify/lib/ragIngest.mjs', import.meta.url), 'utf8');
   for (const re of [/Contact and hiring/, /التواصل والتوظيف/, /stale/, /length !== 768/, /visibility=eq\.public/]) assert.match(s, re);
 });
 test('UI: a11y labels/live/escape/focus, chips EN/AR, no raw HTML', async () => {
