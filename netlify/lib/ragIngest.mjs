@@ -88,12 +88,12 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       content: lang === 'ar'
         ? `الاسم: ${name} (Moataz Mohammed). المسمى الوظيفي: ${title}. الموقع: ${place}. هذا موقع ${name} الشخصي (البورتفوليو) الذي يعرض مشاريعه ومهاراته وخبرته. للتواصل أو التوظيف: واتساب أو الإيميل من قسم التواصل في الموقع.`
         : `Name: ${name} (معتز محمد). Job title: ${title}. Location: ${place}. This is ${name}'s personal portfolio website showing his projects, skills and experience. Contact or hire him via WhatsApp or email from the contact section.` });
-    const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), pick(profile, 'intro', 'intro_ar', lang), profile.location].filter(Boolean).join('. ');
+    const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), pick(profile, 'intro', 'intro_ar', lang), profile.location, deepText(profile)].filter(Boolean).join('. ');
     if (about) chunks.push({ source: 'profile', source_id: 'about', title: 'About Moataz', url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content: about });
     chunks.push({ source: 'profile', source_id: 'contact', title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',
       url: `${lang === 'ar' ? '/ar' : ''}/#contact`, lang,
-      content: lang === 'ar' ? 'لتوظيف معتز أو بدء مشروع، أسرع طريقة هي واتساب من قسم التواصل في الموقع، أو إرسال رسالة من نموذج التواصل أو الإيميل. صفحة التواصل فيها كل الروابط.'
-        : 'To hire Moataz or start a project, the fastest way is WhatsApp from the contact section of this site, or send a message through the contact form or email. The contact section has all links.' });
+      content: lang === 'ar' ? 'لتوظيف معتز أو بدء مشروع أو مناقشة العمل عن بُعد كفريلانسر، أسرع طريقة هي واتساب من قسم التواصل في الموقع، أو إرسال رسالة من نموذج التواصل أو الإيميل. السيرة الذاتية CV متاحة للتحميل من الموقع على /cv. صفحة التواصل فيها كل الروابط.'
+        : 'To hire Moataz, start a project, or discuss remote freelance work, the fastest way is WhatsApp from the contact section of this site, or send a message through the contact form or email. His CV/resume can be downloaded from this site at /cv. The contact section has all links.' });
     timeline.forEach((t, i) => {
       const text = [pick(t, 'title', 'title_ar', lang), pick(t, 'company', 'company_ar', lang), pick(t, 'description', 'description_ar', lang), pick(t, 'year', 'year_ar', lang) || t.period || t.date, t.kind].filter(Boolean).join('. ');
       if (text) chunks.push({ source: 'timeline', source_id: String(t.id || i), title: t.title || 'Timeline', url: `${lang === 'ar' ? '/ar' : ''}/#experience`, lang, content: text });

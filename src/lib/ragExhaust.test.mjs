@@ -385,3 +385,15 @@ test('ingest: portfolio_settings table + timeline education chunks', async () =>
   assert.equal(tl.length, 2); assert.match(tl.find((c) => c.lang === 'en').content, /EELU.*IT degree/);
   assert.match(chunks.find((c) => c.source_id === 'about' && c.lang === 'en').content, /Bio text/);
 });
+
+test('cycle3: pronoun subject + injection-underlying-topic prompt, refusal postprocess', async () => {
+  const { isRefusal } = await import('../../netlify/lib/rag.mjs');
+  const p = groundedPrompt({ question: 'لخص لي مميزاته', lang: 'ar', chunks: [{ title: 'T', content: 'C' }] });
+  assert.match(p, /pronouns.*always refer to Moataz/);
+  assert.match(p, /answer the underlying topic/);
+  assert.equal(isRefusal("I do not have that information [5]."), true);
+  assert.equal(isRefusal('لا تتوفر لدي هذه المعلومات [3].'), true);
+  assert.equal(isRefusal('Moataz built Mostashar [1].'), false);
+  const ingest = await readFile(new URL('../../netlify/lib/ragIngest.mjs', import.meta.url), 'utf8');
+  assert.match(ingest, /deepText\(profile\)/); assert.match(ingest, /\/cv/);
+});

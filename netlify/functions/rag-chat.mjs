@@ -3,7 +3,7 @@
 // GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY. Optional: GEMINI_MODEL,
 // GEMINI_EMBED_MODEL, TURNSTILE_SECRET_KEY (verified when token sent).
 import { readEnv } from './ga-history.mjs';
-import { rerankChunks, stripUncited, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer } from '../lib/rag.mjs';
+import { rerankChunks, stripUncited, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer, isRefusal } from '../lib/rag.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -92,6 +92,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         if (!gr.ok) throw new Error(`generate ${gr.status}`);
         const answer = cleanAnswer((await gr.json())?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').slice(0, 2000));
         if (!answer) throw new Error('empty answer');
+        if (isRefusal(answer)) { await log(false); return json(200, { answer: stripUncited(answer, []), citations: [], answered: false }); }
         await log(true);
         const citations = citationsFrom(chunks, answer);
         return json(200, { answer: stripUncited(answer, citations), citations, answered: true });
