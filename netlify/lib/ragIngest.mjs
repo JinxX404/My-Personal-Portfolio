@@ -1,0 +1,99 @@
+// Shared RAG ingestion: collect portfolio content from Supabase, embed
+// with Gemini, upsert into rag_chunks, delete stale rows. Used by the
+// admin-only rag-reindex Netlify function (keys from Netlify env) and by
+// scripts/rag-ingest.mjs (keys from shell env). fetch is injectable.
+import { chunkText } from './rag.mjs';
+
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
+const pick = (row, en, ar, lang) => (lang === 'ar' ? row[ar] || row[en] : row[en]) || '';
+
+export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey, timeoutMs = 10000 }) {
+  const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
+  const timeout = () => (AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined);
+  const get = async (path) => {
+    const r = await fetchImpl(`${supabaseUrl}/rest/v1/${path}`, { headers: svc, signal: timeout() });
+    if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status}`);
+    return r.json();
+  };
+  const chunks = [];
+  const projects = await get('projects?select=*&publishing_status=in.(published,in_progress)&visibility=eq.public');
+  for (const p of projects) for (const lang of ['en', 'ar']) {
+    const text = [pick(p, 'title', 'title_ar', lang), pick(p, 'description', 'description_ar', lang),
+      pick(p, 'long_description', 'long_description_ar', lang),
+      p.technologies ? `Technologies: ${Array.isArray(p.technologies) ? p.technologies.join(', ') : p.technologies}` : ''].filter(Boolean).join('. ');
+    chunkText(text).forEach((content, i) => chunks.push({
+      source: 'project', source_id: `${p.id}${i ? `#${i}` : ''}`, title: p.title,
+      url: `${lang === 'ar' ? '/ar' : ''}/projects/${p.id}`, lang, content }));
+  }
+  const skills = await get('skills?select=*').catch(() => []);
+  if (skills.length) for (const lang of ['en', 'ar']) {
+    chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
+      url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
+      content: `Moataz skills: ${skills.map((s) => s.name).join(', ')}.` });
+  }
+  const settings = await get('site_settings?select=*').catch(() => []);
+  const profile = settings[0]?.profile || settings.find((s) => s.profile)?.profile || {};
+  const timeline = settings[0]?.career_data?.timeline || [];
+  for (const lang of ['en', 'ar']) {
+    const about = [profile.title, pick(profile, 'bio', 'bio_ar', lang), profile.location].filter(Boolean).join('. ');
+    if (about) chunks.push({ source: 'profile', source_id: 'about', title: 'About Moataz', url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content: about });
+    chunks.push({ source: 'profile', source_id: 'contact', title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',
+      url: `${lang === 'ar' ? '/ar' : ''}/#contact`, lang,
+      content: lang === 'ar' ? 'لتوظيف معتز أو بدء مشروع، أسرع طريقة هي واتساب من قسم التواصل في الموقع، أو إرسال رسالة من نموذج التواصل أو الإيميل. صفحة التواصل فيها كل الروابط.'
+        : 'To hire Moataz or start a project, the fastest way is WhatsApp from the contact section of this site, or send a message through the contact form or email. The contact section has all links.' });
+    timeline.forEach((t, i) => {
+      const text = [pick(t, 'title', 'title_ar', lang), pick(t, 'description', 'description_ar', lang), t.period || t.date].filter(Boolean).join('. ');
+      if (text) chunks.push({ source: 'timeline', source_id: String(t.id || i), title: t.title || 'Timeline', url: `${lang === 'ar' ? '/ar' : ''}/#experience`, lang, content: text });
+    });
+  }
+  return chunks;
+}
+
+export async function embedChunks(chunks, { fetchImpl = fetch, geminiKey, embedModel = 'gemini-embedding-001', timeoutMs = 20000 }) {
+  const timeout = () => (AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined);
+  for (let i = 0; i < chunks.length; i += 20) {
+    const batch = chunks.slice(i, i + 20);
+    const r = await fetchImpl(`${GEMINI}/${embedModel}:batchEmbedContents`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
+      body: JSON.stringify({ requests: batch.map((c) => ({
+        model: `models/${embedModel}`, content: { parts: [{ text: c.content }] },
+        taskType: 'RETRIEVAL_DOCUMENT', outputDimensionality: 768 })) }),
+      signal: timeout(),
+    });
+    if (!r.ok) throw new Error(`embed ${r.status}`);
+    const { embeddings } = await r.json();
+    batch.forEach((c, j) => {
+      const v = embeddings?.[j]?.values;
+      if (!Array.isArray(v) || v.length !== 768 || !v.every(Number.isFinite)) throw new Error('bad embedding shape');
+      c.embedding = v;
+    });
+  }
+  return chunks;
+}
+
+export async function reindexRag({ fetchImpl = fetch, supabaseUrl, serviceKey, geminiKey, embedModel, now = () => new Date() }) {
+  const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
+  const timeout = () => (AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined);
+  const chunks = await collectChunks({ fetchImpl, supabaseUrl, serviceKey });
+  if (!chunks.length) throw new Error('no chunks collected');
+  await embedChunks(chunks, { fetchImpl, geminiKey, embedModel });
+  const up = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?on_conflict=source,source_id,lang`, {
+    method: 'POST', headers: { ...svc, Prefer: 'resolution=merge-duplicates' },
+    body: JSON.stringify(chunks.map((c) => ({ ...c, updated_at: now().toISOString() }))),
+    signal: timeout(),
+  });
+  if (!up.ok) throw new Error(`upsert ${up.status}`);
+  const keep = new Set(chunks.map((c) => `${c.source}|${c.source_id}|${c.lang}`));
+  const er = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=id,source,source_id,lang`, { headers: svc, signal: timeout() });
+  if (!er.ok) throw new Error(`list ${er.status}`);
+  const existing = await er.json();
+  const stale = (Array.isArray(existing) ? existing : [])
+    .filter((r) => !keep.has(`${r.source}|${r.source_id}|${r.lang}`)).map((r) => r.id);
+  if (stale.length) {
+    const del = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?id=in.(${stale.join(',')})`,
+      { method: 'DELETE', headers: svc, signal: timeout() });
+    if (!del.ok) throw new Error(`stale delete ${del.status}`);
+  }
+  const byLang = chunks.reduce((a, c) => ({ ...a, [c.lang]: (a[c.lang] || 0) + 1 }), {});
+  return { chunks: chunks.length, byLang, staleDeleted: stale.length };
+}
