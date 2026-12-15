@@ -35,7 +35,15 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
   const profile = settings[0]?.profile || settings.find((s) => s.profile)?.profile || {};
   const timeline = settings[0]?.career_data?.timeline || [];
   for (const lang of ['en', 'ar']) {
-    const about = [profile.title, pick(profile, 'bio', 'bio_ar', lang), profile.location].filter(Boolean).join('. ');
+    const name = pick(profile, 'full_name', 'full_name_ar', lang) || (lang === 'ar' ? 'معتز محمد' : 'Moataz Mohammed');
+    const title = pick(profile, 'title', 'title_ar', lang) || 'Full-Stack .NET Developer';
+    const place = profile.location || (lang === 'ar' ? 'أسيوط، مصر' : 'Assiut, Egypt');
+    chunks.push({ source: 'profile', source_id: 'identity', title: lang === 'ar' ? 'معتز محمد' : 'Moataz Mohammed',
+      url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang,
+      content: lang === 'ar'
+        ? `الاسم: ${name} (Moataz Mohammed). المسمى الوظيفي: ${title}. الموقع: ${place}. هذا موقع ${name} الشخصي (البورتفوليو) الذي يعرض مشاريعه ومهاراته وخبرته. للتواصل أو التوظيف: واتساب أو الإيميل من قسم التواصل في الموقع.`
+        : `Name: ${name} (معتز محمد). Job title: ${title}. Location: ${place}. This is ${name}'s personal portfolio website showing his projects, skills and experience. Contact or hire him via WhatsApp or email from the contact section.` });
+    const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), profile.location].filter(Boolean).join('. ');
     if (about) chunks.push({ source: 'profile', source_id: 'about', title: 'About Moataz', url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content: about });
     chunks.push({ source: 'profile', source_id: 'contact', title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',
       url: `${lang === 'ar' ? '/ar' : ''}/#contact`, lang,
