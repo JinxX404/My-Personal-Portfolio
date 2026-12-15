@@ -87,12 +87,15 @@ export default function RagChat() {
   const ask = async (raw) => {
     const question = (raw || '').trim(); if (!question || busy) return;
     setOpen(true); setInput(''); setBusy(true);
+    // Last 6 turns so follow-ups ("and its idea?") keep their topic;
+    // server re-validates and caps everything.
+    const history = msgs.slice(-6).map((m) => ({ role: m.role, text: m.text.slice(0, 500) }));
     setMsgs((m) => [...m, { role: 'user', text: question }]);
     trackEvent('rag_question', { language: lang, location: 'rag_chat' });
     try {
       const r = await fetch('/.netlify/functions/rag-chat', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ question, lang }),
+        body: JSON.stringify({ question, lang, history }),
       });
       const data = await r.json().catch(() => ({}));
       setMsgs((m) => [...m, { role: 'assistant', text: data.answer || data.error || c.error, citations: data.citations || [] }]);

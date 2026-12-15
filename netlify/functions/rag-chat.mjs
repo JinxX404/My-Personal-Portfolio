@@ -3,7 +3,7 @@
 // GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY. Optional: GEMINI_MODEL,
 // GEMINI_EMBED_MODEL, TURNSTILE_SECRET_KEY (verified when token sent).
 import { readEnv } from './ga-history.mjs';
-import { rerankChunks, stripUncited, citationsFrom, cleanQuestion, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer } from '../lib/rag.mjs';
+import { rerankChunks, stripUncited, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer } from '../lib/rag.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -26,7 +26,10 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     try { payload = JSON.parse(raw); } catch { return json(400, { error: 'Invalid request.' }); }
     const question = cleanQuestion(payload?.question);
     if (!question) return json(400, { error: 'Ask a question first.' });
+    const history = cleanHistory(payload?.history);
     const lang = payload?.lang === 'ar' || isArabic(question) ? 'ar' : 'en';
+    // Follow-ups carry no topic: expand retrieval with the previous topic.
+    const query = retrievalQuery(question, history);
 
     const geminiKey = env('GEMINI_API_KEY');
     const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
@@ -45,7 +48,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     try {
       const er = await fetchImpl(`${GEMINI}/${embedModel}:embedContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
-        body: JSON.stringify({ content: { parts: [{ text: question }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 768 }),
+        body: JSON.stringify({ content: { parts: [{ text: query }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 768 }),
         signal: timeout(10000),
       });
       if (!er.ok) throw new Error(`embed ${er.status}`);
@@ -59,7 +62,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       if (!mr.ok) throw new Error(`match ${mr.status}`);
       const rows = await mr.json();
       if (!Array.isArray(rows)) throw new Error('match shape');
-      chunks = rerankChunks(question, rows);
+      chunks = rerankChunks(query, rows);
     } catch (e) {
       // 200, not 502: Cloudflare replaces origin 502 bodies with plain
       // "error code: 502", which breaks the chat UI's JSON parse.
@@ -80,7 +83,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         const gr = await fetchImpl(`${GEMINI}/${model}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: groundedPrompt({ question, chunks, lang }) }] }],
+            contents: [{ parts: [{ text: groundedPrompt({ question, chunks, lang, history }) }] }],
             // No sampling params: Gemini 3 models reject temperature etc.
             generationConfig: { maxOutputTokens: 800 },
           }),
