@@ -235,3 +235,29 @@ test('handler AR name question: direct, no محفظة, only cited links', async 
   const d2 = await res2.json();
   assert.ok(!d2.answer.includes('محفظة')); assert.equal(d2.citations.length, 0);
 });
+
+// --- suggested chips must answer (skills refusal regression) ---
+import { rerankChunks, stripUncited } from '../../netlify/lib/rag.mjs';
+test('rerank: skills intent boosts skill chunk over threshold, others gated', () => {
+  const rows = [chunk({ source: 'skill', source_id: 'all', title: 'Skills', similarity: 0.25 }),
+    chunk({ similarity: 0.3 }), chunk({ source: 'skill', source_id: 'all', similarity: 0.1 })];
+  const out = rerankChunks('His strongest skills?', rows);
+  assert.equal(out.length, 1); assert.equal(out[0].source, 'skill');
+  assert.ok(Math.abs(out[0].similarity - 0.4) < 1e-9);
+  assert.equal(rerankChunks('أقوى مهاراته؟', rows).length, 1);
+  assert.equal(rerankChunks('unrelated question', rows).length, 0);
+});
+test('prompt: superlative skills answerable, no refuse-for-wording', () => {
+  const p = groundedPrompt({ question: 'His strongest skills?', lang: 'en', chunks: [chunk({ title: 'Skills', content: 'strongest: ASP.NET' })] });
+  assert.match(p, /Superlative/); assert.match(p, /Never refuse just because/);
+});
+test('stripUncited: markers past citation cap removed', () => {
+  assert.equal(stripUncited('A [1] B [5] C [2].', [{ n: 1 }, { n: 2 }]), 'A [1] B C [2].');
+});
+test('handler: strongest-skills chip answers with boosted chunk', async () => {
+  const chunks = [chunk({ source: 'skill', source_id: 'all', title: 'Skills', url: '/#skills', similarity: 0.25, content: "strongest skills: ASP.NET Core" })];
+  const res = await createHandler({ fetchImpl: mock({ chunks, answer: 'His strongest skills are ASP.NET Core [1] [6].' }), env })(req({ question: 'His strongest skills?' }), ip());
+  const body = await res.json();
+  assert.equal(body.answered, true); assert.doesNotMatch(body.answer, /\[6\]/);
+  assert.equal(body.citations[0].title, 'Skills');
+});

@@ -26,10 +26,20 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       url: `${lang === 'ar' ? '/ar' : ''}/projects/${p.id}`, lang, content }));
   }
   const skills = await get('skills?select=*').catch(() => []);
-  if (skills.length) for (const lang of ['en', 'ar']) {
-    chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
-      url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
-      content: `Moataz skills: ${skills.map((s) => s.name).join(', ')}.` });
+  if (skills.length) {
+    // Core stack first so "strongest skills?" has a grounded ranking;
+    // a flat unordered list made the model refuse the suggested chip.
+    const CORE = ['ASP.NET Core Web API', 'ASP.NET MVC', 'Entity Framework Core', 'C#', 'SQL Server', 'Angular', 'React', 'TypeScript'];
+    const names = skills.map((s) => s.name).filter(Boolean);
+    const core = CORE.filter((n) => names.includes(n));
+    const rest = names.filter((n) => !core.includes(n));
+    for (const lang of ['en', 'ar']) {
+      chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
+        url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
+        content: lang === 'ar'
+          ? `أقوى مهارات معتز محمد والمهارات الأساسية عنده: ${core.join('، ')}. مهارات معتز كلها: ${[...core, ...rest].join('، ')}.`
+          : `Moataz Mohammed's strongest skills and core tech stack: ${core.join(', ')}. His full skills list: ${[...core, ...rest].join(', ')}.` });
+    }
   }
   const settings = await get('site_settings?select=*').catch(() => []);
   const profile = settings[0]?.profile || settings.find((s) => s.profile)?.profile || {};
