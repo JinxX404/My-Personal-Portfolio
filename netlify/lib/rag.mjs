@@ -82,7 +82,7 @@ export const cleanAnswer = (s) => String(s || '')
 // Only sources actually cited inline in the answer, max 3 — never dump
 // every retrieved chunk as a citation list.
 export function citationsFrom(chunks, answer = '') {
-  const cited = [...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+  const cited = [...String(answer).matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1].split(',').map((x) => Number(x.trim())).filter(Number.isFinite));
   const seen = new Set(); const out = [];
   for (const n of cited) {
     const c = chunks[n - 1];
@@ -125,7 +125,10 @@ export function rerankChunks(query, rows) {
 // (model sometimes cites [4]-[6] past the 3-citation cap).
 export function stripUncited(answer, citations) {
   const keep = new Set((citations || []).map((c) => c.n));
-  return String(answer || '').replace(/\s*\[(\d+)\]/g, (m, n) => (keep.has(Number(n)) ? m : '')).trim();
+  return String(answer || '').replace(/\s*\[([\d,\s]+)\]/g, (m, list) => {
+    const kept = list.split(',').map((x) => Number(x.trim())).filter((n) => keep.has(n));
+    return kept.length ? ' ' + kept.map((n) => `[${n}]`).join('') : '';
+  }).trim();
 }
 
 export const refuseText = (lang) => lang === 'ar'

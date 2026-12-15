@@ -75,7 +75,7 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
           : `Moataz Mohammed's skills and technologies by category, ordered by level: ${body}.` });
     }
   }
-  let settings = await get('portfolio_settings?select=*').catch(() => []);
+  let settings = await get('portfolio_settings?select=profile,career_data').catch(() => []);
   if (!settings.length) settings = await get('site_settings?select=*').catch(() => []);
   const profile = settings[0]?.profile || settings.find((s) => s.profile)?.profile || {};
   const timeline = settings[0]?.career_data?.timeline || [];
@@ -88,7 +88,7 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       content: lang === 'ar'
         ? `الاسم: ${name} (Moataz Mohammed). المسمى الوظيفي: ${title}. الموقع: ${place}. هذا موقع ${name} الشخصي (البورتفوليو) الذي يعرض مشاريعه ومهاراته وخبرته. للتواصل أو التوظيف: واتساب أو الإيميل من قسم التواصل في الموقع.`
         : `Name: ${name} (معتز محمد). Job title: ${title}. Location: ${place}. This is ${name}'s personal portfolio website showing his projects, skills and experience. Contact or hire him via WhatsApp or email from the contact section.` });
-    const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), profile.location].filter(Boolean).join('. ');
+    const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), pick(profile, 'intro', 'intro_ar', lang), profile.location].filter(Boolean).join('. ');
     if (about) chunks.push({ source: 'profile', source_id: 'about', title: 'About Moataz', url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content: about });
     chunks.push({ source: 'profile', source_id: 'contact', title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',
       url: `${lang === 'ar' ? '/ar' : ''}/#contact`, lang,
