@@ -4,7 +4,7 @@
 > Do not run anything in this file and do not edit it by hand: the
 > migrations in `supabase/migrations/` are the source of truth, applied
 > in numeric order. This page is only the inventory a fresh database
-> ends with after `001`–`023`, so drift between the
+> ends with after `001`–`024`, so drift between the
 > repo and a live project is visible at a glance. Regenerate it after
 > adding a migration; `src/lib/remaindersC.test.mjs` fails if it is stale.
 
@@ -46,6 +46,14 @@ Policies: "Public can view settings", "Admins can insert settings", "Admins can 
 
 Policies: "Public can view published and in-progress projects", "Admins can view all projects", "Admins can insert projects", "Admins can update projects", "Admins can delete projects"
 
+### `public.rag_chunks`
+
+`id`, `source`, `source_id`, `title`, `url`, `lang`, `content`, `embedding`, `updated_at`
+
+### `public.rag_questions`
+
+`id`, `question`, `lang`, `answered`, `top_similarity`, `created_at`
+
 ### `public.services`
 
 `id`, `title`, `title_ar`, `description`, `description_ar`, `deliverables`, `icon`, `order_index`, `published`, `created_at`, `updated_at`
@@ -70,7 +78,7 @@ Policies: "Public can view skills", "Admins can manage skills"
 
 ## Functions
 
-`public.analytics_events_force_server_fields()`, `public.contact_submissions_force_server_fields()`, `public.is_admin()`, `public.update_updated_at_column()`
+`public.analytics_events_force_server_fields()`, `public.contact_submissions_force_server_fields()`, `public.is_admin()`, `public.match_rag_chunks()`, `public.update_updated_at_column()`
 
 ## Triggers
 

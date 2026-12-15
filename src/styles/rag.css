@@ -1,0 +1,31 @@
+/* RAG chat: floating pill + panel + home teaser (Style D) */
+.d-rag-pill{position:fixed;inset-inline-end:18px;bottom:18px;z-index:60;background:var(--ink);color:var(--card);border:1px solid var(--ink);border-radius:999px;padding:12px 18px;font:600 15px Archivo,Alexandria,sans-serif;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.d-rag-pill span{color:#FF6A3D}
+.d-rag-panel{position:fixed;inset-inline-end:18px;bottom:76px;z-index:61;width:min(400px,calc(100vw - 24px));height:min(560px,calc(100dvh - 100px));display:flex;flex-direction:column;background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.d-rag-panel header{display:flex;justify-content:space-between;gap:12px;padding:16px;border-bottom:1px solid var(--line)}
+.d-rag-panel header strong{display:block;font-size:18px}
+.d-rag-panel header small{color:var(--mute)}
+.d-rag-panel header button{background:none;border:0;font-size:24px;color:var(--ink);cursor:pointer}
+.d-rag-msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.d-rag-msg{max-width:88%;padding:10px 14px;border:1px solid var(--line);line-height:1.55}
+.d-rag-msg.user{align-self:flex-end;background:var(--ink);color:var(--card)}
+.d-rag-msg.user p{color:var(--card)}
+.d-rag-msg.assistant{align-self:flex-start;background:var(--bg)}
+.d-rag-msg p{margin:0;white-space:pre-wrap}
+.d-rag-msg ul{margin:8px 0 0;padding:0;list-style:none}
+.d-rag-msg a{color:var(--acc-text);font-size:13px}
+.d-rag-typing{color:var(--mute);animation:d-rag-pulse 1s infinite alternate}
+@keyframes d-rag-pulse{from{opacity:.4}to{opacity:1}}
+.d-rag-panel form,.d-rag-teaser form{display:flex;border-top:1px solid var(--line)}
+.d-rag-panel input,.d-rag-teaser input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);padding:14px 16px;font:inherit;outline:none}
+.d-rag-panel form button,.d-rag-teaser form button{background:#FF6A3D;color:#141414;border:0;width:52px;font-size:20px;cursor:pointer}
+.d-rag-panel form button:disabled{opacity:.5}
+.d-rag-chips{display:flex;flex-wrap:wrap;gap:8px}
+.d-rag-chips button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer;font:inherit;font-size:14px}
+.d-rag-chips button:hover{border-color:#FF6A3D}
+.d-rag-teaser{border:1px solid var(--line);background:var(--card);padding:clamp(24px,4vw,44px);margin:0 0 var(--d-rhythm)}
+.d-rag-teaser h2{font-size:clamp(28px,4vw,44px);margin:6px 0;line-height:1.15}
+.d-rag-teaser p{color:var(--mute);margin:0 0 18px}
+.d-rag-eyebrow{font:600 12px 'JetBrains Mono',monospace;letter-spacing:.18em;color:var(--acc-text)!important;margin:0!important}
+.d-rag-teaser form{border:1px solid var(--line);background:var(--bg);margin-bottom:14px}
+@media(max-width:640px){.d-rag-panel{inset-inline-end:12px;bottom:70px}.d-rag-pill{inset-inline-end:12px;bottom:12px}}

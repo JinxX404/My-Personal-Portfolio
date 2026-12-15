@@ -10,6 +10,7 @@ import WorkBlock from 'components/style-d/WorkBlock';
 import SkillsBlock, { SkillTicker } from 'components/style-d/SkillsBlock';
 import { CareerBlocks, ServicesBlock } from 'components/style-d/InfoBlocks';
 import ContactSection from 'components/style-d/ContactSection';
+import { RagSectionTeaser } from 'components/style-d/RagChat';
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
@@ -67,6 +68,7 @@ const Homepage = () => {
           <ServicesBlock num={numOf('services')} />
           <CareerBlocks experienceNum={numOf('experience')} educationNum={numOf('education')} />
           <SkillsBlock num={numOf('skills')} />
+          <RagSectionTeaser />
           <ContactSection num={numOf('contact')} />
         </div>
       </div>

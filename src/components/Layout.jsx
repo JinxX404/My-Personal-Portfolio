@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
 import { ContactProvider } from 'components/style-d/ContactPanel';
+import RagChat from 'components/style-d/RagChat';
 import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
@@ -419,6 +420,7 @@ const Layout = ({ children }) => {
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
+          <RagChat />
           </ContactProvider>
         </div>
       )}
