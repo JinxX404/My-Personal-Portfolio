@@ -41,7 +41,7 @@ test('handler answers grounded with citations', async () => {
 });
 test('handler refuses when nothing retrieved, 503 without key', async () => {
   const fetchImpl = async (url) => url.includes('embedContent')
-    ? Response.json({ embedding: { values: [0.1] } }) : Response.json([]);
+    ? Response.json({ embedding: { values: Array(768).fill(0.1) } }) : Response.json([]);
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Price?' }), { ip: '2.2.2.2' });
   assert.equal((await res.json()).answered, false);
   const noKey = await createHandler({ fetchImpl, env: () => '' })(req({ question: 'Hi there?' }), { ip: '3.3.3.3' });

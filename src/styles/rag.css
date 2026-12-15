@@ -29,3 +29,7 @@
 .d-rag-eyebrow{font:600 12px 'JetBrains Mono',monospace;letter-spacing:.18em;color:var(--acc-text)!important;margin:0!important}
 .d-rag-teaser form{border:1px solid var(--line);background:var(--bg);margin-bottom:14px}
 @media(max-width:640px){.d-rag-panel{inset-inline-end:12px;bottom:70px}.d-rag-pill{inset-inline-end:12px;bottom:12px}}
+
+.d-rag-pill:focus-visible,.d-rag-panel button:focus-visible,.d-rag-chips button:focus-visible,.d-rag-teaser button:focus-visible{outline:2px solid #FF6A3D;outline-offset:2px}
+[dir=rtl] .d-rag-panel form button,[dir=rtl] .d-rag-teaser form button{transform:scaleX(-1)}
+@media(prefers-reduced-motion:reduce){.d-rag-typing{animation:none}}

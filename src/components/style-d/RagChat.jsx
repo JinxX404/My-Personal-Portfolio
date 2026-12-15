@@ -25,7 +25,7 @@ export function RagSectionTeaser() {
       <p className="d-rag-eyebrow">AI · RAG</p>
       <h2>{c.title}</h2><p>{c.sub}</p>
       <form onSubmit={(e) => { e.preventDefault(); openRagChat(q.trim() || undefined); }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={c.placeholder} maxLength={500} />
+        <input aria-label={c.placeholder} value={q} onChange={(e) => setQ(e.target.value)} placeholder={c.placeholder} maxLength={500} />
         <button type="submit" aria-label={c.send}>→</button>
       </form>
       <div className="d-rag-chips">
@@ -41,7 +41,7 @@ export default function RagChat() {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const endRef = useRef(null);
+  const endRef = useRef(null); const inputRef = useRef(null); const pillRef = useRef(null);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, busy, open]);
 
   const ask = async (raw) => {
@@ -60,25 +60,28 @@ export default function RagChat() {
       setMsgs((m) => [...m, { role: 'assistant', text: c.error, citations: [] }]);
     } finally { setBusy(false); }
   };
+  const askRef = useRef(ask); askRef.current = ask;
   useEffect(() => {
-    const onOpen = (e) => { setOpen(true); if (e.detail?.question) ask(e.detail.question); };
-    window.addEventListener('rag:open', onOpen);
-    return () => window.removeEventListener('rag:open', onOpen);
-  });
+    const onOpen = (e) => { setOpen(true); if (e.detail?.question) askRef.current(e.detail.question); };
+    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); pillRef.current?.focus(); } };
+    window.addEventListener('rag:open', onOpen); window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('rag:open', onOpen); window.removeEventListener('keydown', onKey); };
+  }, []);
+  useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
   return (
     <>
-      <button type="button" className="d-rag-pill" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button ref={pillRef} type="button" className="d-rag-pill" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span aria-hidden="true">✦</span> {c.pill}
       </button>
       {open && (
         <div className="d-rag-panel" role="dialog" aria-label={c.title}>
           <header><div><strong>{c.title}</strong><small>{c.sub}</small></div>
             <button type="button" onClick={() => setOpen(false)} aria-label={c.close}>×</button></header>
-          <div className="d-rag-msgs">
+          <div className="d-rag-msgs" aria-live="polite">
             {msgs.length === 0 && (
               <div className="d-rag-chips">
-                {c.chips.map((chip) => <button key={chip} type="button" onClick={() => ask(chip)}>{chip}</button>)}
+                {c.chips.map((chip) => <button key={chip} type="button" disabled={busy} onClick={() => ask(chip)}>{chip}</button>)}
               </div>)}
             {msgs.map((m, i) => (
               <div key={i} className={`d-rag-msg ${m.role}`}>
@@ -92,7 +95,7 @@ export default function RagChat() {
             <div ref={endRef} />
           </div>
           <form onSubmit={(e) => { e.preventDefault(); ask(input); }}>
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={c.placeholder} maxLength={500} />
+            <input ref={inputRef} aria-label={c.placeholder} value={input} onChange={(e) => setInput(e.target.value)} placeholder={c.placeholder} maxLength={500} />
             <button type="submit" disabled={busy} aria-label={c.send}>→</button>
           </form>
         </div>)}

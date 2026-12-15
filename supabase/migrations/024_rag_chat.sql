@@ -15,7 +15,7 @@ create table if not exists public.rag_chunks (
   unique (source, source_id, lang)
 );
 create index if not exists rag_chunks_embedding_idx
-  on public.rag_chunks using ivfflat (embedding vector_cosine_ops) with (lists = 10);
+  on public.rag_chunks using hnsw (embedding vector_cosine_ops);
 
 create table if not exists public.rag_questions (
   id bigint generated always as identity primary key,
@@ -32,14 +32,17 @@ alter table public.rag_questions enable row level security;
 revoke all on public.rag_chunks, public.rag_questions from anon, authenticated;
 
 create or replace function public.match_rag_chunks(
-  query_embedding vector(768), match_count int default 6)
+  query_embedding vector(768), match_count int default 6, match_lang text default 'en')
 returns table (source text, source_id text, title text, url text,
                lang text, content text, similarity real)
 language sql stable security definer set search_path = public as $$
   select source, source_id, title, url, lang, content,
          (1 - (embedding <=> query_embedding))::real as similarity
   from public.rag_chunks
+  where lang = match_lang
   order by embedding <=> query_embedding
   limit greatest(1, least(match_count, 12));
 $$;
-revoke all on function public.match_rag_chunks(vector, int) from public, anon, authenticated;
+revoke all on function public.match_rag_chunks(vector, int, text) from public, anon, authenticated;
+grant all on public.rag_chunks, public.rag_questions to service_role;
+grant execute on function public.match_rag_chunks(vector, int, text) to service_role;
