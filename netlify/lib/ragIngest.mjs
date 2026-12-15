@@ -16,29 +16,63 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     return r.json();
   };
   const chunks = [];
+  // Rich chunks: every meaningful field, labeled, so any phrasing of a
+  // question about a record can match and be answered from it.
+  const list = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
+  const deepText = (v, depth = 0) => {
+    if (depth > 4 || v == null) return '';
+    if (typeof v === 'string') return /^https?:|^\/|^[0-9a-f-]{36}$/i.test(v.trim()) ? '' : v;
+    if (Array.isArray(v)) return v.map((x) => deepText(x, depth + 1)).filter(Boolean).join('. ');
+    if (typeof v === 'object') return Object.entries(v)
+      .filter(([k]) => !/id|url|image|icon|color|order/i.test(k))
+      .map(([, x]) => deepText(x, depth + 1)).filter(Boolean).join('. ');
+    return '';
+  };
   const projects = await get('projects?select=*&publishing_status=in.(published,in_progress)&visibility=eq.public');
   for (const p of projects) for (const lang of ['en', 'ar']) {
-    const text = [pick(p, 'title', 'title_ar', lang), pick(p, 'description', 'description_ar', lang),
+    const title = pick(p, 'title', 'title_ar', lang) || p.title;
+    const text = [
+      `${lang === 'ar' ? 'مشروع' : 'Project'}: ${title}`,
+      pick(p, 'description', 'description_ar', lang),
       pick(p, 'long_description', 'long_description_ar', lang),
-      p.technologies ? `Technologies: ${Array.isArray(p.technologies) ? p.technologies.join(', ') : p.technologies}` : ''].filter(Boolean).join('. ');
+      pick(p, 'meta_description', 'meta_description_ar', lang),
+      p.category ? `Category: ${p.category}` : '',
+      p.project_type ? `Type: ${p.project_type}` : '',
+      pick(p, 'role', 'role_ar', lang) ? `Moataz's role: ${pick(p, 'role', 'role_ar', lang)}` : '',
+      pick(p, 'client', 'client_ar', lang) ? `Client: ${pick(p, 'client', 'client_ar', lang)}` : '',
+      list(p.technologies) ? `Technologies: ${list(p.technologies)}` : '',
+      list(p.tags) ? `Tags: ${list(p.tags)}` : '',
+      p.start_date || p.end_date ? `Period: ${p.start_date || ''} - ${p.end_date || ''}` : '',
+      deepText(p.content_sections),
+    ].filter(Boolean).join('. ');
     chunkText(text).forEach((content, i) => chunks.push({
       source: 'project', source_id: `${p.id}${i ? `#${i}` : ''}`, title: p.title,
       url: `${lang === 'ar' ? '/ar' : ''}/projects/${p.id}`, lang, content }));
   }
   const skills = await get('skills?select=*').catch(() => []);
   if (skills.length) {
-    // Core stack first so "strongest skills?" has a grounded ranking;
-    // a flat unordered list made the model refuse the suggested chip.
-    const CORE = ['ASP.NET Core Web API', 'ASP.NET MVC', 'Entity Framework Core', 'C#', 'SQL Server', 'Angular', 'React', 'TypeScript'];
-    const names = skills.map((s) => s.name).filter(Boolean);
-    const core = CORE.filter((n) => names.includes(n));
-    const rest = names.filter((n) => !core.includes(n));
+    // Grouped by category, ordered by level/order from the data itself —
+    // the model can rank/compare from structure, no hardcoded core list.
+    const categories = await get('skill_categories?select=*').catch(() => []);
+    const catName = new Map((Array.isArray(categories) ? categories : [])
+      .map((c) => [c.id, c]));
+    const sorted = [...skills].filter((s) => s.name)
+      .sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0)
+        || (Number(a.order_index) || 0) - (Number(b.order_index) || 0));
     for (const lang of ['en', 'ar']) {
+      const groups = new Map();
+      for (const s of sorted) {
+        const cat = catName.get(s.category_id);
+        const label = (lang === 'ar' ? cat?.title_ar || cat?.title : cat?.title) || (lang === 'ar' ? 'مهارات أخرى' : 'Other skills');
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(s.level != null && s.level !== '' ? `${s.name} (level ${s.level})` : s.name);
+      }
+      const body = [...groups.entries()].map(([k, v]) => `${k}: ${v.join(', ')}`).join('. ');
       chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
         url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
         content: lang === 'ar'
-          ? `أقوى مهارات معتز محمد والمهارات الأساسية عنده: ${core.join('، ')}. مهارات معتز كلها: ${[...core, ...rest].join('، ')}.`
-          : `Moataz Mohammed's strongest skills and core tech stack: ${core.join(', ')}. His full skills list: ${[...core, ...rest].join(', ')}.` });
+          ? `مهارات معتز محمد وتقنياته حسب التصنيف، مرتبة بالمستوى: ${body}.`
+          : `Moataz Mohammed's skills and technologies by category, ordered by level: ${body}.` });
     }
   }
   const settings = await get('site_settings?select=*').catch(() => []);
