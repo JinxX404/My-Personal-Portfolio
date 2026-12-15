@@ -9,6 +9,7 @@ import SiteSettingsTab from './settings-tabs/SiteSettingsTab';
 import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
 import SecuritySettingsTab from './settings-tabs/SecuritySettingsTab';
+import AiSettingsTab from './settings-tabs/AiSettingsTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
 import { syncSettingsSlices } from '../../../lib/adminSave.mjs';
 
@@ -28,6 +29,8 @@ const TABS = [
   // Account security, not site content: actions go straight to Supabase Auth,
   // so this tab has no Save/Revert and no settings slice.
   { id: 'security', label: 'Security', placement: '/login', placementLabel: 'ADMIN SIGN-IN', bilingual: false, account: true },
+  // AI chat index rebuild: action talks to rag-reindex, no settings slice.
+  { id: 'ai', label: 'AI Chat', placement: '/', placementLabel: 'ASK ABOUT MOATAZ', bilingual: false, account: true },
 ];
 
 const SettingsManager = () => {
@@ -230,6 +233,7 @@ const SettingsManager = () => {
         <CareerDataTab careerData={careerData} onChange={setCareerData} langMode={langMode} />
       )}
       {activeTab === 'security' && <SecuritySettingsTab />}
+      {activeTab === 'ai' && <AiSettingsTab />}
 
       <ConfirmSheet
         isOpen={confirmResetOpen}
