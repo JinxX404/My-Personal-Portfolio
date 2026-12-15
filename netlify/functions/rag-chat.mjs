@@ -3,7 +3,7 @@
 // GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY. Optional: GEMINI_MODEL,
 // GEMINI_EMBED_MODEL, TURNSTILE_SECRET_KEY (verified when token sent).
 import { readEnv } from './ga-history.mjs';
-import { MIN_SIMILARITY, citationsFrom, cleanQuestion, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer } from '../lib/rag.mjs';
+import { rerankChunks, stripUncited, citationsFrom, cleanQuestion, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer } from '../lib/rag.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -59,7 +59,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       if (!mr.ok) throw new Error(`match ${mr.status}`);
       const rows = await mr.json();
       if (!Array.isArray(rows)) throw new Error('match shape');
-      chunks = rows.filter((c) => Number.isFinite(c?.similarity) && c.similarity >= MIN_SIMILARITY && typeof c.title === 'string' && typeof c.content === 'string');
+      chunks = rerankChunks(question, rows);
     } catch (e) {
       // 200, not 502: Cloudflare replaces origin 502 bodies with plain
       // "error code: 502", which breaks the chat UI's JSON parse.
@@ -90,7 +90,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         const answer = cleanAnswer((await gr.json())?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').slice(0, 2000));
         if (!answer) throw new Error('empty answer');
         await log(true);
-        return json(200, { answer, citations: citationsFrom(chunks, answer), answered: true });
+        const citations = citationsFrom(chunks, answer);
+        return json(200, { answer: stripUncited(answer, citations), citations, answered: true });
       } catch (e) { lastErr = String(e?.message || 'generate').slice(0, 40); }
     }
     await log(false);
