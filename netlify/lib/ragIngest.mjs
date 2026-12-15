@@ -75,7 +75,8 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
           : `Moataz Mohammed's skills and technologies by category, ordered by level: ${body}.` });
     }
   }
-  const settings = await get('site_settings?select=*').catch(() => []);
+  let settings = await get('portfolio_settings?select=*').catch(() => []);
+  if (!settings.length) settings = await get('site_settings?select=*').catch(() => []);
   const profile = settings[0]?.profile || settings.find((s) => s.profile)?.profile || {};
   const timeline = settings[0]?.career_data?.timeline || [];
   for (const lang of ['en', 'ar']) {
@@ -94,7 +95,7 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       content: lang === 'ar' ? 'لتوظيف معتز أو بدء مشروع، أسرع طريقة هي واتساب من قسم التواصل في الموقع، أو إرسال رسالة من نموذج التواصل أو الإيميل. صفحة التواصل فيها كل الروابط.'
         : 'To hire Moataz or start a project, the fastest way is WhatsApp from the contact section of this site, or send a message through the contact form or email. The contact section has all links.' });
     timeline.forEach((t, i) => {
-      const text = [pick(t, 'title', 'title_ar', lang), pick(t, 'description', 'description_ar', lang), t.period || t.date].filter(Boolean).join('. ');
+      const text = [pick(t, 'title', 'title_ar', lang), pick(t, 'company', 'company_ar', lang), pick(t, 'description', 'description_ar', lang), pick(t, 'year', 'year_ar', lang) || t.period || t.date, t.kind].filter(Boolean).join('. ');
       if (text) chunks.push({ source: 'timeline', source_id: String(t.id || i), title: t.title || 'Timeline', url: `${lang === 'ar' ? '/ar' : ''}/#experience`, lang, content: text });
     });
   }

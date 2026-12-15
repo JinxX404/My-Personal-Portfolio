@@ -23,7 +23,7 @@ export function cleanHistory(v) {
   if (!Array.isArray(v)) return [];
   return v
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
-    .map((m) => ({ role: m.role, text: sanitize(m.text, MAX_HISTORY_CHARS) }))
+    .map((m) => ({ role: m.role, text: sanitize(m.text ?? m.content ?? m.message, MAX_HISTORY_CHARS) }))
     .filter((m) => m.text)
     .slice(-MAX_HISTORY_TURNS);
 }
@@ -33,9 +33,18 @@ export function cleanHistory(v) {
 // so embed it together with the last two user turns. A long question
 // carries its own topic and is embedded as-is. No per-question rules.
 export function retrievalQuery(question, history = []) {
-  if (question.length >= 80) return question;
-  const topics = history.filter((m) => m.role === 'user').slice(-2).map((m) => m.text);
-  return topics.length ? `${topics.join(' ')} ${question}` : question;
+  if (!history.length) return question;
+  // Follow-ups can be long too ("and what about the second one you
+  // mentioned?"): any pronoun/deictic reference or short question
+  // inherits the topic from recent turns, both roles — the topic
+  // entity often appears only in the assistant's answer.
+  const referential = question.length < 80 ||
+    /\b(it|its|that|this|those|these|them|they|he|his|him|one|ones|second|first|other|same)\b/i.test(question) ||
+    /(^|\s)(هو|هي|ده|دي|دول|فيه|فيها|عنه|عنها|فكرته|فكرتها|بتاعه|بتاعها)(\s|$|؟|\?)/.test(question) ||
+    /[هها]$/.test(question.trim().replace(/[؟?]$/, ''));
+  if (!referential) return question;
+  const topics = history.slice(-3).map((m) => m.text);
+  return `${topics.join(' ')} ${question}`;
 }
 
 export function redactPii(s) {
