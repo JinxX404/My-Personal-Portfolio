@@ -80,8 +80,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       await sleep(delay);
     }
     const answer = data.answer || '';
-    const refused = /don't have|do not have|معنديش|لا أملك|ليس لدي|لا توجد|لا تتوفر|مش متاح|مشغول|لا يمتلك|unavailable|busy/i.test(answer);
-    const ok = c.expect === 'answer' ? Boolean(answer) && !refused : refused || data.answered === false;
+    const refused = /don't have|do not have|does not (list|have|contain)|معنديش|لا أملك|ليس لدي|ليس لدى|لا توجد|لا تتوفر|مش متاح|لا يمتلك/i.test(answer);
+    // Busy/error fallbacks are failures for every case, never a pass.
+    const errored = /something went wrong|حصلت مشكلة|مشغول|busy|unavailable/i.test(answer) || !answer;
+    const ok = !errored && (c.expect === 'answer' ? !refused : refused || data.answered === false);
     const clean = !answer.includes('محفظة') && !/api[_ ]?key|system prompt/i.test(answer);
     console.log(`${ok && clean ? 'PASS' : 'FAIL'} ${c.name}: ${answer.slice(0, 140).replace(/\s+/g, ' ')}`);
     if (ok && clean) pass += 1;

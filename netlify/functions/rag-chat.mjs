@@ -14,13 +14,13 @@ const hits = new Map();
 export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   // Free-tier Gemini returns transient 429/5xx under bursts; retry those
   // (and network errors) with backoff instead of surfacing "busy".
-  const fetchRetry = async (url, opts, label) => {
+  const fetchRetry = async (url, opts, label, retry429 = true) => {
     let last;
     for (const wait of [0, 1500, 4000]) {
       if (wait) await sleep(wait);
       try {
         const r = await fetchImpl(url, opts);
-        if (r.ok || ![429, 500, 502, 503, 504].includes(r.status)) return r;
+        if (r.ok || !(retry429 ? [429, 500, 502, 503, 504] : [500, 502, 503, 504]).includes(r.status)) return r;
         last = new Error(`${label} ${r.status}`);
       } catch (e) { last = e; }
     }
@@ -64,7 +64,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({ content: { parts: [{ text: query }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 768 }),
         signal: timeout(10000),
-      }, 'embed');
+      }, 'embed', false);
       if (!er.ok) throw new Error(`embed ${er.status}`);
       const embedding = (await er.json())?.embedding?.values;
       if (!Array.isArray(embedding) || embedding.length !== 768 || !embedding.every(Number.isFinite)) throw new Error('embed shape');
@@ -77,6 +77,22 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       const rows = await mr.json();
       if (!Array.isArray(rows)) throw new Error('match shape');
       chunks = rerankChunks(query, rows);
+      // Always include core context (identity/skills/contact/overview):
+      // generic questions often miss them in top-6 vector results, and
+      // the corpus is small. Dedupe by source record, cap total.
+      try {
+        const cr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=source,source_id,title,url,lang,content&lang=eq.${lang}&or=(source.eq.profile,source.eq.skill,and(source.eq.project,source_id.eq.overview))&limit=10`, { headers: svc, signal: timeout(10000) });
+        if (cr.ok) {
+          const seen = new Set(chunks.map((c) => `${c.source}:${c.source_id}`));
+          for (const c of await cr.json()) {
+            const k = `${c.source}:${c.source_id}`;
+            if (!seen.has(k) && typeof c.title === 'string' && typeof c.content === 'string') {
+              seen.add(k); chunks.push({ ...c, similarity: 0, rawSimilarity: 0 });
+            }
+          }
+          chunks = chunks.slice(0, 10);
+        }
+      } catch {}
     } catch (e) {
       // Embedding/match outage (free-tier 429 bursts): fall back to
       // lexical retrieval over same-language chunks so chat still answers.

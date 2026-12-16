@@ -437,8 +437,19 @@ test('cycle8: lexical fallback ranks title hits, gates weak matches; refusal var
     chunk({ source_id: '2', title: 'Blog', content: 'posts cms' })];
   const out = lexicalChunks('Mostashar idea lawyers', rows);
   assert.equal(out[0].title, 'Mostashar legal');
-  assert.equal(lexicalChunks('quantum blockchain synergy', rows).length, 0);
+  // Generic/no-overlap questions still get core+corpus context (the
+  // grounded prompt refuses unknowns); named hits rank first.
+  const generic = lexicalChunks('quantum blockchain synergy', [...rows,
+    chunk({ source: 'profile', source_id: 'identity', title: 'Moataz Mohammed', content: 'developer' })]);
+  assert.ok(generic.some((c) => c.source_id === 'identity'));
   for (const s of ['Moataz does not list his rates', 'The portfolio does not have that', 'ليس لدى موقع معتز هذه المعلومات', 'لا توجد معلومات حول مرتبه']) assert.ok(isRefusal(s), s);
   const p = groundedPrompt({ question: 'Skills?', lang: 'en', chunks: [chunk()] });
   assert.match(p, /Do not append contact/); assert.match(p, /never blend scripts/);
+});
+
+test('cycle9: eval busy/error is failure; core merge + embed no-429-retry wired', async () => {
+  const ev = await readFile(new URL('../../scripts/rag-eval.mjs', import.meta.url), 'utf8');
+  assert.match(ev, /errored/); assert.match(ev, /حصلت مشكلة/);
+  const fn = await readFile(new URL('../../netlify/functions/rag-chat.mjs', import.meta.url), 'utf8');
+  assert.match(fn, /source\.eq\.profile/); assert.match(fn, /'embed', false/);
 });
