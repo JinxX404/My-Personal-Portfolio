@@ -42,13 +42,23 @@ const isoDate = (value) => {
 const arabicPath = (path) => (path === '/' ? '/ar' : `/ar${path}`);
 
 /**
- * Stable lastmod for the static pages: the settings row's updated_at when
- * known, else the newest project date, else '' (no lastmod). Never today's
- * date: a lastmod that changes every day teaches crawlers to ignore it.
+ * Date the static pages' own content/schema last changed in code
+ * (2026-12-16: full-name Person schema + llms.txt; home also gained the
+ * RAG teaser 2026-12-15/16). Bump this when static-page content changes
+ * in code, so lastmod does not stay pinned to an older settings-row date
+ * while the served pages have actually changed.
  */
-export function staticLastmodFor({ settingsUpdatedAt, projects = [] } = {}) {
-  const fromSettings = isoDate(settingsUpdatedAt);
-  if (fromSettings) return fromSettings;
+export const STATIC_CONTENT_UPDATED = '2026-12-16';
+
+/**
+ * Stable lastmod for the static pages: the newest of the settings row's
+ * updated_at, the static-content code date above, and (only when neither
+ * is known) the newest project date. Never today's date: a lastmod that
+ * changes every day teaches crawlers to ignore it.
+ */
+export function staticLastmodFor({ settingsUpdatedAt, projects = [], contentUpdatedAt = STATIC_CONTENT_UPDATED } = {}) {
+  const candidates = [isoDate(settingsUpdatedAt), isoDate(contentUpdatedAt)].filter(Boolean);
+  if (candidates.length) return candidates.sort().at(-1);
   let newest = '';
   for (const p of projects) {
     const date = isoDate(p?.updated_at || p?.created_at);

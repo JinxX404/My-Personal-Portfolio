@@ -203,7 +203,10 @@ export function personJsonLd(profile, socialLinks) {
     url: `${SITE_ORIGIN}/`,
   };
   person.jobTitle = displayRole(profile?.title || profile?.role, CANONICAL_ROLE);
-  person.alternateName = 'معتز محمد';
+  // Full-name variants so exact-name searches match: the profile name is
+  // the short form, the owner's full name repeats the family name.
+  person.alternateName = ['معتز محمد', 'Moataz Mohammed Mohammed', 'معتز محمد محمد']
+    .filter((variant) => variant !== name);
   person.knowsAbout = ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React'];
   person.alumniOf = [
     { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },

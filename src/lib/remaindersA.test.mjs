@@ -110,6 +110,8 @@ test('#139 llms.txt enumerates project URLs via a function, static fallback in s
   assert.match(text, /\[ألفا\]\(https:\/\/moatazz\.site\/ar\/projects\/11111111-1111-4111-8111-111111111111\)/);
   assert.match(text, /\[Beta\]\(https:\/\/moatazz\.site\/ar\/projects\/22222222-2222-4222-8222-222222222222\)/);
   assert.doesNotMatch(text, /bad id/);
+  assert.match(text, /Moataz Mohammed Mohammed/);
+  assert.match(text, /معتز محمد محمد/);
   assert.doesNotMatch(text, /leetcode/i);
   assert.equal(read('../../public/llms.txt'), buildLlms([]), 'static fallback must equal buildLlms([])');
   const rows = await loadProjectRows({

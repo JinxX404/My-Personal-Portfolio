@@ -6,7 +6,7 @@ import { detectPlatform } from './socialPlatforms.mjs';
 import { whatsappNumber, whatsappUrl } from './whatsapp.mjs';
 import { isMissingTableError, prepareServices } from './services.mjs';
 import { missingArabic, SERVICE_SPEC } from '../i18n/content.mjs';
-import { buildSitemap, staticLastmodFor } from '../../netlify/functions/sitemap.mjs';
+import { buildSitemap, staticLastmodFor, STATIC_CONTENT_UPDATED } from '../../netlify/functions/sitemap.mjs';
 
 test('social links: Mostaql and hostname matching', () => {
   assert.equal(detectPlatform('https://mostaql.com/u/someone').key, 'mostaql');
@@ -63,13 +63,20 @@ test('sitemap omits removed /services and /contact-hub routes and dates static p
   assert.ok(!xml.includes('/ar/contact-hub</loc>'));
 });
 
-test('static sitemap lastmod is stable: settings date, then newest project, never today', () => {
+test('static sitemap lastmod is stable: newest of settings/content dates, never today', () => {
+  // Content-date floor: static pages changed in code after the settings row.
+  assert.equal(STATIC_CONTENT_UPDATED, '2026-12-16');
   assert.equal(
     staticLastmodFor({ settingsUpdatedAt: '2026-11-20T10:00:00Z', projects: [{ updated_at: '2026-12-01T00:00:00Z' }] }),
-    '2026-11-20'
+    '2026-12-16'
+  );
+  assert.equal(
+    staticLastmodFor({ settingsUpdatedAt: '2027-01-05T10:00:00Z' }),
+    '2027-01-05'
   );
   assert.equal(
     staticLastmodFor({
+      contentUpdatedAt: '',
       projects: [
         { updated_at: '2026-11-02T00:00:00Z' },
         { updated_at: '2026-11-15T00:00:00Z', created_at: '2026-11-01T00:00:00Z' },
@@ -78,8 +85,8 @@ test('static sitemap lastmod is stable: settings date, then newest project, neve
     }),
     '2026-11-15'
   );
-  assert.equal(staticLastmodFor({}), '');
-  assert.equal(staticLastmodFor({ settingsUpdatedAt: 'not a date', projects: [] }), '');
+  assert.equal(staticLastmodFor({ contentUpdatedAt: '' }), '');
+  assert.equal(staticLastmodFor({ settingsUpdatedAt: 'not a date', contentUpdatedAt: '', projects: [] }), '');
   // A stable date does not change between calls.
   assert.equal(staticLastmodFor({ settingsUpdatedAt: '2026-11-20T10:00:00Z' }), staticLastmodFor({ settingsUpdatedAt: '2026-11-20T10:00:00Z' }));
 });
