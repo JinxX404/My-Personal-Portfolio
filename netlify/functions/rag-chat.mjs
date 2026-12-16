@@ -67,7 +67,9 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     const embedModel = env('GEMINI_EMBED_MODEL') || 'gemini-embedding-001';
     // gemini-2.5-flash is closed to new projects (404 "no longer available
     // to new users", Dec 2026); default to its replacement, fall back once.
-    const models = [...new Set([env('GEMINI_MODEL') || 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'])];
+    // Fallbacks must be models new projects can use: 2.5-flash-lite is
+    // existing-users-only (404 for this project, seen live stage).
+    const models = [...new Set([env('GEMINI_MODEL') || 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'])];
 
     let chunks = [];
     try {

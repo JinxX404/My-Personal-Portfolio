@@ -460,8 +460,9 @@ test('cycle10: 429 never retried, answer cache, prompt cap + no secret terms', a
   const r = await handler(req({ question: 'What has he built?', lang: 'en' }), ip());
   const body = await r.json();
   assert.equal(body.answered, false);
-  // one call per model (2 models), no 429 retry amplification
-  assert.equal(calls.filter((c) => c.url.includes('generateContent')).length, 2);
+  // one call per model (3 models), no 429 retry amplification
+  assert.equal(calls.filter((c) => c.url.includes('generateContent')).length, 3);
+  assert.ok(!calls.some((c) => c.url.includes('gemini-2.5')));
   const calls2 = [];
   const h2 = createHandler({ fetchImpl: mock({ calls: calls2 }), env, sleep: async () => {} });
   await (await h2(req({ question: 'What has he built?', lang: 'en' }), ip())).json();
