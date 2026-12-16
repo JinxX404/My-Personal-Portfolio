@@ -252,6 +252,12 @@ test('prompt: general reasoning from sources, no refuse-for-wording', () => {
   const p = groundedPrompt({ question: 'Compare his backend and frontend experience', lang: 'en', chunks: [chunk()] });
   assert.match(p, /comparisons, rankings, summaries/); assert.match(p, /never refuse over wording alone/);
 });
+test('prompt: partial evidence answered, remainder noted, specific-detail refusal kept', () => {
+  const p = groundedPrompt({ question: 'Which projects use this technology?', lang: 'en', chunks: [chunk()] });
+  assert.match(p, /Partial evidence is answerable/);
+  assert.match(p, /do not refuse the whole question/);
+  assert.match(p, /never overrides the specific-detail refusal/);
+});
 test('stripUncited: markers past citation cap removed', () => {
   assert.equal(stripUncited('A [1] B [5] C [2].', [{ n: 1 }, { n: 2 }]), 'A [1] B C [2].');
 });
