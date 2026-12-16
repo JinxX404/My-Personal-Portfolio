@@ -17,6 +17,21 @@ const COPY = {
     chips: ['عمل مشاريع إيه؟', 'أقوى مهاراته؟', 'أوظفه إزاي؟'],
     error: 'المساعد مش متاح دلوقتي. كلّم معتز واتساب.' },
 };
+
+// Owner-picked design 6 "M + Spark": orange disc, white M, ink spark top-right.
+// Decorative (label text sits beside it); dir=ltr so RTL never mirrors the spark.
+export function RagIcon({ size = 26, className = '' }) {
+  return (
+    <span className={`d-rag-icon ${className}`} style={{ width: size, height: size }} aria-hidden="true" dir="ltr">
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" focusable="false">
+        <circle cx="12" cy="12" r="12" fill="#FF6A3D" />
+        <path d="M5 19V6l7 8 7-8v13" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M18.5 3l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1z" fill="#141310" />
+      </svg>
+    </span>
+  );
+}
+
 export const openRagChat = (question) =>
   window.dispatchEvent(new CustomEvent('rag:open', { detail: { question } }));
 
@@ -59,7 +74,7 @@ export function RagSectionTeaser() {
   const [q, setQ] = useState('');
   return (
     <section className="d-rag-teaser" aria-label={c.title}>
-      <p className="d-rag-eyebrow">AI · RAG</p>
+      <p className="d-rag-eyebrow"><RagIcon size={26} /> AI · RAG</p>
       <h2>{c.title}</h2><p>{c.sub}</p>
       <form onSubmit={(e) => { e.preventDefault(); openRagChat(q.trim() || undefined); }}>
         <input aria-label={c.placeholder} value={q} onChange={(e) => setQ(e.target.value)} placeholder={c.placeholder} maxLength={500} />
@@ -115,12 +130,12 @@ export default function RagChat() {
   return (
     <>
       <button ref={pillRef} type="button" className={`d-rag-pill${open ? ' is-open' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span aria-hidden="true">✦</span> {c.pill}
+        <RagIcon size={26} /> {c.pill}
       </button>
       {open && (
         <div className="d-rag-panel" role="dialog" aria-modal="false" aria-label={c.title}>
           <header>
-            <span className="d-rag-avatar" aria-hidden="true">✦</span>
+            <RagIcon size={38} className="d-rag-avatar" />
             <div className="d-rag-head-text"><strong>{c.title}</strong><small>{c.sub}</small></div>
             <button type="button" className="d-rag-close" onClick={() => setOpen(false)} aria-label={c.close}>×</button>
           </header>
@@ -128,7 +143,7 @@ export default function RagChat() {
             {msgs.length === 0 && (
               <>
                 <div className="d-rag-row assistant">
-                  <span className="d-rag-avatar small" aria-hidden="true">✦</span>
+                  <RagIcon size={28} className="d-rag-avatar small" />
                   <div className="d-rag-msg assistant"><p dir="auto">{c.hello}</p></div>
                 </div>
                 <div className="d-rag-chips in-chat">
@@ -141,7 +156,7 @@ export default function RagChat() {
               </div>
             ) : (
               <div key={i} className="d-rag-row assistant">
-                <span className="d-rag-avatar small" aria-hidden="true">✦</span>
+                <RagIcon size={28} className="d-rag-avatar small" />
                 <div className="d-rag-msg assistant">
                   <Answer text={m.text} citations={m.citations} onNavigate={() => setOpen(false)} />
                   {m.citations?.some((x) => x.url) && (
@@ -157,7 +172,7 @@ export default function RagChat() {
               </div>))}
             {busy && (
               <div className="d-rag-row assistant">
-                <span className="d-rag-avatar small" aria-hidden="true">✦</span>
+                <RagIcon size={28} className="d-rag-avatar small" />
                 <div className="d-rag-msg assistant d-rag-typing" aria-label={c.typing}>
                   <span /><span /><span />
                 </div>

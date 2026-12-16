@@ -1,11 +1,13 @@
 /* RAG chat: floating pill + panel + home teaser (Style D) */
 .d-rag-pill{position:fixed;inset-inline-end:18px;bottom:18px;z-index:60;background:var(--ink);color:var(--card);border:1px solid var(--ink);border-radius:999px;padding:12px 18px;font:600 15px Archivo,Alexandria,sans-serif;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.25)}
-.d-rag-pill span{color:#FF6A3D}
+.d-rag-pill{display:inline-flex;align-items:center;gap:9px;padding-inline-start:9px}
+.d-rag-icon{flex:none;display:inline-grid;place-items:center;line-height:0}
+.d-rag-icon svg{display:block}
 .d-rag-panel{position:fixed;inset-inline-end:18px;bottom:76px;z-index:61;width:min(420px,calc(100vw - 24px));height:min(640px,calc(100dvh - 96px));display:flex;flex-direction:column;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.3);font-family:Archivo,Alexandria,sans-serif;animation:d-rag-in .18s ease-out}
 @keyframes d-rag-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .d-rag-panel header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-.d-rag-avatar{flex:none;width:38px;height:38px;border-radius:50%;background:var(--ink);color:#FF6A3D;display:grid;place-items:center;font-size:17px}
-.d-rag-avatar.small{width:28px;height:28px;font-size:13px;margin-top:2px}
+.d-rag-avatar{flex:none;border-radius:50%}
+.d-rag-avatar.small{margin-top:2px}
 .d-rag-head-text{flex:1;min-width:0}
 .d-rag-head-text strong{display:block;font-size:16px;line-height:1.25}
 .d-rag-head-text small{display:block;color:var(--mute);font-size:12.5px;line-height:1.4;margin-top:1px}
@@ -54,7 +56,7 @@
 .d-rag-teaser{border:1px solid var(--line);border-radius:20px;background:var(--card);padding:clamp(24px,4vw,44px);margin:0 0 var(--d-rhythm)}
 .d-rag-teaser h2{font-size:clamp(28px,4vw,44px);margin:6px 0;line-height:1.15}
 .d-rag-teaser p{color:var(--mute);margin:0 0 18px}
-.d-rag-eyebrow{font:600 12px 'JetBrains Mono',monospace;letter-spacing:.18em;color:var(--acc-text)!important;margin:0!important}
+.d-rag-eyebrow{display:flex;align-items:center;gap:10px;font:600 12px 'JetBrains Mono',monospace;letter-spacing:.18em;color:var(--acc-text)!important;margin:0!important}
 .d-rag-teaser form{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;background:var(--bg);padding:6px;margin-bottom:14px}
 .d-rag-teaser input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);padding:9px 14px;font:inherit;outline:none}
 .d-rag-teaser form button{flex:none;width:42px;height:42px;border-radius:50%;background:#FF6A3D;color:#141414;border:0;font-size:19px;cursor:pointer}
