@@ -48,9 +48,9 @@ test('serviceKeyMatches is exact and empty-safe', () => {
 test('collectChunks builds EN+AR chunks incl. contact/hiring', async () => {
   const { fetchImpl } = mockFetch();
   const chunks = await collectChunks({ fetchImpl, supabaseUrl: 'https://x.supabase.co', serviceKey: 'svc-test' });
-  // project x2, skills x2, identity x2, about x2, contact x2, timeline x2
-  assert.equal(chunks.length, 12);
-  assert.equal(chunks.filter((c) => c.lang === 'ar').length, 6);
+  // project x2, overview x2, skills x2, identity x2, about x2, contact x2, timeline x2
+  assert.equal(chunks.length, 14);
+  assert.equal(chunks.filter((c) => c.lang === 'ar').length, 7);
   const idAr = chunks.find((c) => c.source_id === 'identity' && c.lang === 'ar');
   assert.match(idAr.content, /الاسم: معتز محمد/); assert.match(idAr.content, /البورتفوليو/);
   assert.ok(!idAr.content.includes('محفظة'));
@@ -62,10 +62,10 @@ test('collectChunks builds EN+AR chunks incl. contact/hiring', async () => {
 test('reindexRag embeds, upserts, deletes stale, returns counts', async () => {
   const { fetchImpl, calls } = mockFetch();
   const r = await reindexRag({ fetchImpl, supabaseUrl: 'https://x.supabase.co', serviceKey: 'svc-test', geminiKey: 'gem-test' });
-  assert.deepEqual(r, { chunks: 12, byLang: { en: 6, ar: 6 }, staleDeleted: 1 });
+  assert.deepEqual(r, { chunks: 14, byLang: { en: 7, ar: 7 }, staleDeleted: 1 });
   const up = calls.find((c) => c.url.includes('rag_chunks?on_conflict'));
   const rows = JSON.parse(up.body);
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 14);
   assert.ok(rows.every((row) => row.embedding.length === 768 && row.updated_at));
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.url.includes('id=in.(99)')));
   const embed = calls.find((c) => c.url.includes('batchEmbedContents'));
@@ -86,7 +86,7 @@ test('handler: service-key header runs reindex, returns counts only', async () =
   const res = await createHandler({ fetchImpl, env })(req({ 'x-service-key': 'svc-test' }), { ip: '9.9.9.1' });
   const data = await res.json();
   assert.equal(res.status, 200);
-  assert.deepEqual(data, { ok: true, chunks: 12, byLang: { en: 6, ar: 6 }, staleDeleted: 1 });
+  assert.deepEqual(data, { ok: true, chunks: 14, byLang: { en: 7, ar: 7 }, staleDeleted: 1 });
   assert.ok(!JSON.stringify(data).includes('svc-test') && !JSON.stringify(data).includes('gem-test'));
 });
 
@@ -98,7 +98,7 @@ test('handler: no auth 401, wrong service key falls to admin check, AAL1 403, AA
   assert.equal((await h(req({ authorization: `Bearer ${jwt('aal1')}` }), { ip: '9.9.9.4' })).status, 403);
   const ok = await h(req({ authorization: `Bearer ${jwt('aal2')}` }), { ip: '9.9.9.5' });
   assert.equal(ok.status, 200);
-  assert.equal((await ok.json()).chunks, 12);
+  assert.equal((await ok.json()).chunks, 14);
 });
 
 test('handler: 405, 503 unconfigured, 502 stage-only on embed failure', async () => {

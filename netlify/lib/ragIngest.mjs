@@ -49,6 +49,15 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       source: 'project', source_id: `${p.id}${i ? `#${i}` : ''}`, title: p.title,
       url: `${lang === 'ar' ? '/ar' : ''}/projects/${p.id}`, lang, content }));
   }
+  for (const lang of ['en', 'ar']) {
+    const titles = projects.map((p) => pick(p, 'title', 'title_ar', lang) || p.title).filter(Boolean);
+    if (titles.length) chunks.push({ source: 'project', source_id: 'overview',
+      title: lang === 'ar' ? 'كل المشاريع' : 'All projects',
+      url: `${lang === 'ar' ? '/ar' : ''}/projects`, lang,
+      content: lang === 'ar'
+        ? `عدد مشاريع معتز محمد في البورتفوليو: ${titles.length} مشروع. المشاريع هي: ${titles.join('، ')}.`
+        : `Moataz Mohammed has ${titles.length} projects in his portfolio. The projects are: ${titles.join(', ')}.` });
+  }
   const skills = await get('skills?select=*').catch(() => []);
   if (skills.length) {
     // Grouped by category, ordered by level/order from the data itself —
@@ -65,14 +74,14 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
         const cat = catName.get(s.category_id);
         const label = (lang === 'ar' ? cat?.title_ar || cat?.title : cat?.title) || (lang === 'ar' ? 'مهارات أخرى' : 'Other skills');
         if (!groups.has(label)) groups.set(label, []);
-        groups.get(label).push(s.level != null && s.level !== '' ? `${s.name} (level ${s.level})` : s.name);
+        groups.get(label).push(s.name);
       }
       const body = [...groups.entries()].map(([k, v]) => `${k}: ${v.join(', ')}`).join('. ');
       chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
         url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
         content: lang === 'ar'
-          ? `مهارات معتز محمد وتقنياته حسب التصنيف، مرتبة بالمستوى: ${body}.`
-          : `Moataz Mohammed's skills and technologies by category, ordered by level: ${body}.` });
+          ? `مهارات معتز محمد وتقنياته حسب التصنيف، مرتبة من الأقوى: ${body}.`
+          : `Moataz Mohammed's skills and technologies by category, ordered strongest first: ${body}.` });
     }
   }
   let settings = await get('portfolio_settings?select=profile,career_data').catch(() => []);
