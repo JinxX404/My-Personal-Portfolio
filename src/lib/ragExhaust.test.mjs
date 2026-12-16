@@ -430,3 +430,15 @@ test('cycle7: citations renumbered sequential, Arabic comma, prompt quality rule
   const ingest = await readFile(new URL('../../netlify/lib/ragIngest.mjs', import.meta.url), 'utf8');
   assert.match(ingest, /category order does not indicate strength/);
 });
+
+test('cycle8: lexical fallback ranks title hits, gates weak matches; refusal variants; prompt no-CTA rule', async () => {
+  const { lexicalChunks, isRefusal } = await import('../../netlify/lib/rag.mjs');
+  const rows = [chunk({ title: 'Mostashar legal', content: 'lawyers contracts' }),
+    chunk({ source_id: '2', title: 'Blog', content: 'posts cms' })];
+  const out = lexicalChunks('Mostashar idea lawyers', rows);
+  assert.equal(out[0].title, 'Mostashar legal');
+  assert.equal(lexicalChunks('quantum blockchain synergy', rows).length, 0);
+  for (const s of ['Moataz does not list his rates', 'The portfolio does not have that', 'ليس لدى موقع معتز هذه المعلومات', 'لا توجد معلومات حول مرتبه']) assert.ok(isRefusal(s), s);
+  const p = groundedPrompt({ question: 'Skills?', lang: 'en', chunks: [chunk()] });
+  assert.match(p, /Do not append contact/); assert.match(p, /never blend scripts/);
+});

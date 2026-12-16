@@ -3,7 +3,7 @@
 // GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY. Optional: GEMINI_MODEL,
 // GEMINI_EMBED_MODEL, TURNSTILE_SECRET_KEY (verified when token sent).
 import { readEnv } from './ga-history.mjs';
-import { rerankChunks, renumberCitations, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer, isRefusal } from '../lib/rag.mjs';
+import { rerankChunks, renumberCitations, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer, isRefusal, lexicalChunks } from '../lib/rag.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
@@ -78,9 +78,17 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       if (!Array.isArray(rows)) throw new Error('match shape');
       chunks = rerankChunks(query, rows);
     } catch (e) {
+      // Embedding/match outage (free-tier 429 bursts): fall back to
+      // lexical retrieval over same-language chunks so chat still answers.
+      try {
+        const lr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=source,source_id,title,url,lang,content&lang=eq.${lang}&limit=200`, { headers: svc, signal: timeout(10000) });
+        if (lr.ok) chunks = lexicalChunks(query, await lr.json());
+      } catch {}
+      if (!chunks.length) {
       // 200, not 502: Cloudflare replaces origin 502 bodies with plain
       // "error code: 502", which breaks the chat UI's JSON parse.
       return json(200, { answer: lang === 'ar' ? 'حصلت مشكلة. جرّب تاني أو كلّم معتز واتساب.' : 'Something went wrong. Try again or WhatsApp Moataz.', citations: [], answered: false, stage: String(e?.message || 'retrieve').slice(0, 40) });
+      }
     }
 
     const log = (answered) => fetchImpl(`${supabaseUrl}/rest/v1/rag_questions`, {
