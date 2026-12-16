@@ -11,7 +11,21 @@ const json = (status, body) => new Response(JSON.stringify(body), {
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 const hits = new Map();
 
-export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Date.now() } = {}) {
+export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  // Free-tier Gemini returns transient 429/5xx under bursts; retry those
+  // (and network errors) with backoff instead of surfacing "busy".
+  const fetchRetry = async (url, opts, label) => {
+    let last;
+    for (const wait of [0, 1500, 4000]) {
+      if (wait) await sleep(wait);
+      try {
+        const r = await fetchImpl(url, opts);
+        if (r.ok || ![429, 500, 502, 503, 504].includes(r.status)) return r;
+        last = new Error(`${label} ${r.status}`);
+      } catch (e) { last = e; }
+    }
+    throw last || new Error(label);
+  };
   return async (req, context) => {
     if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
     const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
@@ -46,11 +60,11 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
 
     let chunks = [];
     try {
-      const er = await fetchImpl(`${GEMINI}/${embedModel}:embedContent`, {
+      const er = await fetchRetry(`${GEMINI}/${embedModel}:embedContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({ content: { parts: [{ text: query }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 768 }),
         signal: timeout(10000),
-      });
+      }, 'embed');
       if (!er.ok) throw new Error(`embed ${er.status}`);
       const embedding = (await er.json())?.embedding?.values;
       if (!Array.isArray(embedding) || embedding.length !== 768 || !embedding.every(Number.isFinite)) throw new Error('embed shape');
@@ -80,7 +94,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     let lastErr = 'generate';
     for (const model of models) {
       try {
-        const gr = await fetchImpl(`${GEMINI}/${model}:generateContent`, {
+        const gr = await fetchRetry(`${GEMINI}/${model}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
           body: JSON.stringify({
             contents: [{ parts: [{ text: groundedPrompt({ question, chunks, lang, history }) }] }],
@@ -88,7 +102,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
             generationConfig: { maxOutputTokens: 800 },
           }),
           signal: timeout(20000),
-        });
+        }, 'generate');
         if (!gr.ok) throw new Error(`generate ${gr.status}`);
         const answer = cleanAnswer((await gr.json())?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').slice(0, 2000));
         if (!answer) throw new Error('empty answer');

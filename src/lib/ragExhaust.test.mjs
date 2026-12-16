@@ -144,7 +144,7 @@ test('handler 503 missing key/service/url, AR message, no upstream call', async 
 });
 test('handler upstream failures: 200 fallback (CF masks 502), no leak', async () => {
   for (const o of [{ embedStatus: 429 }, { matchStatus: 500 }, { genStatus: 503 }, { answer: '' }]) {
-    const res = await createHandler({ fetchImpl: mock(o), env })(req({ question: 'Skills?' }), ip());
+    const res = await createHandler({ fetchImpl: mock(o), env, sleep: async () => {} })(req({ question: 'Skills?' }), ip());
     assert.equal(res.status, 200, JSON.stringify(o));
     const body = await res.json();
     assert.equal(body.answered, false); assert.match(body.answer, /WhatsApp|Try again/);
@@ -402,4 +402,15 @@ test('cycle3: pronoun subject + injection-underlying-topic prompt, refusal postp
   assert.equal(isRefusal('Moataz built Mostashar [1].'), false);
   const ingest = await readFile(new URL('../../netlify/lib/ragIngest.mjs', import.meta.url), 'utf8');
   assert.match(ingest, /deepText\(profile\)/); assert.match(ingest, /\/cv/);
+});
+
+test('cycle6: transient 429 on generate retries and answers, not busy', async () => {
+  let gen = 0; const base = mock({ answer: 'Skills answer [1].' });
+  const fetchImpl = async (url, opts) => {
+    if (String(url).includes(':generateContent') && ++gen === 1) return { ok: false, status: 429, json: async () => ({}) };
+    return base(url, opts);
+  };
+  const res = await createHandler({ fetchImpl, env, sleep: async () => {} })(req({ question: 'Skills?' }), ip());
+  const body = await res.json();
+  assert.equal(body.answered, true); assert.ok(gen >= 2);
 });
