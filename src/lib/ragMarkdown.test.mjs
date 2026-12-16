@@ -50,4 +50,5 @@ test('chat UI wires markdown, source chips, typing dots, mobile bottom sheet', a
   assert.doesNotMatch(css, /height:100dvh/);
   assert.doesNotMatch(jsx, /RagSectionTeaser|ragPopup/);
   assert.match(css, /border-radius:18px/);
+  assert.match(css, /@media\(min-width:641px\)[\s\S]*inset-inline-end:18px[\s\S]*width:400px/);
 });

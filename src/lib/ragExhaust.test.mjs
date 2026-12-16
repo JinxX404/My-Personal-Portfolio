@@ -211,9 +211,9 @@ test('UI: a11y labels/live/escape/focus, chips EN/AR, no raw HTML', async () => 
     /اسأل عن معتز/, /Ask about Moataz/, /rag_question/, /dir="auto"/]) assert.match(s, re);
   assert.ok(!/dangerouslySetInnerHTML/.test(s));
 });
-test('CSS: bottom sheet 62dvh, focus-visible, RTL arrow, reduced motion, no teaser', async () => {
+test('CSS: mobile bottom sheet 62dvh + desktop corner card, focus-visible, RTL arrow, reduced motion, no teaser', async () => {
   const s = await readFile(new URL('../../src/styles/rag.css', import.meta.url), 'utf8');
-  for (const re of [/62dvh/, /d-rag-grab/, /d-rag-sheet-in/, /focus-visible/, /\[dir=rtl\]/, /prefers-reduced-motion/, /d-rag-float/, /d-rag-twinkle/]) assert.match(s, re);
+  for (const re of [/62dvh/, /d-rag-grab/, /d-rag-sheet-in/, /focus-visible/, /\[dir=rtl\]/, /prefers-reduced-motion/, /d-rag-float/, /d-rag-twinkle/, /@media\(min-width:641px\)/, /width:400px/, /inset-inline-end:18px/, /height:min\(70dvh,640px\)/, /d-rag-pop-in/]) assert.match(s, re);
   assert.doesNotMatch(s, /100dvh|d-rag-teaser|messenger|bubble/);
 });
 test('no key in client code', async () => {
