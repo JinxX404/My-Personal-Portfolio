@@ -77,7 +77,7 @@ test('citations: dedupe, numbering preserved, external/js urls dropped', () => {
   const c = citationsFrom(chunks, 'A [1] B [3] C [4] D [5] E [6]');
   assert.equal(c.length, 3); assert.equal(c[0].url, '/projects/1');
   assert.deepEqual(c.slice(1).map((x) => x.url), [null, null]);
-  assert.deepEqual(c.map((x) => x.n), [1, 3, 4]);
+  assert.deepEqual(c.map((x) => x.n), [1, 2, 3]); assert.deepEqual(c.map((x) => x.sourceN), [1, 3, 4]);
   assert.equal(citationsFrom(chunks, 'معتز محمد.').length, 0);
 });
 test('cleanAnswer: محفظة never survives', () => {
@@ -396,7 +396,7 @@ test('cycle3: pronoun subject + injection-underlying-topic prompt, refusal postp
   const { isRefusal } = await import('../../netlify/lib/rag.mjs');
   const p = groundedPrompt({ question: 'لخص لي مميزاته', lang: 'ar', chunks: [{ title: 'T', content: 'C' }] });
   assert.match(p, /pronouns.*always refer to Moataz/);
-  assert.match(p, /answer the underlying topic/);
+  assert.match(p, /answer any underlying portfolio topic/);
   assert.equal(isRefusal("I do not have that information [5]."), true);
   assert.equal(isRefusal('لا تتوفر لدي هذه المعلومات [3].'), true);
   assert.equal(isRefusal('Moataz built Mostashar [1].'), false);
@@ -413,4 +413,20 @@ test('cycle6: transient 429 on generate retries and answers, not busy', async ()
   const res = await createHandler({ fetchImpl, env, sleep: async () => {} })(req({ question: 'Skills?' }), ip());
   const body = await res.json();
   assert.equal(body.answered, true); assert.ok(gen >= 2);
+});
+
+test('cycle7: citations renumbered sequential, Arabic comma, prompt quality rules', async () => {
+  const chunks = [chunk(), chunk({ source_id: '2', title: 'B' }), chunk({ source_id: '3', title: 'C' }),
+    chunk({ source_id: '4', title: 'D', url: '/projects/4' }), chunk({ source_id: '5', title: 'E', url: '/projects/5' }),
+    chunk({ source_id: '6', title: 'F', url: '/projects/6' })];
+  const c = citationsFrom(chunks, 'A [2] B [4، 6] C [5].');
+  assert.deepEqual(c.map((x) => x.n), [1, 2, 3]);
+  assert.deepEqual(c.map((x) => x.sourceN), [2, 4, 6]);
+  const { renumberCitations } = await import('../../netlify/lib/rag.mjs');
+  assert.equal(renumberCitations('A [2] B [4، 6] C [5].', c), 'A [1] B [2][3] C.');
+  const p = groundedPrompt({ question: 'خبرته قد إيه؟', lang: 'ar', chunks: [chunk()] });
+  assert.match(p, /third person/); assert.match(p, /Source priority/);
+  assert.match(p, /Never infer strength/); assert.match(p, /no underlying topic, refuse/);
+  const ingest = await readFile(new URL('../../netlify/lib/ragIngest.mjs', import.meta.url), 'utf8');
+  assert.match(ingest, /category order does not indicate strength/);
 });
