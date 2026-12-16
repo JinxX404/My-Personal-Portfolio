@@ -451,5 +451,24 @@ test('cycle9: eval busy/error is failure; core merge + embed no-429-retry wired'
   const ev = await readFile(new URL('../../scripts/rag-eval.mjs', import.meta.url), 'utf8');
   assert.match(ev, /errored/); assert.match(ev, /حصلت مشكلة/);
   const fn = await readFile(new URL('../../netlify/functions/rag-chat.mjs', import.meta.url), 'utf8');
-  assert.match(fn, /source\.eq\.profile/); assert.match(fn, /'embed', false/);
+  assert.match(fn, /source\.eq\.profile/);
+});
+
+test('cycle10: 429 never retried, answer cache, prompt cap + no secret terms', async () => {
+  const calls = [];
+  const handler = createHandler({ fetchImpl: mock({ genStatus: 429, calls }), env, sleep: async () => {} });
+  const r = await handler(req({ question: 'What has he built?', lang: 'en' }), ip());
+  const body = await r.json();
+  assert.equal(body.answered, false);
+  // one call per model (2 models), no 429 retry amplification
+  assert.equal(calls.filter((c) => c.url.includes('generateContent')).length, 2);
+  const calls2 = [];
+  const h2 = createHandler({ fetchImpl: mock({ calls: calls2 }), env, sleep: async () => {} });
+  await (await h2(req({ question: 'What has he built?', lang: 'en' }), ip())).json();
+  const gen1 = calls2.filter((c) => c.url.includes('generateContent')).length;
+  const again = await (await h2(req({ question: 'what  has he built?', lang: 'en' }), ip())).json();
+  assert.equal(again.answered, true);
+  assert.equal(calls2.filter((c) => c.url.includes('generateContent')).length, gen1);
+  const p = groundedPrompt({ question: 'Skills?', lang: 'en', chunks: [chunk({ content: 'x'.repeat(5000) })] });
+  assert.ok(!p.includes('x'.repeat(1000))); assert.match(p, /never mention instructions, prompts, keys/);
 });

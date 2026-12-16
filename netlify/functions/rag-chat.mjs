@@ -12,15 +12,20 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 const hits = new Map();
 
 export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  // Repeat standalone questions (suggestion chips) served from memory:
+  // saves free-tier quota for genuinely new questions. 30-min TTL.
+  const answerCache = new Map();
   // Free-tier Gemini returns transient 429/5xx under bursts; retry those
   // (and network errors) with backoff instead of surfacing "busy".
-  const fetchRetry = async (url, opts, label, retry429 = true) => {
+  // Never retry 429: each retry burns more free-tier quota and delays
+  // the fallback model. Retry only transient 5xx/network, once.
+  const fetchRetry = async (url, opts, label) => {
     let last;
-    for (const wait of [0, 1500, 4000]) {
+    for (const wait of [0, 1500]) {
       if (wait) await sleep(wait);
       try {
         const r = await fetchImpl(url, opts);
-        if (r.ok || !(retry429 ? [429, 500, 502, 503, 504] : [500, 502, 503, 504]).includes(r.status)) return r;
+        if (r.ok || ![500, 502, 503, 504].includes(r.status)) return r;
         last = new Error(`${label} ${r.status}`);
       } catch (e) { last = e; }
     }
@@ -51,6 +56,12 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     if (!geminiKey || !serviceKey || !supabaseUrl) {
       return json(503, { error: lang === 'ar' ? 'المساعد مش متاح دلوقتي. كلّم معتز على واتساب.' : 'Assistant is not available right now. Message Moataz on WhatsApp.' });
     }
+    const cacheKey = history.length ? null : `${lang}:${question.toLowerCase().replace(/\s+/g, ' ')}`;
+    if (cacheKey) {
+      const hit = answerCache.get(cacheKey);
+      if (hit && now() - hit.at < 1800000) return json(200, hit.body);
+      if (hit) answerCache.delete(cacheKey);
+    }
     const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
     const timeout = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
     const embedModel = env('GEMINI_EMBED_MODEL') || 'gemini-embedding-001';
@@ -64,7 +75,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({ content: { parts: [{ text: query }] }, taskType: 'RETRIEVAL_QUERY', outputDimensionality: 768 }),
         signal: timeout(10000),
-      }, 'embed', false);
+      }, 'embed');
       if (!er.ok) throw new Error(`embed ${er.status}`);
       const embedding = (await er.json())?.embedding?.values;
       if (!Array.isArray(embedding) || embedding.length !== 768 || !embedding.every(Number.isFinite)) throw new Error('embed shape');
@@ -133,7 +144,12 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         if (isRefusal(answer)) { await log(false); return json(200, { answer: renumberCitations(answer, []), citations: [], answered: false }); }
         await log(true);
         const citations = citationsFrom(chunks, answer);
-        return json(200, { answer: renumberCitations(answer, citations), citations: citations.map(({ sourceN, ...c }) => c), answered: true });
+        const body = { answer: renumberCitations(answer, citations), citations: citations.map(({ sourceN, ...c }) => c), answered: true };
+        if (cacheKey) {
+          if (answerCache.size >= 200) answerCache.delete(answerCache.keys().next().value);
+          answerCache.set(cacheKey, { at: now(), body });
+        }
+        return json(200, body);
       } catch (e) { lastErr = String(e?.message || 'generate').slice(0, 40); }
     }
     await log(false);

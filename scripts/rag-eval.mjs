@@ -60,7 +60,9 @@ export const EVAL_CASES = [
 ];
 
 const endpoint = process.argv[2] || 'https://moatazz.site/.netlify/functions/rag-chat';
-const delay = Number(process.env.RAG_EVAL_DELAY_MS || 6500);
+// 13s spacing: free-tier generate quota is per-minute; faster spacing
+// measures quota exhaustion, not answer quality.
+const delay = Number(process.env.RAG_EVAL_DELAY_MS || 13000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function ask(question, lang, history) {
