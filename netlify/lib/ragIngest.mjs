@@ -80,8 +80,8 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
         url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
         content: lang === 'ar'
-          ? `مهارات معتز محمد وتقنياته حسب التصنيف، مرتبة من الأقوى: ${body}.`
-          : `Moataz Mohammed's skills and technologies by category, ordered strongest first: ${body}.` });
+          ? `مهارات معتز محمد وتقنياته حسب التصنيف (ترتيب التصنيفات لا يعني الأقوى): ${body}.`
+          : `Moataz Mohammed's skills and technologies grouped by category (category order does not indicate strength): ${body}.` });
     }
   }
   let settings = await get('portfolio_settings?select=profile,career_data').catch(() => []);
