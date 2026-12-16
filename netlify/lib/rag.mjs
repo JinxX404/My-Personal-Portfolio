@@ -165,24 +165,33 @@ export function chunkText(text, max = 1200) {
 // as answered, whatever the model appended.
 export const isRefusal = (s) => /don'?t have|do not have|does not (list|have|contain)|not (listed|available) in|no information (about|on)|معنديش|لا أملك|ليس لدي|ليس لدى|لا تتوفر|لا توجد معلومات/i.test(String(s || ''));
 
-// Lexical-only retrieval fallback when the embedding provider is
-// rate-limited (free-tier 429): rank same-language chunks by generic
-// token overlap, title hits weighted. Keeps chat answering instead of
-// "something went wrong" during quota bursts. No topic rules.
-export function lexicalChunks(query, rows, limit = 6) {
+// Lexical fallback when embedding is rate-limited (free-tier 429):
+// rank by generic token overlap, then fill with core chunks
+// (identity/skills/contact/overview) and the rest of the small
+// same-language corpus. Generic questions ("education?", "صاحب
+// الموقع مين؟") share no exact terms with their chunk, so lexical
+// gating alone returned nothing and chat errored; the corpus is
+// ~15 chunks/lang, so full-corpus context is cheap and the grounded
+// prompt still refuses unknowns. No topic rules.
+export function lexicalChunks(query, rows, limit = 20) {
   const terms = tokenize(query);
-  if (!terms.length) return [];
-  return (Array.isArray(rows) ? rows : [])
-    .filter((c) => typeof c?.title === 'string' && typeof c?.content === 'string')
-    .map((c) => {
+  const valid = (Array.isArray(rows) ? rows : [])
+    .filter((c) => typeof c?.title === 'string' && typeof c?.content === 'string');
+  const scored = valid.map((c) => {
       const title = new Set(tokenize(c.title));
       const body = new Set(tokenize(c.content));
       const titleHits = terms.filter((t) => title.has(t)).length;
       const bodyHits = terms.filter((t) => body.has(t)).length;
-      const score = (2 * titleHits + bodyHits) / (2 * terms.length);
+      const score = terms.length ? (2 * titleHits + bodyHits) / (2 * terms.length) : 0;
       return { ...c, similarity: score, rawSimilarity: score, titleHits, bodyHits };
-    })
-    .filter((c) => c.titleHits > 0 || c.bodyHits >= 2)
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, limit);
+    }).sort((a, b) => b.similarity - a.similarity);
+  const core = (c) => c.source === 'profile' || c.source === 'skill' || c.source_id === 'overview';
+  const seen = new Set(); const out = [];
+  for (const c of [...scored.filter((c) => c.titleHits > 0 || c.bodyHits > 0),
+                   ...scored.filter(core), ...scored]) {
+    const k = `${c.source}:${c.source_id}:${c.title}`;
+    if (seen.has(k)) continue; seen.add(k); out.push(c);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
