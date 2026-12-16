@@ -1,11 +1,17 @@
-/* RAG chat: floating pill + panel + home teaser (Style D) */
+/* RAG chat: floating pill + bottom sheet (Style D). Owner pick 2026-12-16: chatbot only, no home section. */
 .d-rag-pill{position:fixed;inset-inline-end:18px;bottom:18px;z-index:60;background:var(--ink);color:var(--card);border:1px solid var(--ink);border-radius:999px;padding:12px 18px;font:600 15px Archivo,Alexandria,sans-serif;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.25)}
-.d-rag-pill span{color:#FF6A3D}
-.d-rag-panel{position:fixed;inset-inline-end:18px;bottom:76px;z-index:61;width:min(420px,calc(100vw - 24px));height:min(640px,calc(100dvh - 96px));display:flex;flex-direction:column;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.3);font-family:Archivo,Alexandria,sans-serif;animation:d-rag-in .18s ease-out}
-@keyframes d-rag-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.d-rag-pill{display:inline-flex;align-items:center;gap:9px;padding-inline-start:9px}
+.d-rag-icon{flex:none;display:inline-grid;place-items:center;line-height:0}
+.d-rag-icon svg{display:block}
+.d-rag-panel{position:fixed;inset-inline:0;bottom:0;z-index:61;width:min(560px,100dvw);margin-inline:auto;height:min(62dvh,640px);display:flex;flex-direction:column;background:var(--card);color:var(--ink);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;overflow:hidden;box-shadow:0 -12px 40px rgba(0,0,0,.28);font-family:Archivo,Alexandria,sans-serif;animation:d-rag-sheet-in .26s cubic-bezier(.2,.9,.3,1)}
+@keyframes d-rag-sheet-in{from{transform:translateY(100%)}to{transform:none}}
+.d-rag-panel.is-closing{animation:d-rag-sheet-out .18s ease-in forwards}
+@keyframes d-rag-sheet-out{to{transform:translateY(100%)}}
+.d-rag-grab{flex:none;width:40px;height:4px;border-radius:2px;background:var(--line);margin:8px auto 0}
+.d-rag-panel header{padding-top:8px}
 .d-rag-panel header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-.d-rag-avatar{flex:none;width:38px;height:38px;border-radius:50%;background:var(--ink);color:#FF6A3D;display:grid;place-items:center;font-size:17px}
-.d-rag-avatar.small{width:28px;height:28px;font-size:13px;margin-top:2px}
+.d-rag-avatar{flex:none;border-radius:50%}
+.d-rag-avatar.small{margin-top:2px}
 .d-rag-head-text{flex:1;min-width:0}
 .d-rag-head-text strong{display:block;font-size:16px;line-height:1.25}
 .d-rag-head-text small{display:block;color:var(--mute);font-size:12.5px;line-height:1.4;margin-top:1px}
@@ -51,20 +57,27 @@
 .d-rag-chips.in-chat{padding-inline-start:36px}
 .d-rag-chips button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer;font:inherit;font-size:13.5px}
 .d-rag-chips button:hover{border-color:#FF6A3D;color:var(--acc-text)}
-.d-rag-teaser{border:1px solid var(--line);border-radius:20px;background:var(--card);padding:clamp(24px,4vw,44px);margin:0 0 var(--d-rhythm)}
-.d-rag-teaser h2{font-size:clamp(28px,4vw,44px);margin:6px 0;line-height:1.15}
-.d-rag-teaser p{color:var(--mute);margin:0 0 18px}
-.d-rag-eyebrow{font:600 12px 'JetBrains Mono',monospace;letter-spacing:.18em;color:var(--acc-text)!important;margin:0!important}
-.d-rag-teaser form{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;background:var(--bg);padding:6px;margin-bottom:14px}
-.d-rag-teaser input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);padding:9px 14px;font:inherit;outline:none}
-.d-rag-teaser form button{flex:none;width:42px;height:42px;border-radius:50%;background:#FF6A3D;color:#141414;border:0;font-size:19px;cursor:pointer}
 @media(max-width:640px){
-  .d-rag-panel{inset:0;width:100dvw;height:100dvh;border:0;border-radius:0;bottom:0}
+  .d-rag-panel{height:62dvh}
   .d-rag-pill{inset-inline-end:12px;bottom:12px}
-  .d-rag-pill.is-open{display:none}
-  .d-rag-inputbar input,.d-rag-teaser input{font-size:16px}
+  .d-rag-inputbar input{font-size:16px}
   .d-rag-msg{max-width:90%}
 }
-.d-rag-pill:focus-visible,.d-rag-panel button:focus-visible,.d-rag-chips button:focus-visible,.d-rag-teaser button:focus-visible{outline:2px solid #FF6A3D;outline-offset:2px}
-[dir=rtl] .d-rag-inputbar button,[dir=rtl] .d-rag-teaser form button{transform:scaleX(-1)}
-@media(prefers-reduced-motion:reduce){.d-rag-typing span,.d-rag-panel{animation:none}}
+/* Desktop/web: corner card anchored bottom-inline-end (bottom-right EN, bottom-left AR). */
+@media(min-width:641px){
+  .d-rag-panel{inset-inline:auto;inset-inline-end:18px;bottom:18px;width:400px;max-width:calc(100dvw - 36px);height:min(70dvh,640px);margin:0;border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 50px rgba(0,0,0,.30);transform-origin:bottom right;animation:d-rag-pop-in .24s cubic-bezier(.2,.9,.3,1)}
+  [dir=rtl] .d-rag-panel{transform-origin:bottom left}
+  .d-rag-panel.is-closing{animation:d-rag-pop-out .16s ease-in forwards}
+  .d-rag-grab{display:none}
+}
+@keyframes d-rag-pop-in{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes d-rag-pop-out{to{opacity:0;transform:translateY(12px) scale(.97)}}
+.d-rag-pill:focus-visible,.d-rag-panel button:focus-visible,.d-rag-chips button:focus-visible{outline:2px solid #FF6A3D;outline-offset:2px}
+[dir=rtl] .d-rag-inputbar button{transform:scaleX(-1)}
+@media(prefers-reduced-motion:reduce){.d-rag-typing span,.d-rag-panel,.d-rag-panel.is-closing{animation:none}}
+/* Animation B (owner pick): pill floats, spark twinkles, until first open. */
+.d-rag-pill.is-attn{animation:d-rag-float 1.8s ease-in-out infinite}
+@keyframes d-rag-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.d-rag-pill.is-attn .d-rag-spark{transform-origin:54px 10.5px;animation:d-rag-twinkle 1.6s ease-in-out infinite}
+@keyframes d-rag-twinkle{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.45) rotate(25deg)}}
+@media(prefers-reduced-motion:reduce){.d-rag-pill.is-attn,.d-rag-pill.is-attn .d-rag-spark{animation:none}}
