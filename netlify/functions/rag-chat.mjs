@@ -11,11 +11,22 @@
 // Gemini quota. Direct scripted callers can forge Origin; the cap is
 // the hard ceiling for them.
 import { readEnv } from './ga-history.mjs';
+import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { rerankChunks, renumberCitations, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer, isRefusal, lexicalChunks } from '../lib/rag.mjs';
 
-const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+const json = (status, body, extraHeaders = {}) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extraHeaders },
 });
+
+// RAG_DAILY_QUESTION_CAP: unset = 500, "0" = deliberately disabled.
+// Anything else non-numeric/negative is a config typo: fall back to the
+// default ceiling (never silently disable it) and flag it for logging.
+export function parseDailyCap(raw) {
+  if (raw === '' || raw == null) return { cap: 500, invalid: false };
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) return { cap: 500, invalid: true };
+  return { cap: Number.parseInt(text, 10), invalid: false };
+}
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 const hits = new Map();
 
@@ -23,6 +34,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
   // Repeat standalone questions (suggestion chips) served from memory:
   // saves free-tier quota for genuinely new questions. 30-min TTL.
   const answerCache = new Map();
+  let capWarned = false;
   // Free-tier Gemini returns transient 429/5xx under bursts; retry those
   // (and network errors) with backoff instead of surfacing "busy".
   // Never retry 429: each retry burns more free-tier quota and delays
@@ -60,10 +72,11 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       } catch { return json(403, { error: 'Invalid request.' }); }
     }
     const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
-    if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now() - t < 60000)) hits.delete(k);
-    const recent = (hits.get(ip) || []).filter((t) => now() - t < 60000);
-    if (recent.length >= 10) return json(429, { error: 'Too many questions. Wait a minute.' });
-    recent.push(now()); hits.set(ip, recent);
+    const rate = checkRateLimit(hits, ip, { limit: 10, windowMs: 60000, nowMs: now() });
+    if (!rate.allowed) {
+      return json(429, { error: 'Too many questions. Wait a minute.' },
+        { 'Retry-After': String(rate.retryAfterSeconds) });
+    }
 
     let payload;
     const raw = await req.text().catch(() => '');
@@ -95,19 +108,28 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     // Cached answers above bypass it (they cost no quota). Count-query
     // failure fails open: availability over a cap that only matters
     // under sustained abuse, and per-IP limits still apply.
-    const capRaw = env('RAG_DAILY_QUESTION_CAP');
-    const dailyCap = capRaw === '' || capRaw == null ? 500 : Number.parseInt(capRaw, 10);
-    if (Number.isFinite(dailyCap) && dailyCap > 0) {
+    const { cap: dailyCap, invalid: capInvalid } = parseDailyCap(env('RAG_DAILY_QUESTION_CAP'));
+    if (capInvalid && !capWarned) {
+      capWarned = true;
+      console.error('rag-chat invalid RAG_DAILY_QUESTION_CAP, falling back to default cap 500');
+    }
+    if (dailyCap > 0) {
       try {
         const dayStart = new Date(now()); dayStart.setUTCHours(0, 0, 0, 0);
         const cr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_questions?select=id&created_at=gte.${dayStart.toISOString()}&limit=1`, {
           headers: { ...svc, Prefer: 'count=exact' }, signal: timeout(5000),
         });
         const total = Number.parseInt((cr.headers.get('content-range') || '').split('/')[1], 10);
-        if (cr.ok && Number.isFinite(total) && total >= dailyCap) {
+        if (!cr.ok || !Number.isFinite(total)) {
+          // Fail open (availability), but never silently.
+          console.warn('rag-chat daily-cap count failed', cr.status);
+        } else if (total >= dailyCap) {
+          console.warn('rag-chat daily-cap reached', dailyCap);
           return json(200, { answer: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية أو كلّم معتز واتساب.' : 'Assistant is busy right now. Try again shortly or WhatsApp Moataz.', citations: [], answered: false, stage: 'daily-cap' });
         }
-      } catch {}
+      } catch (err) {
+        console.warn('rag-chat daily-cap count failed', err?.name || 'error');
+      }
     }
     const embedModel = env('GEMINI_EMBED_MODEL') || 'gemini-embedding-001';
     // gemini-2.5-flash is closed to new projects (404 "no longer available

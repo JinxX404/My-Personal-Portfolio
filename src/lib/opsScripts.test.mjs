@@ -43,14 +43,16 @@ test('uptime check: all 200 ok, any failure flips ok, no /cv or rag paths', asyn
   assert.equal(bad.results.find((r) => r.path === '/ar').status, 500);
 });
 
-test('docs inventory: README + env example name migrations 025 and RAG env', async () => {
+test('docs inventory: README + env example name migrations 027 and env inventory', async () => {
   const root = new URL('../../', import.meta.url);
   const readme = await readFile(new URL('README.md', root), 'utf8');
   const env = await readFile(new URL('.env.example', root), 'utf8');
   const runbook = await readFile(new URL('docs/RUNBOOK.md', root), 'utf8');
-  assert.match(readme, /025_analytics_service_role_only/);
+  assert.match(readme, /025 analytics inserts service-role only/);
+  assert.match(readme, /026 contact trigger/);
+  assert.match(readme, /027_js_error_events_lockdown/);
   assert.match(readme, /024 RAG chat/);
-  for (const name of ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_EMBED_MODEL', 'ALLOWED_ORIGINS', 'CV_IDENTITY_SECRET']) {
+  for (const name of ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_EMBED_MODEL', 'ALLOWED_ORIGINS', 'CV_IDENTITY_SECRET', 'ALLOW_PREVIEW_ORIGINS', 'RAG_DAILY_QUESTION_CAP', 'ALERT_TO_EMAIL', 'ALERT_FROM_EMAIL']) {
     assert.ok(env.includes(name), `.env.example missing ${name}`);
   }
   assert.match(runbook, /backup:export/);

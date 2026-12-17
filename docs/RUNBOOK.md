@@ -27,7 +27,11 @@ Exports every app table (projects, settings, skills, services, messages,
 replies, analytics events, RAG chunks/questions, admin list) via PostgREST
 with range pagination. It does **not** export Auth users/passwords, Storage
 files, or secrets. Also keep: a copy of the CV PDF and project images
-(Storage), and this repo (migrations 001–025 rebuild the schema).
+(Storage), and this repo (migrations 001–027 rebuild the schema; 026/027 are live-drift repairs).
+`backups/` is gitignored — exports contain contact/analytics PII, never
+commit one. A table missing from the live schema is skipped with a loud
+warning and recorded under `skipped` in the JSON; any other error aborts
+the export. Smoke-run `--list` plus one real export after schema changes.
 Restore = fresh Supabase project → run migrations in order → insert rows
 from the JSON (service role) → recreate admin Auth user + `admin_users`
 row → re-upload Storage files → set Netlify env → rebuild RAG index.
@@ -55,9 +59,18 @@ Env inventory: `.env.example` (names only). Production secrets are
 Production-scope in Netlify, so deploy previews cannot run RAG/GSC —
 preview failures there are expected, not bugs.
 
-Known name check: code reads `ALERT_EMAIL_TO` / `ALERT_EMAIL_FROM`.
-If Netlify instead holds `ALERT_TO_EMAIL` / `ALERT_FROM_EMAIL`, alerts
-silently do not send — verify names in Netlify before relying on alerts.
+Alert names: code reads `ALERT_EMAIL_TO` / `ALERT_EMAIL_FROM` and accepts
+the `ALERT_TO_EMAIL` / `ALERT_FROM_EMAIL` aliases. Turnstile is fail-closed:
+without `TURNSTILE_SECRET_KEY` (Production, Functions scope) the contact
+form answers 503 `captcha_not_configured` — check the pair after any env
+scope tidy-up, and watch function logs for `captcha_not_configured` /
+`captcha_hostname_mismatch`. Full env inventory incl. `ALLOW_PREVIEW_ORIGINS`
+and `RAG_DAILY_QUESTION_CAP`: `.env.example`.
+
+Email authentication (SPF/DMARC for the sending domain) is parked on
+Cloudflare account access; until then DMARC stays `p=none`. Monthly CVE
+check: `npm audit` on the owner's machine (or an OSV batch query over
+`package-lock.json`); last verified 2026-12-18, OSV 0/247.
 
 ## RAG operations
 
@@ -83,7 +96,7 @@ silently do not send — verify names in Netlify before relying on alerts.
 
 - Site down / error screen: Netlify deploys → last Published; roll back to
   previous deploy; check function logs (track, rag-chat, contact-submit).
-- Contact form failing: Turnstile key pair, `SUPABASE_SERVICE_ROLE_KEY`
+- Contact form failing: Turnstile key pair (fail-closed — see above; check logs for `captcha_not_configured`), `SUPABASE_SERVICE_ROLE_KEY`
   present (inserts are service-role only, migration 018), Resend domain.
 - Analytics empty: `track` function logs; inserts are service-role only
   (migration 025) — anon inserts are rejected by design.

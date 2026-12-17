@@ -37,13 +37,13 @@ test('contact-submit refuses to insert without the service role key', async () =
   assert.doesNotMatch(fn, /ANON_KEY/);
   assert.match(fn, /readEnv\('SUPABASE_SERVICE_ROLE_KEY'\)/);
 
-  // No Netlify env in this process: a valid message gets 503, never an
-  // anon-key insert attempt.
+  // No Netlify env in this process: Turnstile fails closed first (503
+  // captcha_not_configured), never an un-captcha'd or anon-key insert.
   const response = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' },
     body: JSON.stringify({ name: 'A', email: 'a@example.com', subject: 'Hi', message: 'Hello' }),
   }), { ip: '203.0.113.1' });
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).code, 'not_configured');
+  assert.equal((await response.json()).code, 'captcha_not_configured');
 });
