@@ -93,7 +93,7 @@ test('handler: partial answer stays answered with citations; refusal strips', as
     return Response.json({}, { status: 201 });
   };
   const req = () => new Request('https://moatazz.site/.netlify/functions/rag-chat',
-    { method: 'POST', body: JSON.stringify({ question: 'Blog and rates?' }) });
+    { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' }, body: JSON.stringify({ question: 'Blog and rates?' }) });
   const partial = await (await chatHandler({ fetchImpl: mock('He built a blog [1]. His rates are not listed.'), env, sleep: async () => {} })(req(), { ip: '7.7.7.1' })).json();
   assert.equal(partial.answered, true);
   assert.deepEqual(partial.citations.map((x) => x.url), ['/projects/1']);
