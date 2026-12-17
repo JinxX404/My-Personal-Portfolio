@@ -20,8 +20,8 @@ const oneLine = (value, max = 150) =>
 /** Settings from the environment, or null when any is missing (alerts off). */
 export function alertConfig(readEnv) {
   const apiKey = readEnv('RESEND_API_KEY');
-  const to = readEnv('ALERT_EMAIL_TO');
-  const from = readEnv('ALERT_EMAIL_FROM');
+  const to = readEnv('ALERT_EMAIL_TO') || readEnv('ALERT_TO_EMAIL');
+  const from = readEnv('ALERT_EMAIL_FROM') || readEnv('ALERT_FROM_EMAIL');
   if (!apiKey || !to || !from) return null;
   return {
     apiKey,
