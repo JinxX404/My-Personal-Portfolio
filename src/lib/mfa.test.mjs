@@ -16,6 +16,7 @@ import {
   qrCodeSrc,
   normalizeTotpInput,
 } from './mfa.mjs';
+import { captureResetHash, isRecoveryEvent, resetMfaGate } from './passwordReset.mjs';
 import { messages } from '../i18n/messages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -353,7 +354,8 @@ test('password reset, sign-out and MFA fail-closed wiring (#129)', async () => {
   assert.match(reset, /PASSWORD_RECOVERY/);
   assert.match(reset, /auth\.updateUser\(\{ password \}\)/);
   assert.match(reset, /autoComplete="new-password"/);
-  assert.match(reset, /signOut\(\{ scope: 'local' \}\)/);
+  // fix5: a successful reset revokes every session, not just this browser's.
+  assert.match(reset, /signOut\(\{ scope: 'global' \}\)/);
 
   const routes = await readFile(join(root, 'src/Routes.jsx'), 'utf8');
   assert.match(routes, /path="\/reset-password"/);
@@ -362,7 +364,7 @@ test('password reset, sign-out and MFA fail-closed wiring (#129)', async () => {
   assert.match(auth, /status\.error/);
   assert.match(auth, /authError/);
   assert.match(auth, /signOut\(\{ scope:/);
-  assert.match(auth, /arg = 'local'/);
+  assert.match(auth, /arg = 'global'/); // fix5: sign-out defaults to global
 
   const requireAuth = await readFile(join(root, 'src/components/RequireAuth.jsx'), 'utf8');
   assert.match(requireAuth, /mfaPending \|\| authError/);
@@ -370,7 +372,7 @@ test('password reset, sign-out and MFA fail-closed wiring (#129)', async () => {
 
   const sidebar = await readFile(join(root, 'src/pages/admin-dashboard/components/Sidebar.jsx'), 'utf8');
   assert.match(sidebar, /Sign out/);
-  assert.match(sidebar, /signOut\(\{ scope: 'local' \}\)/);
+  assert.match(sidebar, /signOut\(\{ scope: 'global' \}\)/);
 });
 
 test('normalizeTotpInput keeps Arabic-Indic and Eastern digits', () => {
@@ -379,4 +381,88 @@ test('normalizeTotpInput keeps Arabic-Indic and Eastern digits', () => {
   assert.equal(normalizeTotpInput(' 12-34 56 '), '123456');
   assert.equal(normalizeTotpInput('1234567'), '123456');
   assert.equal(normalizeTotpInput(''), '');
+});
+
+test('fix5: only a genuine recovery link hash counts, captured before supabase consumes it', () => {
+  const recovery = captureResetHash('#access_token=tok&refresh_token=ref&token_type=bearer&type=recovery');
+  assert.deepEqual(recovery, { linkError: null, isRecoveryLink: true });
+
+  // A normal visit, an empty hash, and a hand-appended #type=recovery with
+  // no token (the stolen-session trick) are all NOT recovery links.
+  for (const hash of ['', '#', '#type=recovery', '#access_token=tok&type=signup', '#foo=bar']) {
+    assert.equal(captureResetHash(hash).isRecoveryLink, false, hash);
+    assert.equal(captureResetHash(hash).linkError, null, hash);
+  }
+
+  const expired = captureResetHash('#error=access_denied&error_description=Email+link+is+invalid+or+has+expired');
+  assert.equal(expired.isRecoveryLink, false);
+  assert.equal(expired.linkError, 'Email link is invalid or has expired');
+  assert.match(captureResetHash('#error=access_denied').linkError, /invalid or has expired/);
+});
+
+test('fix5: only PASSWORD_RECOVERY with a session unlocks the reset form', () => {
+  const session = { user: { id: 'u1' } };
+  assert.equal(isRecoveryEvent('PASSWORD_RECOVERY', session), true);
+  assert.equal(isRecoveryEvent('PASSWORD_RECOVERY', null), false);
+  // Ordinary-session events must never unlock a password change.
+  for (const event of ['SIGNED_IN', 'INITIAL_SESSION', 'TOKEN_REFRESHED', 'USER_UPDATED', 'SIGNED_OUT']) {
+    assert.equal(isRecoveryEvent(event, session), false, event);
+  }
+});
+
+test('fix5: reset MFA gate requires the code at AAL1 and fails closed on error', () => {
+  const factor = { id: 'totp-1', status: 'verified' };
+  assert.equal(resetMfaGate({ factor, factors: [factor], currentLevel: 'aal1', error: null }), 'required');
+  assert.equal(resetMfaGate({ factor, factors: [factor], currentLevel: 'aal2', error: null }), 'not-required');
+  assert.equal(resetMfaGate({ factor: null, factors: [], currentLevel: 'aal1', error: null }), 'not-required');
+  // Unreadable status is never "no factor": fail closed, factor known or not.
+  assert.equal(resetMfaGate({ factor: null, factors: [], currentLevel: null, error: 'down' }), 'error');
+  assert.equal(resetMfaGate({ factor, factors: [factor], currentLevel: null, error: 'aal down' }), 'error');
+  assert.equal(resetMfaGate(null), 'error');
+});
+
+test('fix5: reset page is recovery-only, MFA-gated before updateUser, globally signed out', async () => {
+  const reset = await readFile(join(root, 'src/pages/reset-password/index.jsx'), 'utf8');
+
+  // Hash captured on first render, before the client is loaded.
+  assert.ok(reset.indexOf('captureResetHash(window.location.hash)') < reset.indexOf('getSupabase()'));
+  assert.match(reset, /isRecoveryEvent\(event, session\)/);
+  // No ready from an ordinary sign-in event, and getSession() only counts
+  // paired with the captured recovery link.
+  assert.doesNotMatch(reset, /event === 'SIGNED_IN'/);
+  assert.match(reset, /captured\.isRecoveryLink && session/);
+  assert.doesNotMatch(reset, /prev === 'ready' \|\| session/);
+
+  // MFA gate wired from the shared helpers, code verified before updateUser.
+  assert.match(reset, /mfaStatus\(await getSupabase\(\)\)/);
+  assert.match(reset, /resetMfaGate\(status\)/);
+  assert.match(reset, /mfaState === 'error'/);
+  assert.match(reset, /autoComplete="one-time-code"/);
+  assert.ok(reset.indexOf('verifyTotpCode(supabase') < reset.indexOf('auth.updateUser'));
+  assert.ok(reset.indexOf('auth.updateUser') < reset.indexOf("signOut({ scope: 'global' })"));
+});
+
+test('fix5: sign-out scopes -- user-initiated global, cleanup/escape local', async () => {
+  const auth = await readFile(join(root, 'src/context/AuthContext.jsx'), 'utf8');
+  // Default is global; explicit local still honoured.
+  assert.match(auth, /arg = 'global'/);
+  assert.match(auth, /arg\?\.scope \|\| 'global'/);
+  assert.match(auth, /scope === 'global' \? 'global' : 'local'/);
+  // The signIn MFA-status-error cleanup stays explicitly local.
+  assert.match(auth, /auth\.signOut\(\{ scope: 'local' \}\)/);
+
+  const sidebar = await readFile(join(root, 'src/pages/admin-dashboard/components/Sidebar.jsx'), 'utf8');
+  assert.match(sidebar, /signOut\(\{ scope: 'global' \}\)/);
+  assert.doesNotMatch(sidebar, /scope: 'local'/);
+
+  // Login "different account" abandons an AAL1 half-login: local only.
+  const login = await readFile(join(root, 'src/pages/login/index.jsx'), 'utf8');
+  assert.match(login, /signOut\(\{ scope: 'local' \}\)/);
+
+  // RequireAuth: unverified/MFA-owed escape hatch local, fully signed-in
+  // forbidden sign-out global. No bare signOut() left to inherit a default.
+  const requireAuth = await readFile(join(root, 'src/components/RequireAuth.jsx'), 'utf8');
+  assert.equal((requireAuth.match(/signOut\(\{ scope: 'local' \}\)/g) || []).length, 1);
+  assert.equal((requireAuth.match(/signOut\(\{ scope: 'global' \}\)/g) || []).length, 1);
+  assert.doesNotMatch(requireAuth, /onClick=\{\(\) => signOut\(\)\}/);
 });

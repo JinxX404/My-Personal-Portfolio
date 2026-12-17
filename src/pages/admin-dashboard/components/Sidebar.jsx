@@ -21,8 +21,9 @@ const Sidebar = ({ isOpen, onClose }) => {
   const { isDark, toggleTheme } = useTheme();
 
   const handleSignOut = async () => {
-    // Local scope: end this browser's session only, not every device.
-    await signOut({ scope: 'local' });
+    // Global scope (fix5): signing out revokes the session on every
+    // device, so a stolen session elsewhere does not survive it.
+    await signOut({ scope: 'global' });
     navigate('/login', { replace: true });
   };
   const [newMessages, setNewMessages] = useState(0);

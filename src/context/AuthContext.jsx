@@ -184,6 +184,9 @@ export const AuthProvider = ({ children }) => {
       if (mfaError) {
         // Cannot tell whether a code is owed: fail closed and drop the
         // half-signed-in session instead of granting admin at AAL1 (#129).
+        // Local on purpose: this is internal cleanup of a session that
+        // never finished signing in, not a user sign-out -- it must not
+        // revoke the owner's sessions on other devices.
         await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         return { success: false, error: 'Could not verify MFA status. Check your connection and try again.' };
       }
@@ -206,9 +209,13 @@ export const AuthProvider = ({ children }) => {
     return result;
   }, [isConfigured]);
 
-  // Local scope by default; accepts signOut(), signOut('global') or signOut({ scope }).
-  const signOut = useCallback(async (arg = 'local') => {
-    const scope = typeof arg === 'string' ? arg : (arg?.scope || 'local');
+  // Global scope by default (fix5): a user-initiated sign-out revokes the
+  // session on every device, so a stolen session elsewhere does not
+  // survive it. Local scope remains available explicitly --
+  // signOut('local') / signOut({ scope: 'local' }) -- for internal cleanup
+  // and error-escape paths where revoking everywhere would be wrong.
+  const signOut = useCallback(async (arg = 'global') => {
+    const scope = typeof arg === 'string' ? arg : (arg?.scope || 'global');
     if (!isConfigured) {
       return { success: false, error: 'Supabase not configured' };
     }
