@@ -328,7 +328,7 @@ test('round4: track handler method/origin/body fuzz', async () => {
   const previousFetch = globalThis.fetch;
   const inserts = [];
   try {
-    globalThis.Netlify = { env: { get: (n) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' })[n] || '' } };
+    globalThis.Netlify = { env: { get: (n) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service' })[n] || '' } };
     globalThis.fetch = async (url, options) => { inserts.push(JSON.parse(options.body)); return { ok: true, status: 201 }; };
     const post = (body, headers = {}) => trackHandler(new Request('https://moatazz.site/.netlify/functions/track', {
       method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://moatazz.site', 'x-nf-client-connection-ip': '203.0.113.99', ...headers },
@@ -364,7 +364,7 @@ test('round4: /cv utm, referrer, device and method fuzz', async () => {
   const previousNetlify = globalThis.Netlify;
   const previousFetch = globalThis.fetch;
   try {
-    globalThis.Netlify = { env: { get: (n) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' })[n] || '' } };
+    globalThis.Netlify = { env: { get: (n) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service' })[n] || '' } };
     const inserts = [];
     const fetchImpl = async (url, options) => { inserts.push(JSON.parse(options.body)); return { ok: true, status: 201 }; };
     const request = new Request('https://moatazz.site/cv?utm_source=linkedin&utm_medium=social', {
@@ -411,7 +411,7 @@ test('round4: ga-history service-account fuzz, events failure, refresh bypass', 
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
   const env = (name) => ({
     VITE_SUPABASE_URL: 'https://proj.supabase.co',
-    VITE_SUPABASE_ANON_KEY: 'anon',
+    VITE_SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service',
     GA_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'reader@proj.iam.gserviceaccount.com', private_key: pem }),
   })[name] || '';
   let reportCalls = 0;

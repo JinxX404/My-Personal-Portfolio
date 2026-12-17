@@ -4,7 +4,7 @@
 > Do not run anything in this file and do not edit it by hand: the
 > migrations in `supabase/migrations/` are the source of truth, applied
 > in numeric order. This page is only the inventory a fresh database
-> ends with after `001`–`024`, so drift between the
+> ends with after `001`–`025`, so drift between the
 > repo and a live project is visible at a glance. Regenerate it after
 > adding a migration; `src/lib/remaindersC.test.mjs` fails if it is stale.
 
@@ -20,7 +20,7 @@ Policies: "Users can read own admin membership"
 
 `id`, `created_at`, `event_type`, `event_name`, `path`, `lang`, `session_id`, `visitor_id`, `referrer`, `utm`, `device`, `element`, `meta`
 
-Policies: "Admins can view analytics events", "Admins can delete analytics events", "Analytics events are insertable by visitors"
+Policies: "Admins can view analytics events", "Admins can delete analytics events"
 
 ### `public.contact_replies`
 

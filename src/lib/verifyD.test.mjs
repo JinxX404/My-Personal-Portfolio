@@ -130,7 +130,7 @@ test('B2: own-collector /cv session id is per-visitor, not bare bucket', async (
     env: {
       get: (name) => ({
         VITE_SUPABASE_URL: 'https://proj.supabase.co',
-        VITE_SUPABASE_ANON_KEY: 'anon',
+        VITE_SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service',
         CV_IDENTITY_SECRET: 'test-secret',
       })[name] || '',
     },
@@ -171,7 +171,7 @@ test('B3: /cv redirects bots without counting; CUBOT counts', async () => {
     env: {
       get: (name) => ({
         VITE_SUPABASE_URL: 'https://proj.supabase.co',
-        VITE_SUPABASE_ANON_KEY: 'anon',
+        VITE_SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service',
         GA_MEASUREMENT_ID: 'G-TEST',
         GA_API_SECRET: 'secret',
         CV_IDENTITY_SECRET: 'test-secret',

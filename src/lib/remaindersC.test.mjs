@@ -12,9 +12,9 @@ import { messages } from '../i18n/messages.mjs';
 const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
 const migrationsDir = new URL('../../supabase/migrations/', import.meta.url).pathname;
 
-test('#142/#146 static replay of 001-024 is clean and end state is sane', () => {
+test('#142/#146 static replay of 001-025 is clean and end state is sane', () => {
   const files = loadMigrations(migrationsDir);
-  assert.equal(files.length, 24);
+  assert.equal(files.length, 25);
   const result = replayMigrations(files);
   assert.deepEqual(result.errors, []);
   // faqs/tech_stack/blogs captured as dropped (012/013, restated 019);

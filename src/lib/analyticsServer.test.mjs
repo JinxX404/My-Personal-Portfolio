@@ -207,7 +207,7 @@ test('cv row carries geo + language; handler passes context through', async () =
       env: {
         get: (name) => ({
           VITE_SUPABASE_URL: 'https://proj.supabase.co',
-          VITE_SUPABASE_ANON_KEY: 'anon',
+          VITE_SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service',
         })[name] || '',
       },
     };

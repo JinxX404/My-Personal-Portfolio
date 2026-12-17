@@ -3,8 +3,10 @@
 // #141, re-sanitised and sub-rate-limited below) here; rows land in
 // Supabase analytics_events
 // (migration 015) for the admin dashboard. Inserts use
-// SUPABASE_SERVICE_ROLE_KEY when set, otherwise the anon key relying on
-// the RLS insert-only policy — same env pattern as contact-submit.
+// SUPABASE_SERVICE_ROLE_KEY only (migration 025): anon INSERT on
+// analytics_events is revoked, so direct PostgREST inserts with the
+// public anon key cannot poison counts or fill the DB. Without the
+// service key the collector gets 503 and retries (#147).
 // Always answers 204 for well-formed batches (even when storage is not
 // configured yet, e.g. before migration 015 is applied) so the collector
 // never retries or surfaces errors to visitors. No personal data is
@@ -887,8 +889,7 @@ export default async (req, context) => {
   }
 
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
-  const insertKey =
-    readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
   if (!supabaseUrl || !insertKey) return new Response(null, { status: 503 }); // collector retries (#147)
 
   try {
