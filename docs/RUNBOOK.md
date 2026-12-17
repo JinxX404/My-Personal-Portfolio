@@ -88,3 +88,16 @@ silently do not send — verify names in Netlify before relying on alerts.
 - Analytics empty: `track` function logs; inserts are service-role only
   (migration 025) — anon inserts are rejected by design.
 - Search Console panel empty: `GSC_OAUTH_*` refresh token expiry (above).
+
+## Build minutes (minimize)
+
+- Bulk changes into one PR/merge where possible; every merge and deploy
+  preview is a ~2-minute build, mostly image-variant encoding.
+- Docs/tests/migrations-only commits skip the build entirely
+  (`scripts/netlify-ignore.mjs`, fail-safe: any deployed code builds).
+- Generated image variants/slices are cached between builds by the local
+  `cache-build-assets` plugin and reused only when the fingerprint of
+  project image URLs + encoder settings is unchanged. Changing a project
+  image in admin changes the fingerprint, so the next build re-encodes.
+- Owner dashboard settings worth checking: disable branch deploys if
+  unused, and keep deploy previews only if actually reviewed.

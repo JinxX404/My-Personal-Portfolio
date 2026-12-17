@@ -9,7 +9,7 @@
 // key cannot upload, so the files are static assets served by Netlify.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
@@ -37,6 +37,58 @@ const variantsDir = join(root, 'public/image-variants');
 const variantsStagingDir = join(root, 'public/.image-variants-staging');
 const variantsBackupDir = join(root, 'public/.image-variants-backup');
 const variantsManifestPath = join(root, 'src/data/image-variants.json');
+// Build-minutes cache: Netlify plugin restores .assets-cache between
+// builds. Reuse only when fingerprint (project image URLs + encoder
+// settings + layout constants) matches exactly; any change re-encodes.
+const cacheDir = join(root, '.assets-cache');
+const CACHE_VERSION = 1;
+function assetsFingerprint(projects) {
+  const payload = JSON.stringify({
+    v: CACHE_VERSION, WEBP, AVIF, DESKTOP_WIDTH, NARROW_WIDTH, SLICE_HEIGHT,
+    VARIANT_WIDTHS, HERO_VARIANT_WIDTHS,
+    projects: projects.map((p) => [p.id, p.hero_images, p.screenshots]),
+  });
+  return createHash('sha256').update(payload).digest('hex');
+}
+function cacheHit(fingerprint) {
+  try {
+    const meta = JSON.parse(readFileSync(join(cacheDir, 'fingerprint.json'), 'utf8'));
+    return meta.fingerprint === fingerprint
+      && existsSync(join(cacheDir, 'image-variants'))
+      && existsSync(join(cacheDir, 'screenshot-slices'))
+      && existsSync(join(cacheDir, 'image-variants.json'))
+      && existsSync(join(cacheDir, 'screenshot-slices.json'));
+  } catch { return false; }
+}
+function restoreCache() {
+  // Stage then swap, same atomicity rule as a fresh encode: the live
+  // trees are never deleted before their replacement is ready.
+  for (const [cached, staging, out, backup] of [
+    ['image-variants', variantsStagingDir, variantsDir, variantsBackupDir],
+    ['screenshot-slices', stagingDir, outDir, backupDir],
+  ]) {
+    rmSync(staging, { recursive: true, force: true });
+    cpSync(join(cacheDir, cached), staging, { recursive: true });
+    rmSync(backup, { recursive: true, force: true });
+    if (existsSync(out)) renameSync(out, backup);
+    try { renameSync(staging, out); } catch (error) {
+      if (existsSync(backup)) renameSync(backup, out);
+      throw error;
+    }
+    rmSync(backup, { recursive: true, force: true });
+  }
+  cpSync(join(cacheDir, 'image-variants.json'), variantsManifestPath);
+  cpSync(join(cacheDir, 'screenshot-slices.json'), manifestPath);
+}
+function saveCache(fingerprint) {
+  rmSync(cacheDir, { recursive: true, force: true });
+  mkdirSync(cacheDir, { recursive: true });
+  cpSync(variantsDir, join(cacheDir, 'image-variants'), { recursive: true });
+  cpSync(outDir, join(cacheDir, 'screenshot-slices'), { recursive: true });
+  cpSync(variantsManifestPath, join(cacheDir, 'image-variants.json'));
+  cpSync(manifestPath, join(cacheDir, 'screenshot-slices.json'));
+  writeFileSync(join(cacheDir, 'fingerprint.json'), JSON.stringify({ fingerprint }) + '\n');
+}
 
 const WEBP = { quality: 88, effort: 5, smartSubsample: true };
 const AVIF = { quality: 60, effort: 3, chromaSubsampling: '4:4:4' };
@@ -81,8 +133,10 @@ async function fetchProjects(url, key) {
 
 async function encodePair(input, extract, width, height) {
   const resized = sharp(input).extract(extract).resize(width, height, { fit: 'fill' });
-  const webp = await resized.clone().webp(WEBP).toBuffer();
-  const avif = await resized.clone().avif(AVIF).toBuffer();
+  const [webp, avif] = await Promise.all([
+    resized.clone().webp(WEBP).toBuffer(),
+    resized.clone().avif(AVIF).toBuffer(),
+  ]);
   return { webp, avif };
 }
 
@@ -189,8 +243,10 @@ async function buildVariant(project, src, kind) {
   for (const width of widths) {
     const height = Math.max(1, Math.round(meta.height * (width / meta.width)));
     const resized = sharp(input).resize(width, height, { fit: 'fill' });
-    const webp = await resized.clone().webp(WEBP).toBuffer();
-    const avif = await resized.clone().avif(AVIF).toBuffer();
+    const [webp, avif] = await Promise.all([
+      resized.clone().webp(WEBP).toBuffer(),
+      resized.clone().avif(AVIF).toBuffer(),
+    ]);
     for (const [type, ext, bytes] of [['image/avif', 'avif', avif], ['image/webp', 'webp', webp]]) {
       const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 8);
       const name = `${hash}-${width}.${ext}`;
@@ -227,6 +283,13 @@ if (!supabaseUrl || !supabaseKey) {
 }
 
 const projects = await fetchProjects(supabaseUrl, supabaseKey);
+const fingerprint = assetsFingerprint(projects);
+if (cacheHit(fingerprint)) {
+  restoreCache();
+  console.log('Assets cache hit: image variants/slices unchanged, skipping encode.');
+  process.exit(0);
+}
+console.log('Assets cache miss: encoding image variants/slices.');
 rmSync(stagingDir, { recursive: true, force: true });
 mkdirSync(stagingDir, { recursive: true });
 rmSync(variantsStagingDir, { recursive: true, force: true });
@@ -258,9 +321,9 @@ for (const project of projects) {
       variantJobs.push({ src, kind: 'screenshot' });
     }
   }
-  // Encode 4 at a time: sequential AVIF made Netlify builds take minutes.
-  for (let i = 0; i < variantJobs.length; i += 4) {
-    const built = await Promise.all(variantJobs.slice(i, i + 4).map((job) => buildVariant(project, job.src, job.kind)));
+  // Encode 6 at a time: sequential AVIF made Netlify builds take minutes.
+  for (let i = 0; i < variantJobs.length; i += 6) {
+    const built = await Promise.all(variantJobs.slice(i, i + 6).map((job) => buildVariant(project, job.src, job.kind)));
     for (const item of built) variantImages[item.src] = item.entry;
   }
   console.log(`${project.title}: ${variantJobs.length} responsive variants`);
@@ -342,3 +405,6 @@ for (const row of rows) {
     firstPhone?.bytes || 0,
   ].join(' | '));
 }
+
+saveCache(fingerprint);
+console.log('Assets cache saved for next build.');
