@@ -10,11 +10,12 @@
 // SUPABASE_SERVICE_ROLE_KEY (timing-safe compare) for scripted runs.
 // Returns counts/timestamps only; no content, no keys.
 import { timingSafeEqual } from 'node:crypto';
+import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { readEnv, verifyAdmin } from './ga-history.mjs';
 import { reindexRag } from '../lib/ragIngest.mjs';
 
-const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+const json = (status, body, extraHeaders = {}) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extraHeaders },
 });
 
 export function serviceKeyMatches(given, expected) {
@@ -83,9 +84,12 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     }
     const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
     const recent = (hits.get(ip) || []).filter((t) => now() - t < 3600000);
-    if (recent.length >= 5) return json(429, { error: 'Reindex limit reached. Try again later.' });
+    if (recent.length >= 5) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((3600000 - (now() - recent[0])) / 1000));
+      return json(429, { error: 'Reindex limit reached. Try again later.' }, { 'Retry-After': String(retryAfterSeconds) });
+    }
     if (running) return json(409, { error: 'Reindex already running.' });
-    recent.push(now()); hits.set(ip, recent);
+    checkRateLimit(hits, ip, { limit: 5, windowMs: 3600000, nowMs: now() }); // bounded + LRU
     running = true;
     try {
       const result = await reindex({

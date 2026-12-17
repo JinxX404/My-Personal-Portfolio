@@ -16,6 +16,8 @@ const DISALLOW = [
   '/login',
   '/forgot-password',
   '/reset-password',
+  // Crawlers hitting /cv inflate the download conversion count.
+  '/cv',
 ];
 
 function readEnv(name) {
