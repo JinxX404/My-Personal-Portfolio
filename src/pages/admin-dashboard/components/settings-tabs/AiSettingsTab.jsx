@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { getSupabase } from 'lib/supabase';
-import { rebuildAiIndex } from 'lib/ragAdmin.mjs';
+import { rebuildAiIndex, fetchAiIndexStatus } from 'lib/ragAdmin.mjs';
 import { useToast } from 'context/ToastContext';
 
 /**
@@ -13,22 +13,30 @@ const AiSettingsTab = () => {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null); // { ok, message }
+  const [freshness, setFreshness] = useState(null); // { ok, stale, message }
+
+  const getToken = useCallback(async () => {
+    const supabase = await getSupabase();
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token || '';
+  }, []);
+
+  const loadFreshness = useCallback(async () => {
+    setFreshness(await fetchAiIndexStatus({ getToken }));
+  }, [getToken]);
+
+  useEffect(() => { loadFreshness(); }, [loadFreshness]);
 
   const handleRebuild = async () => {
     if (busy) return;
     setBusy(true);
     setResult(null);
-    const outcome = await rebuildAiIndex({
-      getToken: async () => {
-        const supabase = await getSupabase();
-        const { data } = await supabase.auth.getSession();
-        return data?.session?.access_token || '';
-      },
-    });
+    const outcome = await rebuildAiIndex({ getToken });
     setResult(outcome);
     if (outcome.ok) toast.success(outcome.message);
     else toast.error(outcome.message);
     setBusy(false);
+    if (outcome.ok) loadFreshness();
   };
 
   return (
@@ -38,6 +46,9 @@ const AiSettingsTab = () => {
         The “Ask about Moataz” chat answers from an index built from your projects,
         skills, profile and timeline. Rebuild it after editing content so the chat
         uses the latest version. It takes under a minute.
+      </p>
+      <p role="status" style={{ color: freshness?.stale ? 'var(--a-warn, inherit)' : 'inherit' }}>
+        {freshness ? freshness.message : 'Checking when the index was last rebuilt…'}
       </p>
       <button
         type="button"
