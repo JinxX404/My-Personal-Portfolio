@@ -112,6 +112,7 @@ export default async (req, context) => {
 
     const verifyPayload = await verifyResponse.json().catch(() => ({}));
     if (!verifyResponse.ok || verifyPayload.success !== true) {
+      console.error('contact-submit captcha_failed', verifyResponse.status, verifyPayload['error-codes'] || []);
       return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 403);
     }
   }
@@ -119,6 +120,7 @@ export default async (req, context) => {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
   if (!supabaseUrl || !insertKey) {
+    console.error('contact-submit not_configured', { hasUrl: !!supabaseUrl, hasKey: !!insertKey });
     return json({ ok: false, code: 'not_configured', error: 'Contact form is not configured.' }, 503);
   }
 
@@ -148,6 +150,7 @@ export default async (req, context) => {
   }
 
   if (!insertResponse.ok) {
+    console.error('contact-submit insert_failed', insertResponse.status, (await insertResponse.text().catch(() => '')).slice(0, 300));
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
   }
 
