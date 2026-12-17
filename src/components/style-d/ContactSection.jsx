@@ -66,11 +66,11 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
                     href={row.href}
                     onClick={() => trackContactRow(row.key, { location: 'contact', language: lang, href: row.href })}
                     onAuxClick={(event) => { if (event.button === 1) trackContactRow(row.key, { location: 'contact', language: lang, href: row.href }); }}
-                    {...(row.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
+                    {...((row.href.startsWith('http') || row.key === 'cv') ? { target: '_blank', rel: 'noreferrer' } : {})}
                   >
                     <span className="clabel">
                       {Icon && <Icon size={17} strokeWidth={1.75} className="cicon" aria-hidden="true" />}
-                      <span>{row.label}{row.href.startsWith('http') && <span className="sr-only"> {t('common.newTab')}</span>}</span>
+                      <span>{row.label}{(row.href.startsWith('http') || row.key === 'cv') && <span className="sr-only"> {t('common.newTab')}</span>}</span>
                     </span>
                     {row.value && <bdi className="cnum" dir="ltr">{row.value}</bdi>}
                   </a>

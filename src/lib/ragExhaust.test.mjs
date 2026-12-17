@@ -156,7 +156,7 @@ test('handler bad embedding shape rejected', async () => {
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), ip());
   assert.equal(res.status, 200); assert.equal((await res.json()).answered, false);
 });
-test('handler generate falls back when primary model 404s (2.5-flash closure)', async () => {
+test('handler generate falls back when primary model 404s (model retirement)', async () => {
   const calls = [];
   const fetchImpl = async (url, opts) => {
     calls.push(url);
@@ -169,8 +169,8 @@ test('handler generate falls back when primary model 404s (2.5-flash closure)', 
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), ip());
   const body = await res.json();
   assert.equal(body.answered, true); assert.match(body.answer, /Fallback/);
-  assert.ok(calls.some((u) => u.includes('gemini-2.5-flash-lite:generateContent')));
-  assert.ok(!calls.some((u) => u.includes('gemini-2.5-flash:')));
+  assert.ok(calls.some((u) => u.includes('gemini-3.1-flash-lite:generateContent')));
+  assert.ok(!calls.some((u) => u.includes('gemini-2.5')));
 });
 test('handler rate limit: 10/min/IP then 429, other IP ok, window resets', async () => {
   let now = 1000000;

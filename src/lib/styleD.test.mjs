@@ -11,6 +11,7 @@ import {
   caseStudySectionTitle,
   chapterBlocks,
   contactPayload,
+  canonicalPath,
   contactRows,
   defaultStackEdges,
   displayRole,
@@ -138,6 +139,7 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
     { email: 'Email', phone: 'Phone', cv: 'CV (PDF)' },
   );
   assert.deepEqual(rows.map((row) => row.key), ['email', 'cv', 'github']);
+  assert.equal(rows.find((row) => row.key === 'cv').href, '/cv');
   assert.ok(rows.every((row) => !String(row.href).includes('1045678210')));
 
   const withPhone = contactRows(
@@ -599,4 +601,14 @@ test('contactPayload caps field lengths instead of passing them through', () => 
   assert.equal(tooLong.errors.subject, 'contact.form.errTooLong');
   assert.equal(tooLong.errors.message, 'contact.form.errTooLong');
   assert.equal(contactPayload({ name: 'Ada', email: 'ada@example.com', message: 'm'.repeat(5000) }).ok, true);
+});
+
+test('canonicalPath collapses duplicate-slash and sitemap variants only', () => {
+  assert.equal(canonicalPath('//projects'), '/projects');
+  assert.equal(canonicalPath('/SITEMAP.XML'), '/sitemap.xml');
+  assert.equal(canonicalPath('/sitemap.xml/'), '/sitemap.xml');
+  assert.equal(canonicalPath('/ar/sitemap.xml'), '/sitemap.xml');
+  assert.equal(canonicalPath('/projects'), null);
+  assert.equal(canonicalPath('/'), null);
+  assert.equal(canonicalPath('/ar/projects'), null);
 });

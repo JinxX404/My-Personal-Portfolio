@@ -40,13 +40,9 @@
   to = "/index.html"
   status = 404
 
-# Unknown function names are a real 404, not the SPA shell (#144). Real
-# functions are served before this rewrite (no force flag), so only misses
-# match; this also covers non-GET requests, which the edge function skips.
-[[redirects]]
-  from = "/.netlify/functions/*"
-  to = "/index.html"
-  status = 404
+# Unknown function names are a real 404 via the not-found edge function
+# (shouldServeNotFound covers /.netlify/*). A redirect rule for it is
+# invalid -- Netlify rejects paths starting /.netlify and drops the rule.
 
 # SPA fallback. Real files, including /assets/*, are served before this rewrite.
 [[redirects]]

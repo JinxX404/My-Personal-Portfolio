@@ -9,7 +9,7 @@
 // for a retired hashed chunk got HTML-as-JS cached for a year. Those now
 // answer a plain-text 404 with no-store. Only HTML answers are rewritten:
 // a real file answers with its own content type and passes through.
-import { htmlStatus, isAppRoute, isStaticAssetPath, isUuid } from '../../src/lib/styleD.mjs';
+import { canonicalPath, htmlStatus, isAppRoute, isStaticAssetPath, isUuid } from '../../src/lib/styleD.mjs';
 
 function projectUuid(pathname) {
   const match = pathname.match(/^\/(?:(?:ar\/)?projects|case-study-detail)\/([^/]+)\/?$/);
@@ -51,7 +51,13 @@ async function projectExists(id) {
 
 export default async (request, context) => {
   if (request.method !== 'GET' && request.method !== 'HEAD') return context.next();
-  const { pathname } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const canonical = canonicalPath(pathname);
+  if (canonical) {
+    url.pathname = canonical;
+    return Response.redirect(url.toString(), 301);
+  }
   const id = projectUuid(pathname);
   const exists = id ? await projectExists(id) : null;
   // App routes are never assets: /index.html is dotted but is the home
