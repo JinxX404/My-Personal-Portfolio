@@ -87,7 +87,10 @@ const Login = () => {
   };
 
   const handleDifferentAccount = async () => {
-    await signOut();
+    // Local on purpose: this abandons a half-finished (AAL1, code still
+    // owed) sign-in on this browser only. It must not revoke the
+    // account's fully signed-in sessions on other devices.
+    await signOut({ scope: 'local' });
     setCode('');
     setCodeError('');
     setEmail('');

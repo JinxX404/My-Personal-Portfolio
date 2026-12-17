@@ -1,15 +1,7 @@
 // RAG chat: embed question (Gemini) -> pgvector retrieve (Supabase RPC)
 // -> grounded answer (Gemini Flash). Keys stay server-side in Netlify env:
 // GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY. Optional: GEMINI_MODEL,
-// GEMINI_EMBED_MODEL, ALLOWED_ORIGINS / SITE_ORIGIN (extra allowed hosts),
-// ALLOW_PREVIEW_ORIGINS=1 (allow *.netlify.app), RAG_DAILY_QUESTION_CAP
-// (global daily ceiling, default 500, 0 disables).
-// Abuse layers (no Turnstile friction for visitors): application/json
-// only, Origin/Sec-Fetch-Site allowlist (same pattern as contact-submit
-// and track), 10/min/IP, answer cache, and the global daily cap counted
-// from rag_questions so distributed callers cannot drain the free
-// Gemini quota. Direct scripted callers can forge Origin; the cap is
-// the hard ceiling for them.
+// GEMINI_EMBED_MODEL, TURNSTILE_SECRET_KEY (verified when token sent).
 import { readEnv } from './ga-history.mjs';
 import { rerankChunks, renumberCitations, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer, isRefusal, lexicalChunks } from '../lib/rag.mjs';
 
@@ -41,24 +33,6 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
   };
   return async (req, context) => {
     if (req.method !== 'POST') return json(405, { error: 'Method not allowed.' });
-    // Simple cross-origin posts use text/plain to dodge preflight;
-    // requiring JSON forces a preflight this function never approves.
-    if (!/^application\/json\b/i.test(req.headers.get('content-type') || '')) {
-      return json(415, { error: 'Invalid request.' });
-    }
-    const fetchSite = (req.headers.get('sec-fetch-site') || '').toLowerCase();
-    if (fetchSite === 'cross-site') return json(403, { error: 'Invalid request.' });
-    const origin = req.headers.get('origin');
-    if (origin) {
-      try {
-        const host = new URL(origin).hostname.replace(/\.+$/, '').toLowerCase();
-        const extraHosts = (env('ALLOWED_ORIGINS') || env('SITE_ORIGIN') || '').split(',').map((s) => { try { return new URL(s.trim()).hostname; } catch { return s.trim(); } }).filter(Boolean);
-        if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts].includes(host)
-          && !(env('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'))) {
-          return json(403, { error: 'Invalid request.' });
-        }
-      } catch { return json(403, { error: 'Invalid request.' }); }
-    }
     const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
     if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now() - t < 60000)) hits.delete(k);
     const recent = (hits.get(ip) || []).filter((t) => now() - t < 60000);
@@ -90,25 +64,6 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     }
     const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
     const timeout = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
-    // Global daily cap: per-IP limits multiply across IPs/instances, so
-    // count today's logged questions (UTC day) as the hard ceiling.
-    // Cached answers above bypass it (they cost no quota). Count-query
-    // failure fails open: availability over a cap that only matters
-    // under sustained abuse, and per-IP limits still apply.
-    const capRaw = env('RAG_DAILY_QUESTION_CAP');
-    const dailyCap = capRaw === '' || capRaw == null ? 500 : Number.parseInt(capRaw, 10);
-    if (Number.isFinite(dailyCap) && dailyCap > 0) {
-      try {
-        const dayStart = new Date(now()); dayStart.setUTCHours(0, 0, 0, 0);
-        const cr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_questions?select=id&created_at=gte.${dayStart.toISOString()}&limit=1`, {
-          headers: { ...svc, Prefer: 'count=exact' }, signal: timeout(5000),
-        });
-        const total = Number.parseInt((cr.headers.get('content-range') || '').split('/')[1], 10);
-        if (cr.ok && Number.isFinite(total) && total >= dailyCap) {
-          return json(200, { answer: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية أو كلّم معتز واتساب.' : 'Assistant is busy right now. Try again shortly or WhatsApp Moataz.', citations: [], answered: false, stage: 'daily-cap' });
-        }
-      } catch {}
-    }
     const embedModel = env('GEMINI_EMBED_MODEL') || 'gemini-embedding-001';
     // gemini-2.5-flash is closed to new projects (404 "no longer available
     // to new users", Dec 2026); default to its replacement, fall back once.
@@ -191,7 +146,7 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         if (isRefusal(answer)) { await log(false); return json(200, { answer: renumberCitations(answer, []), citations: [], answered: false }); }
         await log(true);
         const citations = citationsFrom(chunks, answer);
-        const body = { answer: renumberCitations(answer, citations), citations: citations.map(({ sourceN, ...c }) => c), answered: true };
+        const body = { answer: renumberCitations(answer, citations), citations: citations.map(({ sourceN, sourceNs, ...c }) => c), answered: true };
         if (cacheKey) {
           if (answerCache.size >= 200) answerCache.delete(answerCache.keys().next().value);
           answerCache.set(cacheKey, { at: now(), body });

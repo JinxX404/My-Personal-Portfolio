@@ -101,11 +101,13 @@ test('handler: no auth 401, wrong service key falls to admin check, AAL1 403, AA
   assert.equal((await ok.json()).chunks, 14);
 });
 
-test('handler: 405, 503 unconfigured, 502 stage-only on embed failure', async () => {
+test('handler: GET is freshness (401 unauth), 405 other methods, 503 unconfigured, 502 stage-only on embed failure', async () => {
   const { fetchImpl } = mockFetch();
   const h = createHandler({ fetchImpl, env });
   const get = new Request('https://moatazz.site/.netlify/functions/rag-reindex');
-  assert.equal((await h(get, { ip: '9.9.9.6' })).status, 405);
+  assert.equal((await h(get, { ip: '9.9.9.6' })).status, 401);
+  const del = new Request('https://moatazz.site/.netlify/functions/rag-reindex', { method: 'DELETE' });
+  assert.equal((await h(del, { ip: '9.9.9.6' })).status, 405);
   const noEnv = createHandler({ fetchImpl, env: () => '' });
   assert.equal((await noEnv(req({ 'x-service-key': 'svc-test' }), { ip: '9.9.9.7' })).status, 503);
   const failing = async (url, opts) => url.includes('batchEmbedContents')

@@ -77,7 +77,6 @@ export const messages = {
     "d.links": "Links",
     // layout
     "layout.skip": "Skip to content",
-    "layout.settingsError": "Site content could not be loaded",
     // meta
     "meta.home.page": "Home",
     "meta.home.description": "Portfolio of Moataz Mohammed, a full stack .NET developer in Assiut, Egypt, building apps with ASP.NET Core, Entity Framework Core, SQL Server and Angular.",
@@ -255,7 +254,6 @@ export const messages = {
     "d.links": "روابط",
     // layout
     "layout.skip": "انتقل إلى المحتوى",
-    "layout.settingsError": "تعذّر تحميل محتوى الموقع",
     // meta
     "meta.home.page": "الرئيسية",
     "meta.home.description": "معرض أعمال معتز محمد، مطور Full Stack متخصص في \u200e.NET. يعمل في أسيوط، مصر، ويبني تطبيقات ويب باستخدام ASP.NET Core وEntity Framework Core وSQL Server وAngular.",

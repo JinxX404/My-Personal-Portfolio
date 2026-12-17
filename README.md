@@ -25,10 +25,11 @@ Personal portfolio website and content management system for **Moataz Mohammed**
 
 | Layer | Technologies |
 | --- | --- |
-| **Frontend** | React `18.3`, React Router `7`, Vite `6.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
+| **Frontend** | React `18.2`, React Router `7`, Vite `6.4`, Tailwind CSS `3.4`, Lucide React, Zod, React Helmet Async |
 | **Backend & DB** | Supabase (`@supabase/supabase-js` `2.75` — PostgreSQL, Auth, Storage, Row Level Security) |
-| **Serverless & Edge** | Netlify Functions (`contact-submit`, `sitemap`, `supabase-keepalive`, `cv`, `track`, `ga-history`, `search-console`) & Edge Functions (`link-preview`, `not-found-status`) |
+| **Serverless & Edge** | Netlify Functions (`contact-submit`, `contact-reply`, `sitemap`, `robots`, `llms`, `supabase-keepalive`, `cv`, `track`, `ga-history`, `search-console`, `rag-chat`, `rag-reindex`) & Edge Functions (`link-preview`, `not-found-status`) |
 | **Email Alerts** | Resend (via `netlify/functions/contact-submit.mjs`) |
+| **AI chat (RAG)** | Gemini embeddings + generation, Supabase pgvector (`rag_chunks`), grounded EN/AR answers with citations; floating pill only, bottom-sheet on mobile / corner card on desktop |
 
 ---
 
@@ -68,11 +69,20 @@ Personal portfolio website and content management system for **Moataz Mohammed**
    # GA_API_SECRET (rotating either re-identifies /cv visitors once);
    # with none set it is only stable per function instance.
    CV_IDENTITY_SECRET=
+   # RAG chat (server-only): required for rag-chat / rag-reindex
+   GEMINI_API_KEY=
+   # Optional model overrides (defaults in netlify/functions/rag-chat.mjs)
+   GEMINI_MODEL=
+   GEMINI_EMBED_MODEL=
+   # Optional extra allowed hosts for origin checks (comma-separated)
+   ALLOWED_ORIGINS=
    ```
+   The full inventory with scopes is `.env.example`; `docs/RUNBOOK.md` covers
+   operations (backup, uptime, key rotation, reindex, recovery).
 
 3. **Run database migrations**
 
-   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `022_js_error_events.sql`, skipping none — 015/016 are the analytics table/hardening, 017 MFA-in-RLS, 018 contact service-role inserts, 019 DB-drift capture, 020_fresh_db_capture.sql fresh-DB columns/triggers, 021 contact force-fields, 022 JS-error meta keys in the analytics insert policy) in the Supabase SQL Editor. Before 018, set SUPABASE_SERVICE_ROLE_KEY in Netlify Functions scope and deploy the matching code, or the contact form goes offline.
+   Apply the SQL migrations in `supabase/migrations/` in numeric order (`001_initial_schema.sql` through `025_analytics_service_role_only.sql`, skipping none — 015/016 are the analytics table/hardening, 017 MFA-in-RLS, 018 contact service-role inserts, 019 DB-drift capture, 020_fresh_db_capture.sql fresh-DB columns/triggers, 021 contact force-fields, 022 JS-error meta keys, 023 contact replies, 024 RAG chat (pgvector `rag_chunks`/`rag_questions` + `match_rag_chunks`), 025 analytics inserts service-role only (anon INSERT revoked; writes go through the `track` function) in the Supabase SQL Editor. Before 018, set SUPABASE_SERVICE_ROLE_KEY in Netlify Functions scope and deploy the matching code, or the contact form goes offline.
 
 4. **Create the admin user** (without this, `/admin` can never be entered)
 
@@ -103,6 +113,21 @@ Personal portfolio website and content management system for **Moataz Mohammed**
    `npx --yes netlify-cli dev` for the full stack (netlify-cli is
    intentionally not a devDependency; npx fetches it on demand).
 
+## AI chat (RAG)
+
+- Floating “Ask about Moataz / اسأل عن معتز” pill on public pages (no home
+  section); bottom-sheet on mobile, Messenger-style corner card on desktop.
+- `netlify/functions/rag-chat.mjs`: Gemini embedding → pgvector
+  `match_rag_chunks` (hybrid lexical fallback) → grounded Gemini generation
+  with citations, EN/AR, refusal for unknowns, per-IP + global daily caps,
+  Origin/content-type checks, PII-redacted question logging.
+- Model chain defaults live in `rag-chat.mjs` (`GEMINI_MODEL` overrides the
+  primary; embedding via `GEMINI_EMBED_MODEL`). Free-tier models retire —
+  see the runbook before changing them.
+- Rebuild the index after content changes: admin Settings → AI Chat →
+  “Rebuild AI index”, or `npm run rag:ingest` locally.
+- Eval: `node scripts/rag-eval.mjs` (pace it; it spends Gemini quota).
+
 ## Mobile performance
 
 Measured Dec 12, 2026 after the self-hosted-fonts work (#85): mobile PageSpeed median-of-3 Performance 92 EN / 90 AR, LCP 3.2s / 3.5s. The work behind that:
@@ -132,7 +157,7 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
   It lists files no project or settings row references, including content-section text. Delete only after checking the list, with `--delete --yes`.
 - TOTP MFA is enrolled for the admin account (#80) and enforced in the admin UI and Netlify functions. Leaked-password protection is a Supabase Pro feature; on the Free plan it is an accepted risk (#44), mitigated by a long unique admin password.
 - The "duplicate permissive SELECT policies" warning on `projects` and `services` is recorded as accepted: migrations 006 and 009 already replaced the old any-authenticated policies with one public policy (published rows) plus one admin policy (`is_admin()`). The remaining overlap is intentional, so a signed-in admin browsing the public site still sees published rows.
-- Fresh-database proof (#142/#146): two layers. `node scripts/migration-replay-audit.mjs` statically replays the migrations in order and fails on ordering/existence mistakes; `supabase/schema.md` is its generated end-state inventory (`--schema-md`), not runnable SQL. `node scripts/scratch-db-replay.mjs` (dev-only: `npm install --no-save embedded-postgres pg` first) executes the migrations for real on a throwaway Postgres, stubbing only what Supabase provides beforehand (auth/storage schemas, anon/authenticated/service_role, public default privileges — see `supabase/scratch/supabase-stub.sql`), then runs RLS/trigger smoke tests (`supabase/scratch/smoke-tests.sql`). First run found a real fresh-DB bug: 005 failed with "query string argument of EXECUTE is null" because 001 creates no publishing_status constraint for its string_agg to drop; 005 now guards that. After the fix, 001–021 replay 21/21 and smoke tests pass (anon reads published only, AAL1 admin blocked by 017, AAL2 admin allowed, contact fields server-forced). Re-running the whole sequence a second time is not clean (001/006/015 are not re-runnable; 008/009 fail after later migrations dropped what they comment on) — migrations are run-once. Still not done: booting the app against a scratch Supabase project (the stub does not replicate the Storage/Auth APIs).
+- Fresh-database proof (#142/#146): two layers. `node scripts/migration-replay-audit.mjs` statically replays the migrations in order and fails on ordering/existence mistakes; `supabase/schema.md` is its generated end-state inventory (`--schema-md`), not runnable SQL. `node scripts/scratch-db-replay.mjs` (dev-only: `npm install --no-save embedded-postgres pg` first) executes the migrations for real on a throwaway Postgres, stubbing only what Supabase provides beforehand (auth/storage schemas, anon/authenticated/service_role, public default privileges — see `supabase/scratch/supabase-stub.sql`), then runs RLS/trigger smoke tests (`supabase/scratch/smoke-tests.sql`). First run found a real fresh-DB bug: 005 failed with "query string argument of EXECUTE is null" because 001 creates no publishing_status constraint for its string_agg to drop; 005 now guards that. After the fix, 001–021 replay 21/21 (re-run the replay after adding 022–025 before relying on it for a fresh DB) and smoke tests pass (anon reads published only, AAL1 admin blocked by 017, AAL2 admin allowed, contact fields server-forced). Re-running the whole sequence a second time is not clean (001/006/015 are not re-runnable; 008/009 fail after later migrations dropped what they comment on) — migrations are run-once. Still not done: booting the app against a scratch Supabase project (the stub does not replicate the Storage/Auth APIs).
 - SVG uploads (#142): `image/svg+xml` stays an allowed MIME type in the public `project-images` bucket (migration 002), and uploads are admin-only — but an SVG served from the bucket origin can carry script if navigated to directly, so the admin upload path never uploads one raw. `src/lib/svgSanitize.mjs` rebuilds it from an element/attribute allowlist (script, event handlers, foreignObject, external references and DOCTYPE/entities stripped; unsanitizable files refused) and `services/storageService.js` applies it to every SVG upload. That guards against untrusted file content the owner picks up; it is not a boundary against the admin, who could still upload raw SVG via the Storage API directly. Removing the MIME type instead remains one `update storage.buckets` statement if the owner prefers no SVG at all.
 - Owner-paced upgrades, deliberately not done (#142): React 18 → 19 and Tailwind CSS 3 → 4 are major upgrades with breaking changes (React 19 ref/prop and hydration changes across the admin; Tailwind 4 replaces `tailwind.config.js`/PostCSS setup with CSS-first config and affects `@tailwindcss/forms`, `typography` and `aspect-ratio`). They are scheduled by the owner, one at a time with visual checks in EN/AR, not folded into a fix batch.
 
@@ -145,6 +170,9 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 | `npm run serve` | Preview the production build locally |
 | `npm test` | Run unit tests (`node --test` across `src/i18n/` and `src/lib/`) |
 | `npm run slices:build` | Generate pre-sliced project screenshot assets via `scripts/build-screenshot-slices.mjs` |
+| `npm run rag:ingest` | Rebuild the RAG index from public content (needs `GEMINI_API_KEY` + service role; or use admin Settings → AI Chat) |
+| `npm run backup:export` | Export Supabase tables to a timestamped JSON backup (see `docs/RUNBOOK.md`) |
+| `npm run uptime:check` | Check `/`, `/ar`, `/sitemap.xml`, `/llms.txt` return 200 (exit 1 on failure) |
 
 ---
 
@@ -153,8 +181,8 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 ```text
 ├── netlify/
 │   ├── edge-functions/      # OpenGraph link previews & HTTP 404 status handling
-│   ├── functions/           # Contact, sitemap, keepalive, CV, analytics track/GA/GSC, CV diagnostic
-│   └── lib/                 # Email alert helpers
+│   ├── functions/           # Contact, sitemap/robots/llms, keepalive, CV, analytics track/GA/GSC, RAG chat/reindex
+│   └── lib/                 # Email alert, RAG retrieval/ingestion, site-origin helpers
 ├── public/                  # Static assets, fonts, and pre-rendered screenshot slices
 ├── scripts/                 # Asset build helpers
 ├── src/
@@ -165,5 +193,6 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 │   ├── pages/               # Public routes, auth pages, and /admin CMS pages
 │   ├── services/            # Supabase data access layer
 │   └── styles/              # Editorial theme, admin UI, and Tailwind stylesheets
-└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–022)
+└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–025)
+├── docs/RUNBOOK.md          # Operations: backup, uptime, rotation, recovery
 ```

@@ -1,0 +1,90 @@
+# Operations runbook — moatazz.site
+
+Owner: Moataz Mohammed Mohammed. Stack: Netlify (site `moatazportfolio`) +
+Supabase (Postgres/Auth/Storage, Free plan) + Cloudflare DNS + Namecheap
+registrar. Domain `moatazz.site` expires **2027-06-09**; decision point
+March 2027 (monthly watch on moataz.page / moatazm.dev).
+
+## Routine checks
+
+| When | Check |
+| --- | --- |
+| Weekly | `npm run uptime:check`; Search Console impressions/indexed; admin analytics sanity (test/bot traffic inflates totals) |
+| Monthly | `npm run backup:export` (below) and keep the file outside Supabase; domain-watch result |
+| After content edits | Admin Settings → AI Chat → Rebuild AI index; spot-check one EN + one AR question |
+| After every merge | Netlify deploy **Published** for that commit, then live EN + AR check. Merged ≠ live. |
+
+## Backup (no PITR on Supabase Free)
+
+```bash
+SUPABASE_URL=https://<ref>.supabase.co \
+SUPABASE_SERVICE_ROLE_KEY=<service role key> \
+npm run backup:export            # writes backups/backup-<timestamp>.json
+npm run backup:export -- --list  # list tables that would be exported
+```
+
+Exports every app table (projects, settings, skills, services, messages,
+replies, analytics events, RAG chunks/questions, admin list) via PostgREST
+with range pagination. It does **not** export Auth users/passwords, Storage
+files, or secrets. Also keep: a copy of the CV PDF and project images
+(Storage), and this repo (migrations 001–025 rebuild the schema).
+Restore = fresh Supabase project → run migrations in order → insert rows
+from the JSON (service role) → recreate admin Auth user + `admin_users`
+row → re-upload Storage files → set Netlify env → rebuild RAG index.
+
+## Uptime
+
+`npm run uptime:check` GETs `/`, `/ar`, `/sitemap.xml`, `/llms.txt` and
+exits 1 if any is not 200. No external monitor is signed up yet; proposal:
+point a free monitor (e.g. UptimeRobot/Better Stack free tier) at
+`https://moatazz.site/` every 5–15 min with email alert, or run the script
+from any cron. Owner decision — nothing was signed up automatically.
+
+## Key rotation
+
+Rotate in this order, redeploy, verify live, then revoke the old key:
+1. `SUPABASE_SERVICE_ROLE_KEY` — Supabase dashboard → API. Also re-identifies
+   /cv + analytics visitors if `CV_IDENTITY_SECRET` is unset.
+2. `GEMINI_API_KEY` — Google AI Studio; test one EN + one AR chat question.
+3. `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` (+ site key pair together).
+4. `GSC_OAUTH_*` — re-mint refresh token (OAuth Playground, scope
+   `webmasters.readonly`); tokens die if unused ~6 months or revoked.
+5. GA service account JSON — Google Cloud → IAM.
+
+Env inventory: `.env.example` (names only). Production secrets are
+Production-scope in Netlify, so deploy previews cannot run RAG/GSC —
+preview failures there are expected, not bugs.
+
+Known name check: code reads `ALERT_EMAIL_TO` / `ALERT_EMAIL_FROM`.
+If Netlify instead holds `ALERT_TO_EMAIL` / `ALERT_FROM_EMAIL`, alerts
+silently do not send — verify names in Netlify before relying on alerts.
+
+## RAG operations
+
+- Reindex: admin Settings → AI Chat → Rebuild, or `npm run rag:ingest`.
+  Needed after project/profile/timeline edits; there is no auto-reindex.
+- Model retirement: if answers turn "busy", check the chain in
+  `netlify/functions/rag-chat.mjs` against AI Studio for this project
+  (embedding and generation separately), update defaults, eval with
+  `node scripts/rag-eval.mjs` paced ≥13s. Never retry on 429.
+- Quota: free tier; per-IP limit + global daily cap + answer cache +
+  lexical fallback are the guards. A busy answer to a visitor is a failure.
+
+## Admin / MFA recovery
+
+- Lost TOTP: use the backup authenticator factor. Both lost: Supabase
+  dashboard (owner GitHub sign-in) → Authentication → user → remove MFA
+  factors, sign in with password, re-enrol two factors, confirm
+  `is_admin()` AAL2 behaviour (migration 017) still passes.
+- Password reset must not weaken MFA; after any reset, sign out everywhere
+  and re-check admin + analytics + messages load.
+
+## Incidents
+
+- Site down / error screen: Netlify deploys → last Published; roll back to
+  previous deploy; check function logs (track, rag-chat, contact-submit).
+- Contact form failing: Turnstile key pair, `SUPABASE_SERVICE_ROLE_KEY`
+  present (inserts are service-role only, migration 018), Resend domain.
+- Analytics empty: `track` function logs; inserts are service-role only
+  (migration 025) — anon inserts are rejected by design.
+- Search Console panel empty: `GSC_OAUTH_*` refresh token expiry (above).
