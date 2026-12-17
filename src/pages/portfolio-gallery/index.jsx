@@ -14,9 +14,10 @@ import {
 } from 'lib/styleD.mjs';
 import { PageMeta } from 'components/PageMeta';
 import BidiText from 'components/style-d/BidiText';
+import LoadError from 'components/ui/LoadError';
 
 const PortfolioGallery = () => {
-  const { projects, loading, error } = useProjects();
+  const { projects, loading, error, loadProjects } = useProjects();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang, lp } = useI18n();
   const [filter, setFilter] = useState('all');
@@ -41,7 +42,9 @@ const PortfolioGallery = () => {
         <h1 className="cond" style={{ fontSize: 'clamp(40px, 6vw, 72px)' }}>{t('d.work')}</h1>
       </div>
       {loading && list.length === 0 && <p className="d-note mono">{t('common.loading')}</p>}
-      {error && <p className="d-note">{error}</p>}
+      {error && list.length === 0 && !loading && (
+        <LoadError onRetry={() => loadProjects()} />
+      )}
       {options.length > 1 && (
         <div className="d-filter" role="group" aria-label={t('d.filterLabel')}>
           <button

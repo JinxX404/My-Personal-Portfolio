@@ -296,7 +296,7 @@ const Journeys = ({ sessions = [], totalSessions, titlesById, resetKey = '' }) =
               {s.source ? ` · ${s.source.channel === 'Direct/unknown' ? 'Direct/unknown' : `${scrubProjectIds(s.source.source, titlesById)} · ${s.source.channel}`}` : ''}
             </p>
             <p className="an-journey-path">
-              {s.pages.map((path) => projectPathLabel(path, titlesById).label).join(' → ') || '(no page view)'}
+              {s.pages.map((path) => projectPathLabel(path, titlesById).label).join(' → ') || (s.cvOnly ? 'CV download (direct link)' : '(no page view)')}
               {s.pagesTotal > s.pages.length ? ` → +${s.pagesTotal - s.pages.length} more` : ''}
             </p>
             <p className="an-tile-hint">{num(s.views)} views · {num(s.clicks)} clicks</p>

@@ -500,7 +500,10 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
 
   // Session-level quality metrics. Engaged mirrors GA: >1 page view,
   // >10s engagement, or a conversion (lead/contact click/CV download).
-  // A lone click/scroll/form_start does not engage.
+  // A lone click/scroll/form_start does not engage. A CV download only
+  // engages a session that actually viewed a page: synthetic /cv rows
+  // (shared direct link, no page view) are downloads, not engaged
+  // journeys, and must not inflate engaged/bounce denominators.
   const bySession = new Map();
   for (const row of chronological(list)) {
     if (!row.session_id) continue;
@@ -540,7 +543,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     bySession.set(row.session_id, s);
   }
   const sessionList = [...bySession.values()];
-  const isEngagedSession = (s) => s.views > 1 || s.engagementMs > 10000 || s.leads > 0 || s.contactClicks > 0 || s.cvDownloads > 0;
+  const isEngagedSession = (s) => s.views > 1 || s.engagementMs > 10000 || s.leads > 0 || s.contactClicks > 0 || (s.cvDownloads > 0 && s.views > 0);
   const bounced = sessionList.filter((s) => !isEngagedSession(s)).length;
   const engaged = sessionList.filter(isEngagedSession).length;
   for (const s of sessionList) if (!s.source) s.source = classifySource('', {});
@@ -931,6 +934,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
         first: s.first, last: s.last, views: s.views, clicks: s.clicks,
         pages: s.pages.slice(0, 6).map(normalizePathLabel),
         pagesTotal: s.pages.length,
+        cvOnly: s.views === 0 && s.cvDownloads > 0,
         source: s.source,
       })),
     visitors: visitors.size,

@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 import { mfaStatus, needsMfaChallenge, verifyTotpCode } from '../lib/mfa';
+import { createSyncDeduper, syncKeyFor, withDeadline } from '../lib/authSync.mjs';
 
 const AuthContext = createContext();
 
@@ -42,19 +43,32 @@ export const AuthProvider = ({ children }) => {
   const [isConfigured] = useState(isSupabaseConfigured());
   const adminRequest = useRef(0);
   const verifiedUserRef = useRef({ id: null, isAdmin: false });
+  // Mount fires syncAdmin twice for the same session (INITIAL_SESSION
+  // listener + explicit getSession); dedupe to one verification.
+  const syncDeduperRef = useRef(null);
+  if (syncDeduperRef.current === null) syncDeduperRef.current = createSyncDeduper();
+  const sessionRef = useRef(null);
 
-  const syncAdmin = useCallback((currentUser, { silent = false } = {}) => {
-    const requestId = ++adminRequest.current;
-
+  const syncAdmin = useCallback((currentUser, { silent = false, session: currentSession = null } = {}) => {
     if (!currentUser) {
+      adminRequest.current += 1;
       verifiedUserRef.current = { id: null, isAdmin: false };
       setIsAdmin(false);
       setMfaPending(null);
       setAuthError(null);
       setLoading(false);
-      return;
+      return Promise.resolve();
     }
 
+    // Same session already being verified (mount double-fire): join
+    // that check instead of repeating admin_users + listFactors. A new
+    // access token (post-MFA AAL2, token refresh) has a different key
+    // and always re-verifies.
+    const dedupeKey = syncKeyFor(currentUser, currentSession);
+    const joined = syncDeduperRef.current.join(dedupeKey);
+    if (joined) return joined;
+
+    const requestId = ++adminRequest.current;
     const alreadyVerifiedSameUser = verifiedUserRef.current.id === currentUser.id;
     if (!silent && !alreadyVerifiedSameUser) {
       setLoading(true);
@@ -64,9 +78,16 @@ export const AuthProvider = ({ children }) => {
     // a first check that cannot verify MFA state fails closed.
     const keepVerifiedGrant = alreadyVerifiedSameUser && verifiedUserRef.current.isAdmin;
 
-    (async () => {
+    const run = (async () => {
       try {
-        const admin = await userIsAdmin(currentUser);
+        // admin_users and MFA status are independent reads: run them in
+        // parallel under one 8s deadline instead of sequentially under
+        // two 30s per-fetch timeouts. Deadline expiry fails closed
+        // below; a late result is discarded by the race, never granted.
+        const [admin, status] = await withDeadline(Promise.all([
+          userIsAdmin(currentUser),
+          getSupabase().then((supabase) => mfaStatus(supabase)),
+        ]));
         if (requestId !== adminRequest.current) return;
         if (!admin) {
           verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
@@ -79,8 +100,6 @@ export const AuthProvider = ({ children }) => {
         // Admin access needs AAL2 when a TOTP factor is enrolled. A session
         // that is still AAL1 with a verified factor has not finished signing
         // in yet, so it stays out of /admin until the code is verified.
-        const status = await mfaStatus(await getSupabase());
-        if (requestId !== adminRequest.current) return;
         const pending = needsMfaChallenge(status.factor, { currentLevel: status.currentLevel });
         if (pending) {
           verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
@@ -100,19 +119,38 @@ export const AuthProvider = ({ children }) => {
           setAuthError(null);
         }
         setLoading(false);
-      } catch {
-        // e.g. the lazy supabase chunk failed to load: never leave
-        // RequireAuth on "Checking session..." forever (#129).
+      } catch (error) {
+        // e.g. the lazy supabase chunk failed to load, or the 8s
+        // deadline expired: never leave RequireAuth on
+        // "Checking session..." forever, and never grant on a guess
+        // (#129). RequireAuth offers a retry from this state.
         if (requestId !== adminRequest.current) return;
         if (!keepVerifiedGrant) {
           setIsAdmin(false);
           setMfaPending(null);
-          setAuthError('Could not verify this session. Check your connection and sign in again.');
+          setAuthError(error?.code === 'auth_sync_timeout'
+            ? 'Checking this session took too long. Check your connection and try again.'
+            : 'Could not verify this session. Check your connection and sign in again.');
         }
         setLoading(false);
       }
     })();
+    return syncDeduperRef.current.track(dedupeKey, run);
   }, []);
+
+  // Retry from RequireAuth's fail-closed panel: re-verify the current
+  // session from scratch (the previous check has settled by then, so
+  // dedupe cannot join it). With no session in hand there is nothing
+  // to re-check locally; a reload re-runs the mount path.
+  const retryAuthCheck = useCallback(() => {
+    const currentSession = sessionRef.current;
+    if (!currentSession?.user) {
+      window.location.reload();
+      return;
+    }
+    setAuthError(null);
+    syncAdmin(currentSession.user, { session: currentSession });
+  }, [syncAdmin]);
 
   useEffect(() => {
     if (!isConfigured) {
@@ -126,29 +164,52 @@ export const AuthProvider = ({ children }) => {
     let subscription = null;
     let cancelled = false;
 
-    getSupabase().then(async (supabase) => {
+    const clientPromise = getSupabase();
+    // The lazy client chunk itself is under the same deadline: if it
+    // cannot load, fail closed with a retryable error instead of an
+    // indefinite spinner. If it arrives late, the listener below still
+    // registers and its sync clears the error on success.
+    withDeadline(clientPromise).catch(() => {
+      if (cancelled || syncDeduperRef.current.busy || verifiedUserRef.current.isAdmin) return;
+      setAuthError('Checking this session took too long. Check your connection and try again.');
+      setLoading(false);
+    });
+    clientPromise.then(async (supabase) => {
       if (cancelled) return;
       const { data } = supabase.auth.onAuthStateChange((event, currentSession) => {
+        sessionRef.current = currentSession;
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
         // Browser tab focus / token refresh re-emits SIGNED_IN or TOKEN_REFRESHED for
         // the same user; verify silently so AdminLayout never unmounts mid-edit.
         syncAdmin(currentSession?.user ?? null, {
           silent: event === 'TOKEN_REFRESHED' || verifiedUserRef.current.id === currentSession?.user?.id,
+          session: currentSession,
         });
       });
       subscription = data.subscription;
       try {
-        const { data: { session: currentSession } } = await supabase.auth.getSession();
+        const { data: { session: currentSession } } = await withDeadline(supabase.auth.getSession());
         if (cancelled) return;
+        sessionRef.current = currentSession;
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
-        syncAdmin(currentSession?.user ?? null);
+        // Deduped against the INITIAL_SESSION sync for this session.
+        syncAdmin(currentSession?.user ?? null, { session: currentSession });
       } catch {
-        if (!cancelled) setLoading(false);
+        // getSession timed out/failed: if the listener's sync is
+        // already running it owns the outcome (and its own deadline);
+        // otherwise fail closed instead of spinning.
+        if (!cancelled && !syncDeduperRef.current.busy && !verifiedUserRef.current.isAdmin) {
+          setAuthError('Checking this session took too long. Check your connection and try again.');
+          setLoading(false);
+        }
       }
     }).catch(() => {
-      if (!cancelled) setLoading(false);
+      if (!cancelled && !syncDeduperRef.current.busy && !verifiedUserRef.current.isAdmin) {
+        setAuthError('Could not verify this session. Check your connection and sign in again.');
+        setLoading(false);
+      }
     });
 
     return () => {
@@ -228,6 +289,7 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: error.message };
       }
 
+      sessionRef.current = null;
       setUser(null);
       setSession(null);
       setIsAdmin(false);
@@ -251,7 +313,8 @@ export const AuthProvider = ({ children }) => {
     signIn,
     verifyMfaCode,
     signOut,
-  }), [user, session, loading, isConfigured, isAdmin, mfaPending, authError, signIn, verifyMfaCode, signOut]);
+    retryAuthCheck,
+  }), [user, session, loading, isConfigured, isAdmin, mfaPending, authError, signIn, verifyMfaCode, signOut, retryAuthCheck]);
 
   return (
     <AuthContext.Provider value={value}>

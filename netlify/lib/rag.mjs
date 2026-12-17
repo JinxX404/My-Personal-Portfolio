@@ -190,7 +190,7 @@ export function chunkText(text, max = 1200) {
 // the supported part and mentions the gap later ("He built X [1]. His
 // rates are not listed.") — that is answered and keeps its citations,
 // so refusal wording past the lead clause never strips them.
-const REFUSAL_RE = /don'?t have|do not have|does not (list|have|contain|mention)|isn'?t (listed|mentioned|available)|not (listed|mentioned|available)( in| on)?|no (information|details|info) (about|on)|معنديش|ما عنديش|لا أملك|ليس لدي|ليس لدى|لا تتوفر|لا توجد (معلومات|تفاصيل)|غير (مذكور|متوفر)|مش مذكور/i;
+const REFUSAL_RE = /don'?t have|do not have|does not (list|have|contain|mention)|isn'?t (listed|mentioned|available)|not (listed|mentioned|available)( in| on)?|no (information|details|info) (about|on)|معنديش|ما عنديش|لا أملك|ليس لدي|ليس لدى|لا تتوفر|لا توجد (معلومات|تفاصيل)|لا (يتضمن|تتضمن|يذكر|تذكر|يحتوي|تحتوي)|غير (مذكور|متوفر)|مش مذكور/i;
 export function isRefusal(s) {
   const text = String(s || '').replace(/\[[\d,\s\u060c;]+\]/g, ' ').trim();
   if (!text) return false;

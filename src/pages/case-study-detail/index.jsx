@@ -108,13 +108,13 @@ const CaseStudyDetail = () => {
           setLoadError(null);
         } else if (!cached) {
           setRawProject(null);
-          setLoadError(result?.error || t("caseStudy.loadError"));
+          setLoadError(t("caseStudy.loadError")); // localized; raw service errors stay internal
         }
-      } catch (error) {
+      } catch {
         if (cancelled) return;
         if (!cached) {
           setRawProject(null);
-          setLoadError(error?.message || t("caseStudy.loadError"));
+          setLoadError(t("caseStudy.loadError"));
         }
       }
 

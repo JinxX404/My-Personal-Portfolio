@@ -184,8 +184,9 @@ test('round4: ground-truth multi-visitor multi-day dataset aggregates exactly', 
   assert.equal(stats.leads, 1);
   assert.deepEqual(stats.langSplit, { en: 10, ar: 2, other: 0 });
   assert.equal(stats.viewsPerSession, 1.5);
-  assert.equal(stats.engagedSessions, 5, 'GA-like engaged (#147)');
-  assert.equal(stats.bounceRate, 38, '3 of 8 bounce under GA-like engaged (#147)');
+  // E's shared-/cv session has no page view: a download, not engaged.
+  assert.equal(stats.engagedSessions, 4, 'GA-like engaged; CV-only session not engaged');
+  assert.equal(stats.bounceRate, 50, '4 of 8 bounce (incl. CV-only session)');
   assert.equal(stats.newVisitors, 5);
   assert.equal(stats.returningVisitors, 1, 'the /cv hash visitor has no new flag');
 

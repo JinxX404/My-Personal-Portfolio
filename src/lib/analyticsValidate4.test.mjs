@@ -45,7 +45,7 @@ test('ground truth: every KPI/channel/breakdown matches hand counts', () => {
   assert.equal(a.visitors, 4); assert.equal(a.sessions, 4);
   assert.equal(a.pageViews, 3); assert.equal(a.clicks, 2);
   assert.equal(a.contactClicks, 2); assert.equal(a.cvDownloads, 1); assert.equal(a.leads, 0);
-  assert.equal(a.engagedSessions, 3); assert.equal(a.bounceRate, 25);
+  assert.equal(a.engagedSessions, 2); assert.equal(a.bounceRate, 50); // CV-only hash session not engaged
   assert.equal(a.newVisitors, 1); assert.equal(a.returningVisitors, 3);
   assert.deepEqual(a.langSplit, { en: 2, ar: 1, other: 0 });
   assert.deepEqual(a.contactMethods, [{ label: 'phone', count: 1 }, { label: 'whatsapp', count: 1 }]);

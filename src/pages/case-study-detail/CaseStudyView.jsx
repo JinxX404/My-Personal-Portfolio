@@ -24,7 +24,11 @@ import ResponsiveImage from 'components/ResponsiveImage';
 // without derivatives (newer CMS uploads) keep the original URL. The lightbox
 // deliberately keeps the original: opening it is an explicit zoom request.
 const GalleryImage = ({ image, alt, wide }) => {
-  const sizes = wide ? '(max-width: 900px) 100vw, 880px' : '(max-width: 900px) 100vw, 440px';
+  // Real rendered widths: .d-wrap is max 1120px with 32px padding
+  // (18px <=900px); gallery is 2 columns with a 16px gap above 900px.
+  const sizes = wide
+    ? '(max-width: 900px) calc(100vw - 36px), (max-width: 1120px) calc(100vw - 64px), 1056px'
+    : '(max-width: 900px) calc(100vw - 36px), (max-width: 1120px) calc((100vw - 80px) / 2), 520px';
   const parts = framePartsFor(image.src, sliceManifest);
   if (!parts?.length) {
     // Non-tall screenshot: responsive AVIF/WebP derivatives (#137), or the
@@ -355,7 +359,7 @@ const CaseStudyView = ({
             <ResponsiveImage
               src={caseStudy.heroImage}
               alt={title}
-              sizes="(max-width: 900px) 100vw, 1056px"
+              sizes="(max-width: 900px) calc(100vw - 36px), (max-width: 1120px) calc(100vw - 64px), 1056px"
               width="1200"
               height="675"
               fetchpriority="high"

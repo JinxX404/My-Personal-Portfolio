@@ -19,14 +19,45 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
   // Rich chunks: every meaningful field, labeled, so any phrasing of a
   // question about a record can match and be answered from it.
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
-  const deepText = (v, depth = 0) => {
+  // Human label for a field key: experience_years -> "experience years".
+  const labelFor = (k) => String(k).replace(/_ar$/, '').replace(/_/g, ' ').trim();
+  const deepText = (v, depth = 0, label = '') => {
     if (depth > 4 || v == null) return '';
     if (typeof v === 'string') return /^https?:|^\/|^[0-9a-f-]{36}$/i.test(v.trim()) ? '' : v;
-    if (Array.isArray(v)) return v.map((x) => deepText(x, depth + 1)).filter(Boolean).join('. ');
+    // Numeric/boolean scalars are facts too (e.g. years of experience
+    // stored as a number): keep them, labelled, instead of dropping
+    // them silently — a bare "2" would mean nothing to the model.
+    if (typeof v === 'number' || typeof v === 'boolean') {
+      return Number.isFinite(Number(v)) && label ? `${label}: ${v}` : '';
+    }
+    if (Array.isArray(v)) return v.map((x) => deepText(x, depth + 1, label)).filter(Boolean).join('. ');
     if (typeof v === 'object') return Object.entries(v)
       .filter(([k]) => !/id|url|image|icon|color|order/i.test(k))
-      .map(([, x]) => deepText(x, depth + 1)).filter(Boolean).join('. ');
+      .map(([k, x]) => deepText(x, depth + 1, labelFor(k))).filter(Boolean).join('. ');
     return '';
+  };
+  // Short scalar profile facts for the identity (core-context) chunk:
+  // every top-level string/number/boolean field in the chunk's
+  // language, labelled, excluding contact/URL/id plumbing and long
+  // prose (bio/intro already have the about chunk). General by
+  // construction — experience label/years, availability, etc. all ride
+  // along without per-field rules, and being in the identity chunk
+  // they cannot be lost to the about chunk's prompt truncation.
+  const scalarFacts = (profile, lang) => {
+    const skip = /id|url|image|icon|color|order|email|phone|whatsapp|cv|bio|intro|hero|headline|slogan/i;
+    const facts = [];
+    for (const [k, v] of Object.entries(profile || {})) {
+      if (skip.test(k)) continue;
+      const isAr = /_ar$/.test(k);
+      if (lang === 'ar' ? (!isAr && profile[`${k}_ar`] != null) : isAr) continue;
+      if (typeof v === 'number' || typeof v === 'boolean') {
+        if (Number.isFinite(Number(v))) facts.push(`${labelFor(k)}: ${v}`);
+      } else if (typeof v === 'string') {
+        const t = v.trim();
+        if (t && t.length <= 80 && !/^https?:|^\//.test(t)) facts.push(`${labelFor(k)}: ${t}`);
+      }
+    }
+    return facts.join('. ');
   };
   const projects = await get('projects?select=*&publishing_status=in.(published,in_progress)&visibility=eq.public');
   for (const p of projects) for (const lang of ['en', 'ar']) {
@@ -95,8 +126,8 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     chunks.push({ source: 'profile', source_id: 'identity', title: lang === 'ar' ? 'معتز محمد' : 'Moataz Mohammed',
       url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang,
       content: lang === 'ar'
-        ? `الاسم: ${name} (Moataz Mohammed). المسمى الوظيفي: ${title}. الموقع: ${place}. هذا موقع ${name} الشخصي (البورتفوليو) الذي يعرض مشاريعه ومهاراته وخبرته. للتواصل أو التوظيف: واتساب أو الإيميل من قسم التواصل في الموقع.`
-        : `Name: ${name} (معتز محمد). Job title: ${title}. Location: ${place}. This is ${name}'s personal portfolio website showing his projects, skills and experience. Contact or hire him via WhatsApp or email from the contact section.` });
+        ? `الاسم: ${name} (Moataz Mohammed). المسمى الوظيفي: ${title}. الموقع: ${place}. ${scalarFacts(profile, lang)}. هذا موقع ${name} الشخصي (البورتفوليو) الذي يعرض مشاريعه ومهاراته وخبرته. للتواصل أو التوظيف: واتساب أو الإيميل من قسم التواصل في الموقع.`
+        : `Name: ${name} (معتز محمد). Job title: ${title}. Location: ${place}. ${scalarFacts(profile, lang)}. This is ${name}'s personal portfolio website showing his projects, skills and experience. Contact or hire him via WhatsApp or email from the contact section.` });
     const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), pick(profile, 'intro', 'intro_ar', lang), profile.location, deepText(profile)].filter(Boolean).join('. ');
     if (about) chunks.push({ source: 'profile', source_id: 'about', title: 'About Moataz', url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content: about });
     chunks.push({ source: 'profile', source_id: 'contact', title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',

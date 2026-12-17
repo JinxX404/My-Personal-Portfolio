@@ -50,6 +50,11 @@
 // and no new scroll depth is suppressed.
 
 const VISITOR_KEY = 'portfolio-analytics:visitor';
+// Owner/test opt-out: set once via ?internal=1 (cleared by
+// ?internal=0) in the owner's or an audit browser; that browser then
+// records nothing. Automated browsers (navigator.webdriver) are
+// excluded outright — owner/audit traffic was inflating every panel.
+export const INTERNAL_FLAG_KEY = 'portfolio-analytics:internal';
 const SESSION_KEY = 'portfolio-analytics:session';
 const SESSION_SEEN_KEY = 'portfolio-analytics:session-seen';
 const SESSION_IDLE_MS = 30 * 60 * 1000; // GA-style 30-minute session timeout
@@ -60,6 +65,46 @@ export const MAX_PENDING_EVENTS = 50; // pre-settings in-memory queue cap
 export const SCROLL_MILESTONES = [25, 50, 75, 90];
 // Matches the track endpoint's numeric cap for engagement_ms.
 const MAX_ENGAGEMENT_MS = 60 * 60 * 1000;
+
+/**
+ * Is this traffic internal/test and therefore never recorded?
+ * Pure: callers pass the signals. `search` may carry the one-time
+ * ?internal=1 opt-in (or ?internal=0 to clear it); a stored flag from
+ * an earlier visit counts even without the param.
+ */
+export function isInternalTraffic({ webdriver = false, storedFlag = null, search = '' } = {}) {
+  if (webdriver) return true;
+  try {
+    const param = new URLSearchParams(String(search || '')).get('internal');
+    if (param === '1' || param === 'true') return true;
+    if (param === '0' || param === 'false') return false;
+  } catch { /* malformed query: fall through to the stored flag */ }
+  return storedFlag === '1' || storedFlag === 'true';
+}
+
+/** Live check against this browser; persists/clears the flag from the
+ *  ?internal= param so one visit opts the browser out (or back in). */
+export function internalTrafficNow() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const search = window.location?.search || '';
+    const param = new URLSearchParams(search).get('internal');
+    if (param === '1' || param === 'true') {
+      try { window.localStorage?.setItem(INTERNAL_FLAG_KEY, '1'); } catch { /* blocked storage: param still applies this visit */ }
+    } else if (param === '0' || param === 'false') {
+      try { window.localStorage?.removeItem(INTERNAL_FLAG_KEY); } catch { /* ignore */ }
+    }
+    let storedFlag = null;
+    try { storedFlag = window.localStorage?.getItem(INTERNAL_FLAG_KEY); } catch { storedFlag = null; }
+    return isInternalTraffic({
+      webdriver: typeof navigator !== 'undefined' && navigator.webdriver === true,
+      storedFlag,
+      search,
+    });
+  } catch {
+    return false; // analytics exclusion must never break the page
+  }
+}
 
 const looksLikeEmail = (value) => /@/.test(value);
 const looksLikePhone = (value) => /^\+?[\d\s().-]{7,}$/.test(value);
@@ -660,6 +705,7 @@ function enqueue(event) {
 /** Record one descriptor according to the current mode. */
 function record(descriptor) {
   if (mode === 'disabled') return false;
+  if (internalTrafficNow()) return false;
   // Client event time: rows in one batch share a single server
   // created_at (one insert transaction), so without this the dashboard
   // cannot order a fast journey (home -> projects -> project inside one
