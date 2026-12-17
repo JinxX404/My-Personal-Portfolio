@@ -4,7 +4,6 @@ import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
 import { ContactProvider } from 'components/style-d/ContactPanel';
 import RagChat from 'components/style-d/RagChat';
-import LoadError from 'components/ui/LoadError';
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
@@ -41,7 +40,7 @@ const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 
 const Layout = ({ children }) => {
   const location = useLocation();
-  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, loadSettings, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
+  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
   const pageMeta = usePageMetaOverride();
   const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
@@ -408,15 +407,9 @@ const Layout = ({ children }) => {
             {t('layout.skip')}
           </a>
           <PublicChrome />
-          {settingsError && (
-            <div className="d-wrap">
-              <LoadError
-                title={t('layout.settingsError')}
-                message={settingsError}
-                onRetry={loadSettings}
-              />
-            </div>
-          )}
+          {/* Settings fetch failure: silent fallback to defaults/cached
+              settings. Visitors never see an error banner (owner rule);
+              settingsError only gates analytics above. */}
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
