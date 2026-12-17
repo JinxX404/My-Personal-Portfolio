@@ -6,7 +6,7 @@ import { createHandler } from '../../netlify/functions/rag-chat.mjs';
 
 const env = (k) => ({ GEMINI_API_KEY: 'g', SUPABASE_SERVICE_ROLE_KEY: 's', VITE_SUPABASE_URL: 'https://x.supabase.co/' })[k] || '';
 const req = (body, method = 'POST') => new Request('https://moatazz.site/.netlify/functions/rag-chat',
-  { method, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
+  { method, headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' }, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
 const chunk = (o = {}) => ({ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog with CMS', similarity: 0.9, ...o });
 function mock({ chunks = [chunk()], answer = 'He built a blog [1].', embedStatus = 200, matchStatus = 200, genStatus = 200, calls = [] } = {}) {
   return async (url, opts) => {
@@ -98,7 +98,7 @@ test('handler EN happy: grounded, citations, lang filter, log redacted', async (
   const d = await res.json();
   assert.equal(res.status, 200); assert.equal(d.answered, true);
   assert.equal(calls.find((c) => c.url.includes('match')).body.match_lang, 'en');
-  const log = calls.find((c) => c.url.includes('rag_questions'));
+  const log = calls.find((c) => c.url.includes('rag_questions') && c.body?.question);
   assert.match(log.body.question, /\[email\]/); assert.ok(!log.body.question.includes('a@b.com'));
   assert.equal(log.body.answered, true);
   assert.ok(calls.every((c) => !JSON.stringify(c.body || {}).includes('"g"') || c.url.includes('googleapis')));

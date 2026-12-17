@@ -29,7 +29,7 @@ test('migration is service-only pgvector', async () => {
   assert.match(sql, /match_rag_chunks/);
 });
 const env = (k) => ({ GEMINI_API_KEY: 'g', SUPABASE_SERVICE_ROLE_KEY: 's', VITE_SUPABASE_URL: 'https://x.supabase.co' })[k] || '';
-const req = (body) => new Request('https://moatazz.site/.netlify/functions/rag-chat', { method: 'POST', body: JSON.stringify(body) });
+const req = (body, headers = {}) => new Request('https://moatazz.site/.netlify/functions/rag-chat', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://moatazz.site', ...headers }, body: JSON.stringify(body) });
 test('handler answers grounded with citations', async () => {
   const fetchImpl = async (url) => {
     if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
@@ -48,4 +48,73 @@ test('handler refuses when nothing retrieved, 503 without key', async () => {
   assert.equal((await res.json()).answered, false);
   const noKey = await createHandler({ fetchImpl, env: () => '' })(req({ question: 'Hi there?' }), { ip: '3.3.3.3' });
   assert.equal(noKey.status, 503);
+});
+
+test('quota drain: cross-origin, text/plain, sec-fetch cross-site rejected before any upstream call', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return Response.json({}, { status: 201 }); };
+  const h = createHandler({ fetchImpl, env });
+  const evil = await h(req({ question: 'Skills?' }, { origin: 'https://evil.example' }), { ip: '9.9.9.1' });
+  assert.equal(evil.status, 403);
+  const plain = await h(req({ question: 'Skills?' }, { 'content-type': 'text/plain' }), { ip: '9.9.9.2' });
+  assert.equal(plain.status, 415);
+  const noType = await h(new Request('https://moatazz.site/.netlify/functions/rag-chat', { method: 'POST', body: '{}' }), { ip: '9.9.9.3' });
+  assert.equal(noType.status, 415);
+  const crossSite = await h(req({ question: 'Skills?' }, { 'sec-fetch-site': 'cross-site' }), { ip: '9.9.9.4' });
+  assert.equal(crossSite.status, 403);
+  const lookalike = await h(req({ question: 'Skills?' }, { origin: 'https://moatazz.site.evil.example' }), { ip: '9.9.9.5' });
+  assert.equal(lookalike.status, 403);
+  assert.equal(calls, 0);
+});
+test('quota drain: www/localhost/extra origins allowed, preview only when enabled', async () => {
+  const fetchImpl = async (url) => {
+    if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
+    if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
+    if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
+    return Response.json({}, { status: 201 });
+  };
+  const h = createHandler({ fetchImpl, env });
+  for (const [i, origin] of ['https://www.moatazz.site', 'http://localhost:5173', 'http://127.0.0.1:8888'].entries()) {
+    const res = await h(req({ question: `What built ${i}?` }, { origin }), { ip: `8.8.8.${i}` });
+    assert.equal(res.status, 200, origin);
+  }
+  const previewOff = await h(req({ question: 'What built?' }, { origin: 'https://deploy-preview-1--moatazportfolio.netlify.app' }), { ip: '8.8.8.9' });
+  assert.equal(previewOff.status, 403);
+  const envPreview = (k) => k === 'ALLOW_PREVIEW_ORIGINS' ? '1' : env(k);
+  const previewOn = await createHandler({ fetchImpl, env: envPreview })(
+    req({ question: 'What built preview?' }, { origin: 'https://deploy-preview-1--moatazportfolio.netlify.app' }), { ip: '8.8.8.10' });
+  assert.equal(previewOn.status, 200);
+});
+test('daily cap: at ceiling returns busy without embed/generate; cache still serves', async () => {
+  let embedCalls = 0; let genCalls = 0;
+  const fetchImpl = async (url) => {
+    if (url.includes('rag_questions?select=id')) return new Response('[]', { status: 200, headers: { 'content-range': '0-0/500' } });
+    if (url.includes('embedContent')) { embedCalls++; return Response.json({ embedding: { values: Array(768).fill(0.1) } }); }
+    if (url.includes('generateContent')) { genCalls++; return Response.json({ candidates: [{ content: { parts: [{ text: 'x [1].' }] } }] }); }
+    return Response.json({}, { status: 201 });
+  };
+  const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), { ip: '7.7.7.1' });
+  const data = await res.json();
+  assert.equal(res.status, 200); assert.equal(data.answered, false); assert.equal(data.stage, 'daily-cap');
+  assert.match(data.answer, /busy/); assert.equal(embedCalls, 0); assert.equal(genCalls, 0);
+  const ar = await createHandler({ fetchImpl, env })(req({ question: 'مهاراته إيه؟', lang: 'ar' }), { ip: '7.7.7.2' });
+  assert.match((await ar.json()).answer, /مشغول/);
+});
+test('daily cap: below ceiling and count failure fail open; cap 0 disables', async () => {
+  const base = async (url) => {
+    if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
+    if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
+    if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
+    return Response.json({}, { status: 201 });
+  };
+  const below = async (url, opts) => url.includes('rag_questions?select=id')
+    ? new Response('[]', { status: 200, headers: { 'content-range': '0-0/499' } }) : base(url, opts);
+  assert.equal((await (await createHandler({ fetchImpl: below, env })(req({ question: 'Below cap?' }), { ip: '7.7.7.3' })).json()).answered, true);
+  const broken = async (url, opts) => { if (url.includes('rag_questions?select=id')) throw new Error('down'); return base(url, opts); };
+  assert.equal((await (await createHandler({ fetchImpl: broken, env })(req({ question: 'Broken count?' }), { ip: '7.7.7.4' })).json()).answered, true);
+  let countCalls = 0;
+  const counting = async (url, opts) => { if (url.includes('rag_questions?select=id')) countCalls++; return base(url, opts); };
+  const envOff = (k) => k === 'RAG_DAILY_QUESTION_CAP' ? '0' : env(k);
+  assert.equal((await (await createHandler({ fetchImpl: counting, env: envOff })(req({ question: 'Cap off?' }), { ip: '7.7.7.5' })).json()).answered, true);
+  assert.equal(countCalls, 0);
 });
