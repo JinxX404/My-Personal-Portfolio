@@ -3,6 +3,7 @@ import { AdminEmpty, SectionHeader } from 'components/admin/AdminPrimitives';
 import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { aggregateEvents, cairoDayStartMs, projectPathLabel, scrubProjectIds } from 'lib/analyticsAggregate.mjs';
 import { analyticsCsvFilename, buildAnalyticsCsv } from 'lib/analyticsCsv.mjs';
+import { fetchPagedRows } from 'lib/analyticsPaging.mjs';
 
 // Admin analytics (issue #91): phase 1 is everything the own collector
 // recorded — visits, views, every click, sources, devices — aggregated
@@ -885,22 +886,29 @@ const AnalyticsManager = () => {
       // newest-first cap silently ate the previous period first and
       // killed every delta once total volume passed MAX_ROWS.
       const select = 'created_at,event_type,event_name,path,lang,session_id,visitor_id,referrer,utm,device,element,meta';
-      const baseQuery = () => supabase
-        .from('analytics_events').select(select)
-        .order('created_at', { ascending: false }).limit(MAX_ROWS + 1);
-      let currentQuery = baseQuery();
-      let prevQuery = null;
+      // Range-paged: a single .limit(MAX_ROWS + 1) is silently capped by
+      // the PostgREST max-rows setting (default 1000), which would also
+      // keep the truncation flag from ever firing.
+      const fetchEvents = (applyFilters) => fetchPagedRows((from, to) => {
+        let query = supabase
+          .from('analytics_events').select(select)
+          .order('created_at', { ascending: false });
+        query = applyFilters(query);
+        return query.range(from, to);
+      }, { maxRows: MAX_ROWS });
+      let currentFetch = () => fetchEvents((q) => q);
+      let prevFetch = null;
       const loadNow = new Date();
       if (activeRange.days > 0) {
         const currentStartMs = cairoDayStartMs(loadNow, activeRange.days - 1);
         const fetchStartMs = cairoDayStartMs(loadNow, activeRange.days * 2 - 1);
-        currentQuery = currentQuery.gte('created_at', new Date(currentStartMs).toISOString());
-        prevQuery = baseQuery()
+        currentFetch = () => fetchEvents((q) => q.gte('created_at', new Date(currentStartMs).toISOString()));
+        prevFetch = () => fetchEvents((q) => q
           .gte('created_at', new Date(fetchStartMs).toISOString())
-          .lt('created_at', new Date(currentStartMs).toISOString());
+          .lt('created_at', new Date(currentStartMs).toISOString()));
       }
       const [currentResult, prevResult, titles] = await Promise.all([
-        currentQuery, prevQuery || Promise.resolve({ data: null, error: null }), titlesPromise,
+        currentFetch(), prevFetch ? prevFetch() : Promise.resolve({ data: null, error: null }), titlesPromise,
       ]);
       if (currentResult.error) throw currentResult.error;
       if (prevResult?.error) throw prevResult.error;

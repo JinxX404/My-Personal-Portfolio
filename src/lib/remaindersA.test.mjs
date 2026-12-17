@@ -43,13 +43,12 @@ test('#144 unknown Netlify function names are a 404, not the SPA shell', async (
   const { htmlStatus, shouldServeNotFound } = await import('./styleD.mjs');
   assert.equal(shouldServeNotFound('/.netlify/functions/nope'), true);
   assert.equal(htmlStatus({ pathname: '/.netlify/functions/nope' }), 404);
+  // No redirect rule may target /.netlify/*: Netlify rejects such paths
+  // and drops the rule with a deploy warning. The edge function above is
+  // the 404 guard.
   for (const file of ['../../public/_redirects', '../../netlify.toml']) {
     const text = read(file);
-    assert.match(text, /\.netlify\/functions\/\*/, file);
-    assert.ok(
-      text.indexOf('/.netlify/functions/*') < text.lastIndexOf('/index.html'),
-      `${file}: function 404 rule must precede the SPA fallback`,
-    );
+    assert.ok(!/^\s*(from\s*=\s*")?\/\.netlify\/functions\/\*/m.test(text), file);
   }
 });
 

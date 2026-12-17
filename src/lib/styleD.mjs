@@ -450,8 +450,10 @@ export function contactRows(profile, social, labels, lang = 'en') {
   if (email && email.includes('@')) {
     rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   }
+  // Link the stable /cv address, not the raw storage URL: /cv serves the
+  // clean Moataz_Mohammed_CV.pdf filename and counts the download.
   const cv = safeHref(profile?.cv_url || profile?.resume_url);
-  if (cv) rows.push({ key: 'cv', label: labels.cv, href: cv });
+  if (cv) rows.push({ key: 'cv', label: labels.cv, href: '/cv' });
   const linkedin = safeHref(social?.linkedin);
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
   const github = safeHref(social?.github);
@@ -476,7 +478,7 @@ export function sideLinks(profile, social, labels) {
   const email = String(profile?.email || '').trim();
   if (email && email.includes('@')) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   const cv = safeHref(profile?.cv_url || profile?.resume_url);
-  if (cv) rows.push({ key: 'cv', label: labels.cv, href: cv });
+  if (cv) rows.push({ key: 'cv', label: labels.cv, href: '/cv' });
   return rows;
 }
 
@@ -785,6 +787,17 @@ function projectSlug(pathname = '/') {
   } catch {
     return match[1];
   }
+}
+
+/** Canonical duplicate -> 301 target, or null. Netlify/Cloudflare
+ * normalize some of these before _redirects matching, so the edge
+ * function enforces them: collapsed slashes, sitemap case/trailing
+ * variants. Query strings are preserved by the caller. */
+export function canonicalPath(pathname = '/') {
+  const path = String(pathname).split('?')[0] || '/';
+  let target = path.replace(/\/{2,}/g, '/');
+  if (/^\/(?:ar\/)?sitemap\.xml\/?$/i.test(target)) target = '/sitemap.xml';
+  return target === path ? null : target;
 }
 
 export function htmlStatus({ pathname = '/', projectExists = null } = {}) {
