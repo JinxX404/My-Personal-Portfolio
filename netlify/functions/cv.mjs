@@ -232,7 +232,7 @@ export async function pingCvDownload(request, fetchImpl = fetch, context, now = 
  */
 export async function recordCvDownload(request, fetchImpl = fetch, now = new Date(), context) {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
-  const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY') || readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY'); // service-role only (migration 025)
   if (!supabaseUrl || !insertKey) return false;
   const payload = cvDownloadPayload(request, now, context);
   const acceptLanguage = request?.headers?.get?.('accept-language') || '';
