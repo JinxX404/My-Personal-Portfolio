@@ -5,6 +5,13 @@
 [build]
   command = "npm run assets:build && npm run build"
   publish = "dist"
+  # Skip builds for docs/tests/migrations-only commits (exit 0 = skip).
+  ignore = "node scripts/netlify-ignore.mjs"
+
+# Cache generated image variants/slices between builds (local plugin,
+# no dependency). Fingerprint-validated in build-screenshot-slices.mjs.
+[[plugins]]
+  package = "/netlify/plugins/cache-build-assets"
 
 [functions]
   directory = "netlify/functions"
