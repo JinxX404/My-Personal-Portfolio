@@ -9,7 +9,7 @@ import 'styles/admin-d.css';
  * only bypasses this gate during local development.
  */
 const RequireAuth = ({ children }) => {
-  const { isAuthenticated, isAdmin, loading, isConfigured, signOut, mfaPending, authError } = useAuth();
+  const { isAuthenticated, isAdmin, loading, isConfigured, signOut, mfaPending, authError, retryAuthCheck } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -68,8 +68,13 @@ const RequireAuth = ({ children }) => {
               ? 'This account is signed in with its password, but the 6-digit authenticator code is still owed before admin access.'
               : authError}
           </p>
-          <div className="flex items-center justify-center gap-3">
-            <Link to="/login" className="a-btn a-btn-primary">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {!mfaPending && (
+              <button type="button" onClick={retryAuthCheck} className="a-btn a-btn-primary">
+                Try again
+              </button>
+            )}
+            <Link to="/login" className={mfaPending ? 'a-btn a-btn-primary' : 'a-btn a-btn-secondary'}>
               {mfaPending ? 'Enter code' : 'Back to sign in'}
             </Link>
             {/* Error-escape, local on purpose: this session is unverified

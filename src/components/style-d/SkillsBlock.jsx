@@ -44,8 +44,15 @@ const SkillsBlock = ({ num = '05' }) => {
       <div className="d-sh">
         <h2 className="cond"><span className="num">{num}</span>{t('d.skills')}</h2>
       </div>
-      {error && columns.length === 0 && stack.nodes.length === 0 && !loading && (
-        <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
+      {columns.length === 0 && stack.nodes.length === 0 && (loading || error) && (
+        <>
+          <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
+          {error && !loading && (
+            <button type="button" className="d-retry" onClick={() => reloadSkills()}>
+              {t('loadError.retry')}
+            </button>
+          )}
+        </>
       )}
       <StackMap nodes={stack.nodes} edges={stack.edges} label={t('d.stackLabel')} />
       {stack.nodes.length > 0 && <div className="d-cap cap mono">{caption}</div>}

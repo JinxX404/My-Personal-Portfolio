@@ -32,8 +32,8 @@ const LoadError = ({ title, message, onRetry }) => {
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center px-5 py-2.5 text-xs uppercase tracking-wider font-mono text-white cursor-pointer"
-          style={{ background: 'var(--acc, #E4471B)', borderRadius: '10px', border: 0 }}
+          className="inline-flex items-center px-5 py-2.5 text-xs uppercase tracking-wider font-mono cursor-pointer"
+          style={{ background: 'var(--acc, #E4471B)', color: '#141414', borderRadius: '10px', border: 0, minHeight: '44px' }}
         >
           {t('loadError.retry')}
         </button>

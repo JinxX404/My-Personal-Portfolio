@@ -30,6 +30,7 @@ import {
 import {
   collectPageView,
   dropPendingCollector,
+  internalTrafficNow,
   endPageEngagement,
   prepareCollector,
   setCollectorEnabled,
@@ -73,7 +74,7 @@ const Layout = ({ children }) => {
   const settingsSettledUnknown = settingsReady && Boolean(settingsError) && !hasCachedSettings;
   // Revocation only bites while the owner requires consent: with the
   // owner switch off analytics is always on, whatever is stored.
-  const analyticsAllowed = settingsKnown; // analytics always on (owner removed consent UI)
+  const analyticsAllowed = settingsKnown && !internalTrafficNow(); // analytics always on (owner removed consent UI); webdriver/internal-flag browsers excluded
   const route = location.pathname + location.search;
   // Last route the own collector counted. `confirmed` distinguishes a
   // view already sent/queued active from one still pending pre-settings:

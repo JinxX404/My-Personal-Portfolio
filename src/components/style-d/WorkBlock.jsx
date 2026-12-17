@@ -30,8 +30,15 @@ const WorkBlock = ({ num = '01' }) => {
         <h2 className="cond"><span className="num">{num}</span>{t('d.work')}</h2>
         {total > 0 && <Link to={lp('/projects')}>{t('d.allCount', { n: total })}</Link>}
       </div>
-      {error && total === 0 && !loading && (
-        <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
+      {total === 0 && (loading || error) && (
+        <>
+          <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
+          {error && !loading && (
+            <button type="button" className="d-retry" onClick={() => loadProjects()}>
+              {t('loadError.retry')}
+            </button>
+          )}
+        </>
       )}
       <div className="d-pl pl">
         {list.map((project, index) => {
@@ -75,7 +82,7 @@ const WorkBlock = ({ num = '01' }) => {
                   className={index < list.length ? 'sel' : undefined}
                   to={lp(`/projects/${project.id}`)}
                 >
-                  <ResponsiveImage src={coverForProject(project)} alt="" sizes="300px" loading="lazy" width="640" height="400" />
+                  <ResponsiveImage src={coverForProject(project)} alt="" sizes="(max-width: 900px) 78vw, 300px" loading="lazy" width="640" height="400" />
                   <h3><bdi>{title}</bdi><span className="mono">{projectYear(project)}</span></h3>
                   {summary && <p>{lang === 'ar' ? <BidiText text={summary} /> : summary}</p>}
                 </Link>
