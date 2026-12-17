@@ -4,7 +4,7 @@
 > Do not run anything in this file and do not edit it by hand: the
 > migrations in `supabase/migrations/` are the source of truth, applied
 > in numeric order. This page is only the inventory a fresh database
-> ends with after `001`–`025`, so drift between the
+> ends with after `001`–`027`, so drift between the
 > repo and a live project is visible at a glance. Regenerate it after
 > adding a migration; `src/lib/remaindersC.test.mjs` fails if it is stale.
 

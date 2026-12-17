@@ -61,6 +61,8 @@
   for = "/*"
   [headers.values]
     X-Frame-Options = "DENY"
+    # Turnstile is an iframe, no OAuth popup flow on public pages.
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"

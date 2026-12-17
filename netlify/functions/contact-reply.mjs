@@ -2,10 +2,11 @@
 // ALERT_EMAIL_FROM sender, Reply-To the owner inbox (ALERT_EMAIL_TO).
 // Gate: verifyAdmin (AAL2 when TOTP enrolled), same as ga-history.
 import { readEnv, verifyAdmin } from './ga-history.mjs';
+import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { alertConfig } from '../lib/contactAlert.mjs';
 
-const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+const json = (status, body, extraHeaders = {}) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extraHeaders },
 });
 const clean = (v, max) => {
   if (typeof v !== 'string') return null;
@@ -39,9 +40,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     if (!verified.ok) return json(verified.status, { error: verified.error });
 
     const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
-    const recent = (hits.get(ip) || []).filter((t) => now() - t < 3600000);
-    if (recent.length >= 30) return json(429, { error: 'Reply limit reached. Try again later.' });
-    recent.push(now()); hits.set(ip, recent);
+    const rate = checkRateLimit(hits, ip, { limit: 30, windowMs: 3600000, nowMs: now() });
+    if (!rate.allowed) return json(429, { error: 'Reply limit reached. Try again later.' }, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     let payload;
     try {

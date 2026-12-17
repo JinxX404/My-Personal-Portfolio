@@ -1,8 +1,11 @@
 // Contact endpoint. This function is the only writer of
 // contact_submissions (#126): migration 018 drops the anon INSERT policy,
 // so there is no browser fallback to a direct insert.
-// - Without TURNSTILE_SECRET_KEY the insert still succeeds, so a
-//   half-configured captcha cannot take the form offline.
+// - Turnstile fails CLOSED: without TURNSTILE_SECRET_KEY the endpoint
+//   answers 503 captcha_not_configured (and logs it) instead of silently
+//   accepting un-captcha'd leads. The site key is live in the bundle, so
+//   a missing/misscoped secret must be loud, not invisible. Verify the
+//   secret is set in Netlify Production (Functions scope) before deploy.
 // - With RESEND_API_KEY, ALERT_EMAIL_TO and ALERT_EMAIL_FROM set, a new
 //   message also sends an email alert; without them it is skipped silently.
 //   A failed email never fails the request: the message is already saved.
@@ -11,6 +14,7 @@
 //   an anon insert would bypass Turnstile/rate-limit/alert and, after
 //   migration 018, is rejected by RLS anyway.
 import { sendContactAlert } from '../lib/contactAlert.mjs';
+import { checkRateLimit } from '../lib/rateLimit.mjs';
 
 const INSERT_PATH = '/rest/v1/contact_submissions';
 
@@ -44,6 +48,17 @@ function clean(value, max) {
 }
 export { clean as cleanContactField };
 
+function allowedHosts() {
+  const extraHosts = (readEnv('ALLOWED_ORIGINS') || readEnv('SITE_ORIGIN')).split(',')
+    .map((v) => { try { return new URL(v.trim()).hostname; } catch { return v.trim(); } })
+    .filter(Boolean);
+  return ['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts];
+}
+function hostAllowed(host) {
+  return allowedHosts().includes(host)
+    || (readEnv('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'));
+}
+
 const contactHits = new Map();
 export default async (req, context) => {
   if (req.method !== 'POST') {
@@ -56,20 +71,18 @@ export default async (req, context) => {
   const origin = req.headers.get('origin');
   if (origin) {
     try {
-      const host = new URL(origin).hostname.replace(/\.+$/, '');
-      const extraHosts = (readEnv('ALLOWED_ORIGINS') || readEnv('SITE_ORIGIN')).split(',').map((s) => { try { return new URL(s.trim()).hostname; } catch { return s.trim(); } }).filter(Boolean);
-      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts].includes(host)
-        && !(readEnv('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'))) {
+      const host = new URL(origin).hostname.replace(/\.+$/, '').toLowerCase();
+      if (!hostAllowed(host)) {
         return json({ ok: false, error: 'Invalid request' }, 403);
       }
     } catch { return json({ ok: false, error: 'Invalid request' }, 403); }
   }
   const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
-  const nowMs = Date.now();
-  const hits = (contactHits.get(ip) || []).filter((t) => nowMs - t < 60000);
-  if (hits.length >= 10) return json({ ok: false, error: 'Too many requests. Please try again shortly.' }, 429);
-  hits.push(nowMs); contactHits.set(ip, hits);
-  if (contactHits.size > 10000) contactHits.delete(contactHits.keys().next().value);
+  const rate = checkRateLimit(contactHits, ip, { limit: 10, windowMs: 60000 });
+  if (!rate.allowed) {
+    return json({ ok: false, error: 'Too many requests. Please try again shortly.' }, 429,
+      { 'Retry-After': String(rate.retryAfterSeconds) });
+  }
   let body;
   try {
     const text = await req.text();
@@ -91,13 +104,18 @@ export default async (req, context) => {
   }
 
   const secret = readEnv('TURNSTILE_SECRET_KEY');
-  if (secret) {
+  if (!secret) {
+    console.error('contact-submit captcha_not_configured: TURNSTILE_SECRET_KEY unset, refusing lead (fail-closed)');
+    return json({ ok: false, code: 'captcha_not_configured', error: 'Could not send your message. Please try again later.' }, 503);
+  }
+  {
     const token = clean(body?.turnstileToken, 2048);
     if (!token) {
       return json({ ok: false, code: 'captcha_required', error: 'Complete the captcha and try again.' }, 400);
     }
 
     const verifyBody = new URLSearchParams({ secret, response: token });
+    if (ip && ip !== 'unknown') verifyBody.set('remoteip', ip);
     let verifyResponse;
     try {
       verifyResponse = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
@@ -106,13 +124,21 @@ export default async (req, context) => {
         body: verifyBody,
         signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
       });
-    } catch {
+    } catch (err) {
+      console.error('contact-submit captcha_verify_network_failed', err?.name || 'error');
       return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 502);
     }
 
     const verifyPayload = await verifyResponse.json().catch(() => ({}));
     if (!verifyResponse.ok || verifyPayload.success !== true) {
       console.error('contact-submit captcha_failed', verifyResponse.status, verifyPayload['error-codes'] || []);
+      return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 403);
+    }
+    // A token minted for another hostname (same site key reused, loose
+    // Cloudflare hostname allowlist) must not verify here.
+    const captchaHost = String(verifyPayload.hostname || '').replace(/\.+$/, '').toLowerCase();
+    if (!captchaHost || !hostAllowed(captchaHost)) {
+      console.error('contact-submit captcha_hostname_mismatch', verifyResponse.status);
       return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 403);
     }
   }
@@ -145,12 +171,19 @@ export default async (req, context) => {
       body: JSON.stringify(row),
       signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
     });
-  } catch {
+  } catch (err) {
+    console.error('contact-submit insert_failed network', err?.name || 'error');
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
   }
 
   if (!insertResponse.ok) {
-    console.error('contact-submit insert_failed', insertResponse.status, (await insertResponse.text().catch(() => '')).slice(0, 300));
+    // Status + PostgREST error code ONLY. The response body must never
+    // be logged: constraint violations echo the failing row (name,
+    // email, phone, message) in `details`, i.e. lead PII in Netlify logs.
+    const errBody = await insertResponse.json().catch(() => ({}));
+    const errCode = typeof errBody?.code === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(errBody.code)
+      ? errBody.code : 'unknown';
+    console.error('contact-submit insert_failed', insertResponse.status, errCode);
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
   }
 

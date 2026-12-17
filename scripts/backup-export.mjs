@@ -10,14 +10,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// Live tables only: tech_stack/faqs were dropped (migrations 012/013,
+// restated 019) and listing them made the whole export throw with no
+// file written. A table that disappears later is skipped with a
+// warning instead (see exportBackup), never silently.
 export const BACKUP_TABLES = [
   'portfolio_settings',
   'projects',
   'skills',
   'skill_categories',
-  'tech_stack',
   'services',
-  'faqs',
   'contact_submissions',
   'contact_replies',
   'analytics_events',
@@ -42,7 +44,11 @@ export async function fetchTable(fetchImpl, base, key, table, pageSize = 1000) {
         'Range-Unit': 'items',
       },
     });
-    if (!res.ok) throw new Error(`${table}: HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`${table}: HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
     const page = await res.json();
     if (!Array.isArray(page)) throw new Error(`${table}: unexpected response`);
     rows.push(...page);
@@ -50,10 +56,20 @@ export async function fetchTable(fetchImpl, base, key, table, pageSize = 1000) {
   }
 }
 
-export async function exportBackup({ fetchImpl = fetch, base, key, tables = BACKUP_TABLES }) {
-  const out = { exported_at: new Date().toISOString(), tables: {} };
+export async function exportBackup({ fetchImpl = fetch, base, key, tables = BACKUP_TABLES, warn = console.warn }) {
+  const out = { exported_at: new Date().toISOString(), tables: {}, skipped: [] };
   for (const table of tables) {
-    out.tables[table] = await fetchTable(fetchImpl, base, key, table);
+    try {
+      out.tables[table] = await fetchTable(fetchImpl, base, key, table);
+    } catch (err) {
+      // 404 = table gone from the live schema (dropped/renamed): record
+      // and warn, but still write the rest of the backup. Any other
+      // failure (auth, 5xx) aborts loudly — a partial backup that
+      // looks complete is worse than none.
+      if (err?.status !== 404) throw err;
+      out.skipped.push({ table, status: 404 });
+      warn(`backup: skipping missing table ${table} (HTTP 404)`);
+    }
   }
   return out;
 }
@@ -78,6 +94,9 @@ async function main() {
   await writeFile(path, JSON.stringify(backup, null, 2));
   const counts = Object.entries(backup.tables).map(([t, r]) => `${t}=${r.length}`).join(' ');
   console.log(`Wrote ${path}\n${counts}`);
+  if (backup.skipped.length) {
+    console.warn(`WARNING: skipped missing tables: ${backup.skipped.map((x) => x.table).join(', ')}`);
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

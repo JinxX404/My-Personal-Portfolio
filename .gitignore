@@ -32,3 +32,6 @@ public/icon-512.png
 public/icon-maskable-512.png
 public/assets/images/no_image.png
 .assets-cache/
+
+# Backup exports contain contact messages/analytics PII — never commit
+backups/
