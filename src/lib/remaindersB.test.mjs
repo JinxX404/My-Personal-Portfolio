@@ -88,7 +88,7 @@ test('#141 supabase fetch timeout: API 30s, storage upload 120s', async () => {
 
 test('#141 Work/Skills show error + retry only when empty', () => {
   const work = read('src/components/style-d/WorkBlock.jsx');
-  assert.match(work, /error && total === 0 && !loading/);
+  assert.match(work, /total === 0 && \(loading \|\| error\)/);
   assert.ok(!work.includes('<LoadError'), 'work section shows skeleton, not error');
   const skills = read('src/components/style-d/SkillsBlock.jsx');
   assert.match(skills, /error && columns\.length === 0/);
