@@ -72,7 +72,10 @@ const RequireAuth = ({ children }) => {
             <Link to="/login" className="a-btn a-btn-primary">
               {mfaPending ? 'Enter code' : 'Back to sign in'}
             </Link>
-            <button type="button" onClick={() => signOut()} className="a-btn a-btn-secondary">
+            {/* Error-escape, local on purpose: this session is unverified
+                or still owes its MFA code (AAL1), so leaving it must not
+                revoke the owner's fully signed-in sessions elsewhere. */}
+            <button type="button" onClick={() => signOut({ scope: 'local' })} className="a-btn a-btn-secondary">
               Sign out
             </button>
           </div>
@@ -92,7 +95,9 @@ const RequireAuth = ({ children }) => {
           </p>
           <div className="flex items-center justify-center gap-3">
             <Link to="/" className="a-btn a-btn-secondary">Back to site</Link>
-            <button type="button" onClick={() => signOut()} className="a-btn a-btn-primary">
+            {/* Fully signed-in account, user-initiated sign-out: global,
+                revoking this account's sessions on every device. */}
+            <button type="button" onClick={() => signOut({ scope: 'global' })} className="a-btn a-btn-primary">
               Sign out
             </button>
           </div>

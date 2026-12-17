@@ -90,18 +90,38 @@ export function groundedPrompt({ question, chunks, lang, history = [] }) {
 export const cleanAnswer = (s) => String(s || '')
   .replace(/محفظة/g, 'بورتفوليو').trim();
 
+// Normalized URL identity for citation dedupe: many chunks share one
+// destination (every timeline chunk -> /#experience, identity+about ->
+// /about-story), so chips must dedupe by where they lead, not by chunk.
+// Trailing slash / duplicate slashes / query order do not make a new
+// destination; the fragment does (/#skills is not /#contact).
+export function normalizeCitationUrl(url) {
+  if (typeof url !== 'string' || !/^\/(?!\/)/.test(url.trim())) return null;
+  try {
+    const u = new URL(url.trim(), 'https://placeholder.invalid');
+    const path = u.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
+    const query = [...u.searchParams.entries()].sort().map(([k, v]) => `${k}=${v}`).join('&');
+    return path + (query ? `?${query}` : '') + u.hash;
+  } catch { return null; }
+}
+
 // Only sources actually cited inline in the answer, max 3 — never dump
-// every retrieved chunk as a citation list.
+// every retrieved chunk as a citation list. Duplicate destinations
+// collapse to the first chip; later chunk numbers become aliases
+// (sourceNs) so their inline markers renumber onto that chip instead
+// of vanishing.
 export function citationsFrom(chunks, answer = '') {
   const cited = [...String(answer).matchAll(/\[([\d,\s\u060c;]+)\]/g)].flatMap((m) => m[1].split(/[,\u060c;\s]+/).map((x) => Number(x.trim())).filter(Number.isFinite));
   const seen = new Set(); const out = [];
   for (const n of cited) {
     const c = chunks[n - 1];
     if (!c || seen.has(n)) continue; seen.add(n);
-    const key = `${c.source}:${c.source_id}`;
-    if (out.some((x) => x.key === key)) continue;
-    out.push({ n: out.length + 1, sourceN: n, key, title: String(c.title || ''), url: /^\/(?!\/)/.test(c.url || '') ? c.url : null });
-    if (out.length >= 3) break;
+    const url = normalizeCitationUrl(c.url);
+    const key = url ? `url:${url}` : `${c.source}:${c.source_id}`;
+    const existing = out.find((x) => x.key === key);
+    if (existing) { existing.sourceNs.push(n); continue; }
+    if (out.length >= 3) continue;
+    out.push({ n: out.length + 1, sourceN: n, sourceNs: [n], key, title: String(c.title || ''), url: /^\/(?!\/)/.test(c.url || '') ? c.url : null });
   }
   return out.map(({ key, ...rest }) => rest);
 }
@@ -137,7 +157,8 @@ export function rerankChunks(query, rows) {
 // past the cap or uncited are dropped. Arabic commas inside markers
 // are normalized too.
 export function renumberCitations(answer, citations) {
-  const map = new Map((citations || []).map((c) => [c.sourceN ?? c.n, c.n]));
+  const map = new Map();
+  for (const c of citations || []) for (const s of c.sourceNs || [c.sourceN ?? c.n]) map.set(s, c.n);
   return String(answer || '').replace(/\s*\[([\d,\s\u060c;]+)\]/g, (m, list) => {
     const kept = [...new Set(list.split(/[,\u060c;\s]+/).map((x) => map.get(Number(x.trim()))).filter(Boolean))];
     return kept.length ? ' ' + kept.map((n) => `[${n}]`).join('') : '';
@@ -163,9 +184,21 @@ export function chunkText(text, max = 1200) {
   return parts;
 }
 
-// Model refusal detection: refusals must not carry citations or count
-// as answered, whatever the model appended.
-export const isRefusal = (s) => /don'?t have|do not have|does not (list|have|contain)|not (listed|available) in|no information (about|on)|معنديش|لا أملك|ليس لدي|ليس لدى|لا تتوفر|لا توجد معلومات/i.test(String(s || ''));
+// Model refusal detection: a true refusal LEADS with the do-not-have
+// wording (first sentence/clause) and must not carry citations or count
+// as answered, whatever the model appended. A partial answer leads with
+// the supported part and mentions the gap later ("He built X [1]. His
+// rates are not listed.") — that is answered and keeps its citations,
+// so refusal wording past the lead clause never strips them.
+const REFUSAL_RE = /don'?t have|do not have|does not (list|have|contain|mention)|isn'?t (listed|mentioned|available)|not (listed|mentioned|available)( in| on)?|no (information|details|info) (about|on)|معنديش|ما عنديش|لا أملك|ليس لدي|ليس لدى|لا تتوفر|لا توجد (معلومات|تفاصيل)|غير (مذكور|متوفر)|مش مذكور/i;
+export function isRefusal(s) {
+  const text = String(s || '').replace(/\[[\d,\s\u060c;]+\]/g, ' ').trim();
+  if (!text) return false;
+  // Lead clause: up to the first sentence end, semicolon, or contrast
+  // conjunction ("He built X, but his rates are not listed" is partial).
+  const lead = text.split(/[.!?؟\n;؛]|,?\s+but\s+|،?\s*لكن\s+/i)[0];
+  return REFUSAL_RE.test(lead);
+}
 
 // Lexical fallback when embedding is rate-limited (free-tier 429):
 // rank by generic token overlap, then fill with core chunks

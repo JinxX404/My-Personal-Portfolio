@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useI18n } from 'i18n/I18nContext';
 import { trackEvent } from 'lib/analytics.js';
 import { parseMarkdown } from 'lib/ragMarkdown.mjs';
+import { dedupeCitations } from 'lib/ragCitations.mjs';
 import 'styles/rag.css';
 
 const COPY = {
@@ -80,11 +81,17 @@ export default function RagChat() {
   const [closing, setClosing] = useState(false);
   const [hasOpened, setHasOpened] = useState(false); // animation B pauses after first open
   const closeTimer = useRef(null);
+  // Ref mirror of open: handlers registered once (Escape below) must not
+  // close over the initial open=false — that stale closure made Escape
+  // a no-op forever. setOpen reads/writes the ref, so it is safe to call
+  // from any render's closure.
+  const openRef = useRef(false);
   const setOpen = (next) => {
-    const value = typeof next === 'function' ? next(open) : next;
+    const value = typeof next === 'function' ? next(openRef.current) : next;
     clearTimeout(closeTimer.current);
-    if (value) { setClosing(false); setOpenState(true); setHasOpened(true); return; }
-    if (!open) return;
+    if (value) { openRef.current = true; setClosing(false); setOpenState(true); setHasOpened(true); return; }
+    if (!openRef.current) return;
+    openRef.current = false;
     // Play the exit animation, then unmount (instant under reduced motion via CSS).
     setClosing(true);
     closeTimer.current = setTimeout(() => { setOpenState(false); setClosing(false); }, 180);
@@ -118,7 +125,9 @@ export default function RagChat() {
     } finally { setBusy(false); inputRef.current?.focus(); }
   };
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); pillRef.current?.focus(); } };
+    const onKey = (e) => {
+      if (e.key === 'Escape' && openRef.current) { setOpen(false); pillRef.current?.focus(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
   }, []);
@@ -157,9 +166,9 @@ export default function RagChat() {
                 <RagIcon size={28} className="d-rag-avatar small" />
                 <div className="d-rag-msg assistant">
                   <Answer text={m.text} citations={m.citations} onNavigate={() => setOpen(false)} />
-                  {m.citations?.some((x) => x.url) && (
+                  {dedupeCitations(m.citations).length > 0 && (
                     <div className="d-rag-sources">
-                      {m.citations.filter((x) => x.url).map((x) => (
+                      {dedupeCitations(m.citations).map((x) => (
                         <Link key={x.n} className="d-rag-source" to={x.url} onClick={() => setOpen(false)}>
                           <span className="d-rag-source-n">{x.n}</span>
                           <span className="d-rag-source-title">{x.title}</span>
