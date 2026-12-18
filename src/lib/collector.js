@@ -49,6 +49,8 @@
 // the page's total visible time; a duplicate segment with no new time
 // and no new scroll depth is suppressed.
 
+import { sendToSentry } from './sentry.mjs';
+
 const VISITOR_KEY = 'portfolio-analytics:visitor';
 // Owner/test opt-out: set once via ?internal=1 (cleared by
 // ?internal=0) in the owner's or an audit browser; that browser then
@@ -1181,12 +1183,18 @@ export function collectClientError(input = {}) {
     // ordering); record() stamps client_ts itself when absent.
     const ts = Number(input.ts);
     if (Number.isFinite(ts) && ts > 0 && ts <= Date.now() + 60_000) meta.client_ts = ts;
-    return record({
+    const recorded = record({
       ...snapshotContext(pathname),
       event_type: 'custom',
       event_name: 'js_error',
       meta,
     });
+    // Sentry mirror: only once consent gate passed (active), same
+    // sanitised fields, rate limit above already applied.
+    if (recorded && mode === 'active') {
+      sendToSentry({ message, stack, source, line, col, kind, path: pathname });
+    }
+    return recorded;
   } catch {
     return false; // Silent: error reporting must never throw.
   }
