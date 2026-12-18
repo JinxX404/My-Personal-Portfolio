@@ -74,6 +74,17 @@ export async function exportBackup({ fetchImpl = fetch, base, key, tables = BACK
   return out;
 }
 
+/** Upload backup JSON to private Supabase Storage bucket `backups`. */
+export async function uploadBackup({ fetchImpl = fetch, base, key, filename, body, bucket = 'backups' }) {
+  const res = await fetchImpl(`${base}/storage/v1/object/${bucket}/${filename}`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'x-upsert': 'true' },
+    body,
+  });
+  if (!res.ok) throw new Error(`storage upload: HTTP ${res.status}`);
+  return `${bucket}/${filename}`;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--list')) {
@@ -90,8 +101,14 @@ async function main() {
   const outDir = outIdx >= 0 && args[outIdx + 1] ? args[outIdx + 1] : 'backups';
   const backup = await exportBackup({ base, key });
   await mkdir(outDir, { recursive: true });
-  const path = join(outDir, backupFilename());
-  await writeFile(path, JSON.stringify(backup, null, 2));
+  const filename = backupFilename();
+  const path = join(outDir, filename);
+  const body = JSON.stringify(backup, null, 2);
+  await writeFile(path, body);
+  if (!args.includes('--no-upload')) {
+    const uploaded = await uploadBackup({ base, key, filename, body });
+    console.log(`Uploaded ${uploaded} (private bucket)`);
+  }
   const counts = Object.entries(backup.tables).map(([t, r]) => `${t}=${r.length}`).join(' ');
   console.log(`Wrote ${path}\n${counts}`);
   if (backup.skipped.length) {

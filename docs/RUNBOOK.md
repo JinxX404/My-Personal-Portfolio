@@ -19,7 +19,7 @@ March 2027 (monthly watch on moataz.page / moatazm.dev).
 ```bash
 SUPABASE_URL=https://<ref>.supabase.co \
 SUPABASE_SERVICE_ROLE_KEY=<service role key> \
-npm run backup:export            # writes backups/backup-<timestamp>.json
+npm run backup:export            # writes backups/backup-<timestamp>.json + uploads to private Supabase Storage bucket `backups` (weekly cron; --no-upload for local only)
 npm run backup:export -- --list  # list tables that would be exported
 ```
 
@@ -114,3 +114,6 @@ check: `npm audit` on the owner's machine (or an OSV batch query over
   image in admin changes the fingerprint, so the next build re-encodes.
 - Owner dashboard settings worth checking: disable branch deploys if
   unused, and keep deploy previews only if actually reviewed.
+
+## Sentry
+Org moatazzsite, project moatazz-site, uptime monitor on moatazz.site. Client errors mirror sanitised js_error reports via lightweight envelope (src/lib/sentry.mjs, no SDK); VITE_SENTRY_DSN overrides default public DSN.
