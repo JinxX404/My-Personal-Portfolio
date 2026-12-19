@@ -10,6 +10,7 @@ import {
   absoluteHttpsUrl,
   alternateUrls,
   canonicalUrl,
+  clipMetaDescription,
   clipMetaTitle,
   defaultShareImage,
   formatPageTitle,
@@ -36,14 +37,6 @@ export const escapeAttr = (value) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-
-function clip(value, max = MAX_DESCRIPTION) {
-  const clean = String(value ?? '').replace(/\s+/g, ' ').trim();
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
-}
 
 /** `/projects/<id>` (or /ar/..., /case-study-detail/<id>) -> id, else null. */
 export function projectIdFromPath(pathname = '/') {
@@ -105,7 +98,11 @@ export function buildPreview({ pathname = '/', settings = null, project, project
   const siteName = profile.full_name || site.site_title;
   const titledProfile = siteName ? { ...profile, full_name: siteName } : profile;
   if (!noindex && stripLanguage(pathname) === '/') {
-    jsonLd = personJsonLd(profile, settings?.social_links);
+    jsonLd = personJsonLd(profile, settings?.social_links, {
+      lang,
+      careerData: settings?.career_data,
+      skills: settings?.site_settings?.stack_map?.nodes,
+    });
     if (seo.meta_description || site.site_description) {
       description = seo.meta_description || site.site_description;
     }
@@ -120,6 +117,7 @@ export function buildPreview({ pathname = '/', settings = null, project, project
       description: description || '',
       url: canonicalUrl(pathname),
       image: absoluteHttpsUrl(image, defaultShareImage(lang)),
+      datePublished: project.published_at || '',
       dateCreated: project.created_at || '',
       dateModified: project.updated_at || '',
       keywords,
@@ -151,7 +149,7 @@ export function buildPreview({ pathname = '/', settings = null, project, project
     dir: directionFor(lang),
     title,
     h1: page || title,
-    description: clip(description || seo.meta_description || site.site_description || text(lang, 'meta.fallbackDescription')),
+    description: clipMetaDescription(description || seo.meta_description || site.site_description || text(lang, 'meta.fallbackDescription'), MAX_DESCRIPTION),
     keywords: publicKeywords(site.site_keywords),
     url: canonicalUrl(pathname),
     image: absoluteHttpsUrl(image, defaultShareImage(lang)),

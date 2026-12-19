@@ -50,7 +50,7 @@ export function rememberLanguage(lang) {
 }
 
 export function I18nProvider({ children }) {
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const lang = languageFromPath(pathname);
   const dir = directionFor(lang);
 
@@ -75,14 +75,17 @@ export function I18nProvider({ children }) {
       t,
       lp,
       /** Same page in the other language, or that language's home page. */
-      switchPath: (target) => alternatePath(pathname, target) || localizePath('/', target),
+      switchPath: (target) => {
+        const alt = alternatePath(pathname, target);
+        return alt ? `${alt}${search}${hash}` : localizePath('/', target);
+      },
       formatNumber: (n, options) => new Intl.NumberFormat(locale, options).format(n),
       formatDate: (date, options = { year: 'numeric', month: 'short', day: 'numeric' }) => {
         const d = date instanceof Date ? date : new Date(date);
         return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(locale, options).format(d);
       },
     };
-  }, [lang, dir, t, lp, pathname]);
+  }, [lang, dir, t, lp, pathname, search, hash]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

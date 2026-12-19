@@ -1,5 +1,6 @@
 import { languageFromPath, localizePath, stripLanguage, isLocalizedPath } from '../i18n/paths.mjs';
-import { CANONICAL_ROLE, displayRole } from './styleD.mjs';
+import { pick } from '../i18n/content.mjs';
+import { CANONICAL_ROLE, displayRole, jobTitle, normalizeTechName, splitTimeline } from './styleD.mjs';
 
 export const SITE_ORIGIN = 'https://moatazz.site';
 
@@ -8,8 +9,9 @@ const TEMPLATE_KEYWORDS = 'Full-Stack .NET Developer, ASP.NET Core, Angular, Rea
 // `page` and `description` are i18n keys (see src/i18n/messages.mjs).
 // Exact page, or the page and anything under it. Plain startsWith would
 // also match junk prefixes (/portfolio-galleryXYZ, /loginXYZ).
-const atOrUnder = (pathname, prefix) =>
+export const matchesRoutePrefix = (pathname, prefix) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);
+const atOrUnder = matchesRoutePrefix;
 
 const ROUTES = [
   {
@@ -129,6 +131,17 @@ export function clipMetaTitle(value, max = MAX_META_TITLE) {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
+export const MAX_META_DESCRIPTION = 160;
+
+/** Clip a description to MAX_META_DESCRIPTION at a word boundary, with an ellipsis. */
+export function clipMetaDescription(value, max = MAX_META_DESCRIPTION) {
+  const clean = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, Math.max(1, max - 1));
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
 /** `page` is the already-translated page name; null/undefined for home. */
 export function formatPageTitle(page, profile, defaults = {}) {
   const name = profile?.full_name?.trim() || defaults.name || 'Moataz Mohammed';
@@ -187,9 +200,11 @@ export function alternateUrls(pathname = '/') {
   ];
 }
 
-/** schema.org Person + WebSite for the home page. Only fields the CMS actually has. */
-export function personJsonLd(profile, socialLinks) {
-  const name = profile?.full_name?.trim();
+/** schema.org Person + WebSite for the home page. Uses localized CMS fields with fallbacks. */
+export function personJsonLd(profile, socialLinks, options = {}) {
+  const lang = options?.lang === 'ar' ? 'ar' : 'en';
+  const homeUrl = lang === 'ar' ? `${SITE_ORIGIN}/ar` : `${SITE_ORIGIN}/`;
+  const name = String(pick(profile, 'full_name', lang) || '').trim();
   if (!name) return null;
   const sameAs = Object.entries(socialLinks || {})
     .filter(([key, url]) => key.toLowerCase() !== 'leetcode'
@@ -200,20 +215,38 @@ export function personJsonLd(profile, socialLinks) {
     '@type': 'Person',
     '@id': `${SITE_ORIGIN}/#person`,
     name,
-    url: `${SITE_ORIGIN}/`,
+    url: homeUrl,
   };
-  person.jobTitle = displayRole(profile?.title || profile?.role, CANONICAL_ROLE);
+  person.jobTitle = jobTitle({ ...profile, title: profile?.title || profile?.role }, lang);
   // Full-name variants so exact-name searches match: the profile name is
   // the short form, the owner's full name repeats the family name.
-  person.alternateName = ['معتز محمد', 'Moataz Mohammed Mohammed', 'معتز محمد محمد']
+  person.alternateName = ['Moataz Mohammed', 'معتز محمد', 'Moataz Mohammed Mohammed', 'معتز محمد محمد']
     .filter((variant) => variant !== name);
-  person.knowsAbout = ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React'];
-  person.alumniOf = [
-    { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },
-    { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
-  ];
-  person.homeLocation = { '@type': 'Place', name: 'Assiut, Egypt' };
-  const short = [profile?.hero_bio, profile?.intro]
+  const rawSkills = [];
+  if (Array.isArray(options?.skills)) {
+    rawSkills.push(...options.skills.map((item) => (typeof item === 'string' ? item : item?.label || item?.name || '')));
+  } else if (options?.skills && typeof options.skills === 'object') {
+    for (const category of Object.values(options.skills)) {
+      for (const skill of Array.isArray(category?.skills) ? category.skills : []) {
+        rawSkills.push(typeof skill === 'string' ? skill : skill?.name || skill?.label || '');
+      }
+    }
+  }
+  const knowsAbout = [...new Set(rawSkills.map((item) => normalizeTechName(String(item || ''))).filter(Boolean))];
+  person.knowsAbout = knowsAbout.length
+    ? knowsAbout
+    : ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React'];
+  const { education } = splitTimeline(options?.careerData?.timeline, lang);
+  const alumniNames = [...new Set(education.map((row) => String(row?.org || '').trim()).filter(Boolean))];
+  person.alumniOf = alumniNames.length
+    ? alumniNames.map((orgName) => ({ '@type': 'EducationalOrganization', name: orgName }))
+    : [
+        { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },
+        { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
+      ];
+  const location = String(pick(profile, 'location', lang) || '').trim();
+  person.homeLocation = { '@type': 'Place', name: location || (lang === 'ar' ? 'أسيوط، مصر' : 'Assiut, Egypt') };
+  const short = [pick(profile, 'hero_bio', lang), pick(profile, 'intro', lang)]
     .map((value) => (typeof value === 'string' ? value.trim() : ''))
     .find(Boolean);
   if (short) person.description = short;
@@ -227,7 +260,8 @@ export function personJsonLd(profile, socialLinks) {
       {
         '@type': 'WebSite',
         '@id': `${SITE_ORIGIN}/#website`,
-        url: `${SITE_ORIGIN}/`,
+        url: homeUrl,
+        inLanguage: lang,
         name,
         publisher: { '@id': `${SITE_ORIGIN}/#person` },
       },
@@ -247,6 +281,7 @@ export function projectJsonLd({
   description = '',
   url,
   image = '',
+  datePublished = '',
   dateCreated = '',
   dateModified = '',
   keywords = '',
@@ -266,6 +301,7 @@ export function projectJsonLd({
     inLanguage,
     author: { '@type': 'Person', ...(authorName ? { name: authorName } : {}), url: `${SITE_ORIGIN}/` },
     ...(image ? { image } : {}),
+    ...(datePublished ? { datePublished } : {}),
     ...(dateCreated ? { dateCreated } : {}),
     ...(dateModified ? { dateModified } : {}),
     ...(keywords ? { keywords } : {}),

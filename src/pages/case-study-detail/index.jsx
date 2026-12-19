@@ -16,7 +16,6 @@ const toCaseStudy = (raw, lang) => {
   return {
     id: project.id,
     title: project.title || "",
-    titleEnglish: raw.title || "",
     subtitle:
       project.tagline ||
       project.short_description ||
@@ -49,6 +48,7 @@ const toCaseStudy = (raw, lang) => {
     hero_images: project.hero_images || [],
     screenshots: project.screenshots || [],
     mockups: project.mockups || [],
+    publishedAt: project.published_at || '',
     createdAt: project.created_at || '',
     updatedAt: project.updated_at || '',
   };
@@ -137,7 +137,6 @@ const CaseStudyDetail = () => {
   return (
     <CaseStudyView
       caseStudy={caseStudy}
-      rawTitle={caseStudy?.titleEnglish}
       isLoading={isLoading}
       loadError={loadError}
       onRetry={() => setReloadKey((value) => value + 1)}

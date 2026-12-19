@@ -641,3 +641,65 @@ test('theme-init, manifest and llms.txt cover privacy and language', () => {
   assert.match(llms, /moatazz\.site\/ar\/privacy/);
   assert.match(llms, /sitemap\.xml/);
 });
+
+test('AUD-040 / AUD-041 / AUD-053 / AUD-054 public chrome, error, contact, toast, i18n, and image guards', async () => {
+  const chrome = await readFile(new URL('../components/style-d/PublicChrome.jsx', import.meta.url), 'utf8');
+  assert.match(chrome, /<nav className="r" aria-label=/);
+
+  const errorBoundary = await readFile(new URL('../components/ErrorBoundary.jsx', import.meta.url), 'utf8');
+  assert.match(errorBoundary, /collectClientError\(/);
+  assert.match(errorBoundary, /prevProps\.resetKey !== this\.props\.resetKey/);
+  assert.match(errorBoundary, /color: '#141414'/);
+  assert.match(errorBoundary, /--acc-text/);
+  assert.match(errorBoundary, /lang === 'ar' \? 'خطأ' : 'ERROR'/);
+
+  const loadError = await readFile(new URL('../components/ui/LoadError.jsx', import.meta.url), 'utf8');
+  assert.match(loadError, /--acc-text/);
+  assert.match(loadError, /lang === 'ar' \? 'خطأ' : 'Error'/);
+
+  const turnstile = await readFile(new URL('../components/TurnstileField.jsx', import.meta.url), 'utf8');
+  assert.match(turnstile, /useTheme\(\)/);
+  assert.match(turnstile, /theme: widgetTheme/);
+  assert.match(turnstile, /className="d-retry"/);
+  assert.match(turnstile, /t\('loadError\.retry'\)/);
+
+  const panel = await readFile(new URL('../components/style-d/ContactPanel.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /errors\.captcha && <span className="err" role="alert">/);
+  assert.match(panel, /\['name', 'email', 'subject', 'message'\]\.find/);
+  assert.match(panel, /if \(open && status === 'sent'\) sentRef\.current\?\.focus\(\)/);
+  assert.doesNotMatch(panel, /ref=\{\(el\) => el\?\.focus\(\)\}/);
+  assert.match(panel, /openerRef\.current =/);
+  assert.match(panel, /closedSessionRef\.current/);
+  assert.match(panel, /sessionIdRef\.current === submitSession/);
+  assert.match(panel, /formatContactError\(result\.error, lang, t\)/);
+  assert.match(panel, /const openPanel = useCallback\(\(\) => setOpen\(true\), \[\]\)/);
+
+  const toast = await readFile(new URL('../components/Toast.jsx', import.meta.url), 'utf8');
+  assert.match(toast, /z-\[75\]/);
+  assert.match(toast, /useI18n\(\)/);
+
+  const toastCtx = await readFile(new URL('../context/ToastContext.jsx', import.meta.url), 'utf8');
+  assert.match(toastCtx, /const nextDuration = duration \?\? toast\.duration \?\? 5000;/);
+  assert.match(toastCtx, /clearTimeout\(prior\)/);
+
+  const i18n = await readFile(new URL('../i18n/I18nContext.jsx', import.meta.url), 'utf8');
+  assert.match(i18n, /const \{ pathname, search, hash \} = useLocation\(\);/);
+  assert.match(i18n, /`\$\{alt\}\$\{search\}\$\{hash\}`/);
+
+  const routes = await readFile(new URL('../Routes.jsx', import.meta.url), 'utf8');
+  assert.match(routes, /`\/projects\/\$\{id\}\$\{search\}\$\{hash\}`/);
+  assert.match(routes, /matchesRoutePrefix\(pathname, prefix\)/);
+  assert.match(routes, /<ErrorBoundary resetKey=\{pathname\}>/);
+  assert.match(routes, /<Toast \/>/);
+
+  const about = await readFile(new URL('../pages/about-story/index.jsx', import.meta.url), 'utf8');
+  assert.match(about, /String\(pick\(settings\?\.career_data, 'philosophy', lang\) \|\| ''\)\.trim\(\)/);
+
+  const home = await readFile(new URL('../pages/homepage/index.jsx', import.meta.url), 'utf8');
+  assert.match(home, /t\('common\.newTab'\)/);
+  assert.match(home, /visibleHomeSections\(\{/);
+
+  const appImage = await readFile(new URL('../components/AppImage.jsx', import.meta.url), 'utf8');
+  assert.match(appImage, /dataset\.fallbackApplied/);
+  assert.match(appImage, /img\.onerror = null;/);
+});

@@ -4,6 +4,8 @@ import { BrowserRouter, Routes as RouterRoutes, Route, Navigate, Outlet, useLoca
 import Layout from "components/Layout";
 import ScrollToTop from "components/ScrollToTop";
 import ErrorBoundary from "components/ErrorBoundary";
+import Toast from "components/Toast";
+import { matchesRoutePrefix } from "lib/pageMeta";
 import { adminLoaders, pageLoaders, prefetchPublicPagesWhenIdle } from "lib/routeChunks";
 import { I18nProvider, useI18n } from "i18n/I18nContext";
 import { SkillsProvider } from "context/SkillsContext";
@@ -44,7 +46,8 @@ const ServicesManager = lazy(adminLoaders.services);
 // Old project URLs keep working but send visitors to the canonical address.
 const LegacyProjectRedirect = () => {
   const { id } = useParams();
-  return <Navigate to={`/projects/${id}`} replace />;
+  const { search, hash } = useLocation();
+  return <Navigate to={`/projects/${id}${search}${hash}`} replace />;
 };
 
 const LegacyProjectManagerRedirect = () => {
@@ -60,7 +63,7 @@ const PageLoader = () => {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const isAdminRoute = ['/admin', '/login', '/forgot-password', '/reset-password', '/admin-dashboard', '/projects-manager', '/project-manager', '/messages-manager', '/skills-manager', '/services-manager', '/settings-manager'].some(
-    (prefix) => pathname.startsWith(prefix)
+    (prefix) => matchesRoutePrefix(pathname, prefix)
   );
   return (
     <div
@@ -96,6 +99,11 @@ const DataProviders = ({ children }) => {
   );
 };
 
+const RouteErrorBoundary = ({ children }) => {
+  const { pathname } = useLocation();
+  return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
+};
+
 const Routes = () => {
   useEffect(() => {
     prefetchPublicPagesWhenIdle();
@@ -105,7 +113,7 @@ const Routes = () => {
     <BrowserRouter>
       <DataProviders>
       <I18nProvider>
-      <ErrorBoundary>
+      <RouteErrorBoundary>
         <ScrollToTop />
         <Layout>
           <Suspense fallback={<PageLoader />}>
@@ -163,7 +171,8 @@ const Routes = () => {
             </RouterRoutes>
           </Suspense>
         </Layout>
-      </ErrorBoundary>
+      </RouteErrorBoundary>
+      <Toast />
       </I18nProvider>
       </DataProviders>
     </BrowserRouter>

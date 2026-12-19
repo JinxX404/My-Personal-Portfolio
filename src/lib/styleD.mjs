@@ -175,10 +175,22 @@ const HOME_SECTION_DEFS = [
   ['contact', 'nav.contact'],
 ];
 
-/** Section nav with experience omitted, and numbers closed up, when that list is empty. */
-export function visibleHomeSections(hasExperience) {
+/** Section nav with empty optional sections omitted and numbers closed up. */
+export function visibleHomeSections(options = {}) {
+  const flags = typeof options === 'boolean'
+    ? { services: true, experience: options, education: true }
+    : {
+        services: options?.services ?? true,
+        experience: Boolean(options?.experience),
+        education: options?.education ?? true,
+      };
   return HOME_SECTION_DEFS
-    .filter(([id]) => id !== 'experience' || hasExperience)
+    .filter(([id]) => {
+      if (id === 'services') return Boolean(flags.services);
+      if (id === 'experience') return Boolean(flags.experience);
+      if (id === 'education') return Boolean(flags.education);
+      return true;
+    })
     .map(([id, key], index) => ({ id, key, num: String(index + 1).padStart(2, '0') }));
 }
 

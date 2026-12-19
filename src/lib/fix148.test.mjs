@@ -16,3 +16,15 @@ test('#148 meta description clipped, twitter alt + article tags',()=>{
  const head=renderHeadTags(prev);
  assert.match(head,/twitter:image:alt/); assert.match(head,/article:published_time/); assert.match(head,/article:author/);
 });
+test('AUD-009 / AUD-052 / AUD-054 case study title localization and Layout parity',()=>{
+ const detail=read('src/pages/case-study-detail/index.jsx');
+ assert.doesNotMatch(detail,/rawTitle=\{caseStudy\?\.titleEnglish\}/);
+ assert.doesNotMatch(detail,/titleEnglish:/);
+ const layout=read('src/components/Layout.jsx');
+ assert.match(layout,/clipMetaDescription\(/);
+ assert.match(layout,/matchesRoutePrefix\(location\.pathname, prefix\)/);
+ assert.match(layout,/name="twitter:image:alt" content=\{imageAlt\}/);
+ assert.match(layout,/property="article:published_time"/);
+ assert.match(layout,/property="article:author"/);
+ assert.match(layout,/entries\.push\(\{ path, title: gateRef\.current\.siteTitle \|\| '' \}\)/);
+});

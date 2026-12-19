@@ -9,7 +9,7 @@ import { safeHref } from 'lib/safeUrl';
 import { trackEvent } from 'lib/analytics.js';
 import { SITE_ORIGIN, absoluteHttpsUrl, defaultShareImage, projectJsonLd } from 'lib/pageMeta';
 import { localizePath } from 'i18n/paths.mjs';
-import { activeTocSection, caseStudySectionKind, caseStudySectionTitle, chapterBlocks, isListedProject, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
+import { activeTocSection, caseStudySectionKind, caseStudySectionTitle, chapterBlocks, orderProjects, projectTitle, tocScrollTop } from 'lib/styleD.mjs';
 import BidiText from 'components/style-d/BidiText';
 import CtaPair from 'components/style-d/CtaPair';
 import { normalizeGalleryImages } from 'lib/projectMedia';
@@ -85,16 +85,18 @@ const CaseStudyView = ({
   projects,
 }) => {
   const { t, lp, lang, dir } = useI18n();
-  const { profile } = usePortfolioSettings();
+  const { profile, siteSettings } = usePortfolioSettings();
   const [openIndex, setOpenIndex] = useState(null);
   const thumbRefs = useRef([]);
   const dialogRef = useRef(null);
+  const wasLightboxOpenRef = useRef(false);
 
   const gallery = useMemo(
     () => (caseStudy ? normalizeGalleryImages(caseStudy.screenshots, (n) => t('gallery.screenshot', { n })) : []),
     [caseStudy, t],
   );
   const open = openIndex === null ? null : gallery[openIndex] || null;
+  const isLightboxOpen = Boolean(open);
   // The caption for the screenshot open in the lightbox, if one is filled
   // in (#40). Empty when the screenshot has no caption, like the gallery.
   const openCaption = open ? screenshotCaption(open, lang) : '';
@@ -114,11 +116,27 @@ const CaseStudyView = ({
     ));
   }, [gallery.length]);
 
+  // Move focus into the dialog only when it transitions closed -> open so
+  // Prev/Next keyboard navigation keeps focus on the active button.
+  useEffect(() => {
+    if (isLightboxOpen && !wasLightboxOpenRef.current) {
+      dialogRef.current?.focus();
+    }
+    wasLightboxOpenRef.current = isLightboxOpen;
+  }, [isLightboxOpen]);
+
+  // Lock page scrolling while the lightbox modal is open.
+  useEffect(() => {
+    if (!isLightboxOpen) return undefined;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [isLightboxOpen]);
+
   // Keyboard support while the lightbox is open: Escape closes, arrows move
   // between screenshots (arrow direction follows the page direction).
   useEffect(() => {
-    if (openIndex === null) return undefined;
-    dialogRef.current?.focus();
+    if (!isLightboxOpen) return undefined;
     const onKeyDown = (event) => {
       if (event.key === 'Tab') {
         // aria-modal lightbox: keep Tab among its own controls.
@@ -144,7 +162,7 @@ const CaseStudyView = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openIndex, dir, closeLightbox, stepLightbox]);
+  }, [isLightboxOpen, dir, closeLightbox, stepLightbox]);
 
   const chapters = useMemo(() => {
     if (!caseStudy) return [];
@@ -268,8 +286,9 @@ const CaseStudyView = ({
     );
   }
 
-  const title = rawTitle || projectTitle(caseStudy) || t('project.untitled');
-  const neighbors = (projects || []).filter(isListedProject);
+  const title = rawTitle || projectTitle(caseStudy, lang) || t('project.untitled');
+  const openAlt = open ? (screenshotAlt(open, lang) || open.title || title) : '';
+  const neighbors = orderProjects(projects, siteSettings?.work_layout);
   const index = neighbors.findIndex((project) => project.id === caseStudy.id);
   const previous = index > 0 ? neighbors[index - 1] : null;
   const next = index >= 0 && index < neighbors.length - 1 ? neighbors[index + 1] : null;
@@ -301,6 +320,7 @@ const CaseStudyView = ({
           description: caseStudy.metaDescription || caseStudy.description || '',
           url: `${SITE_ORIGIN}${localizePath(`/projects/${caseStudy.id}`, lang)}`,
           image: absoluteHttpsUrl(caseStudy.shareImage || caseStudy.heroImage, defaultShareImage(lang)),
+          datePublished: caseStudy.publishedAt || '',
           dateCreated: caseStudy.createdAt || '',
           dateModified: caseStudy.updatedAt || '',
           keywords: (caseStudy.keywords || caseStudy.tags || []).join(', '),
@@ -316,14 +336,14 @@ const CaseStudyView = ({
       <div className="d-case-head">
         <Link className="d-back" to={lp('/projects')}>{lang === 'ar' ? '→' : '←'} {t('d.back')}</Link>
         <h1><bdi>{title}</bdi></h1>
-        {caseStudy.subtitle && <p className="d-tagline">{caseStudy.subtitle}</p>}
+        {caseStudy.subtitle && <p className="d-tagline">{lang === 'ar' ? <BidiText text={caseStudy.subtitle} /> : caseStudy.subtitle}</p>}
         {facts.length > 0 && (
           <dl className="d-summary">
             {facts.map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>
-                  {value || (
+                  {value ? (lang === 'ar' ? <BidiText text={value} /> : value) : (
                     <span className="d-summary-links">
                       {repo && (
                         <a href={repo} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' })} onAuxClick={(event) => { if (event.button === 1) trackEvent('project_link_click', { project_id: caseStudy.id, link_type: 'repo', language: lang, location: 'case_study' }); }}>
@@ -449,7 +469,7 @@ const CaseStudyView = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={t('d.closeImage')}
+          aria-label={openAlt ? `${t('d.gallery')}: ${openAlt}` : t('d.gallery')}
           ref={dialogRef}
           tabIndex={-1}
           onClick={() => closeLightbox()}
@@ -457,7 +477,7 @@ const CaseStudyView = ({
         >
           <img
             src={open.src}
-            alt={screenshotAlt(open, lang) || open.title || title}
+            alt={openAlt}
             decoding="async"
             style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }}
             onClick={(event) => event.stopPropagation()}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from 'i18n/I18nContext';
+import { useTheme } from 'context/ThemeContext';
 
 export function turnstileSiteKey() {
   const key = import.meta.env.VITE_TURNSTILE_SITE_KEY;
@@ -20,7 +21,9 @@ export function turnstileSiteKey() {
  */
 const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
   const siteKey = turnstileSiteKey();
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
+  const { theme } = useTheme();
+  const widgetTheme = theme === 'dark' ? 'dark' : 'light';
   const containerRef = useRef(null);
   const widgetIdRef = useRef(undefined);
   const onTokenRef = useRef(onToken);
@@ -40,7 +43,7 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
       if (cancelled || !window.turnstile || !containerRef.current) return;
       widgetId = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
-        theme: 'auto',
+        theme: widgetTheme,
         language: lang,
         callback: (token) => onTokenRef.current(token || ''),
         'expired-callback': () => {
@@ -90,7 +93,7 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
       }
       widgetIdRef.current = undefined;
     };
-  }, [siteKey, lang, attempt]);
+  }, [siteKey, lang, widgetTheme, attempt]);
 
   // Fresh challenge after a failed send: the old token is single use and
   // already spent, so reset the widget and drop the token. The widget
@@ -111,9 +114,11 @@ const TurnstileField = ({ onToken, resetSignal = 0, onCaptchaInvalid }) => {
         <p className="err" role="alert">{lang === 'ar' ? 'تعذّر تحميل التحقق.' : 'The captcha could not load.'}</p>
         <button
           type="button"
+          className="d-retry"
+          style={{ marginTop: 8 }}
           onClick={() => { setLoadFailed(false); setAttempt((n) => n + 1); }}
         >
-          {lang === 'ar' ? 'حاول مرة أخرى' : 'Retry captcha'}
+          {t('loadError.retry')}
         </button>
       </div>
     );
