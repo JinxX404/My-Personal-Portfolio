@@ -1,16 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { whatsappNumber } from 'lib/whatsapp.mjs';
 import Icon from 'components/AppIcon';
 import Image from 'components/AppImage';
 import BilingualField from 'components/admin/BilingualField';
-import { uploadImage } from 'services/storageService';
-import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
+import { cleanupUploadedMedia, uploadImage, uploadPortfolioAsset } from 'services/storageService';
+import { isSupabaseConfigured } from 'lib/supabase';
 import { useToast } from 'context/ToastContext';
 
-const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
+const ProfileSettingsTab = ({ settings, onChange, onMediaUploaded = () => {}, mediaResetVersion = 0, langMode = 'both' }) => {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCv, setUploadingCv] = useState(false);
+  const uploadGenerationRef = useRef(0);
   const toast = useToast();
+
+  useEffect(() => {
+    return () => { uploadGenerationRef.current += 1; };
+  }, [mediaResetVersion]);
 
   const handleImageUpload = async (file, field) => {
     if (!file) return null;
@@ -19,13 +24,19 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
       return null;
     }
     setUploadingAvatar(true);
+    const uploadGeneration = uploadGenerationRef.current;
     try {
       const result = await uploadImage(file, 'profile', field);
       if (!result.success) {
         toast.error(result.error || 'Error uploading image.');
         return null;
       }
-      return result.data;
+      if (uploadGeneration !== uploadGenerationRef.current) {
+        await cleanupUploadedMedia([result]);
+        return null;
+      }
+      onMediaUploaded(result);
+      return result;
     } finally {
       setUploadingAvatar(false);
     }
@@ -49,23 +60,16 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
     }
 
     setUploadingCv(true);
+    const uploadGeneration = uploadGenerationRef.current;
     try {
-      const fileName = `cv/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
-      const supabase = await getSupabase();
-      const { error } = await supabase.storage
-        .from('portfolio-assets')
-        .upload(fileName, file, {
-          contentType: file.type,
-          upsert: false,
-        });
-
-      if (error) throw error;
-
-      const { data: urlData } = supabase.storage
-        .from('portfolio-assets')
-        .getPublicUrl(fileName);
-
-      onChange({ ...settings, cv_url: urlData.publicUrl });
+      const result = await uploadPortfolioAsset(file);
+      if (!result.success) throw new Error(result.error || 'Upload failed.');
+      if (uploadGeneration !== uploadGenerationRef.current) {
+        await cleanupUploadedMedia([result]);
+        return;
+      }
+      onMediaUploaded(result);
+      onChange((current) => ({ ...current, cv_url: result.data }));
       toast.success('CV uploaded. Save section to publish.');
     } catch (error) {
       console.error('Error uploading CV:', error);
@@ -106,8 +110,8 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
                   if (file) {
-                    const url = await handleImageUpload(file, 'avatars');
-                    if (url) onChange({ ...settings, avatar: url });
+                    const result = await handleImageUpload(file, 'avatars');
+                    if (result) onChange((current) => ({ ...current, avatar: result.data }));
                   }
                 }}
               />

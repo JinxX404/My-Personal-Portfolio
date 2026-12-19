@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import Icon from 'components/AppIcon';
 import { useToast } from 'context/ToastContext';
 import { MAX_SCREENSHOTS } from 'lib/screenshotLayout.mjs';
+import { PROJECT_IMAGE_MIMES, validateStorageFile } from 'lib/mediaLifecycle.mjs';
 
 const assetSource = (image) => {
   if (typeof image === 'string') return image.trim();
@@ -52,10 +53,9 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
     }
 
     const imageFiles = fileArray.filter((file) => {
-      if (accept.includes('image/*')) {
-        return file.type.startsWith('image/');
-      }
-      return true;
+      const validation = validateStorageFile(file, PROJECT_IMAGE_MIMES, 'Image');
+      if (!validation.success) toast.warning(`${file.name || 'Selected file'}: ${validation.error}`);
+      return validation.success;
     });
 
     if (imageFiles.length === 0) {

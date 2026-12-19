@@ -218,12 +218,24 @@ export const deleteProject = async (projectId) => {
 
   try {
     const supabase = await getSupabase();
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from("projects")
       .delete()
-      .eq("id", projectId);
+      .eq("id", projectId)
+      .select("*")
+      .single();
 
-    return formatSupabaseResponse({ deleted: true }, error);
+    if (!error && deleted?.id !== projectId) return { success: false, error: "Project was not deleted." };
+    const result = formatSupabaseResponse({ deleted: true }, error);
+    if (result.success) {
+      try {
+        const { cleanupProjectRecordMedia } = await import('./storageService');
+        await cleanupProjectRecordMedia(deleted, projectId);
+      } catch {
+        // Project deletion has committed. A failed reference check leaves media intact.
+      }
+    }
+    return result;
   } catch (error) {
     return { success: false, error: error.message };
   }

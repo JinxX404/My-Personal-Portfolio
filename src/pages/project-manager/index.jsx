@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Icon from 'components/AppIcon';
 import { useProjects } from 'context/ProjectsContext';
 import { useToast } from 'context/ToastContext';
-import { uploadImage } from 'services/storageService';
+import { cleanupProjectMediaUrls, cleanupUploadedMedia, uploadImage } from 'services/storageService';
 import { screenshotLimitMessage, screenshotsWithinLimit, toStoredScreenshot } from 'lib/screenshotLayout.mjs';
+import { projectMediaUrls } from 'lib/mediaLifecycle.mjs';
 import { describeMissing } from '../../i18n/content.mjs';
 import { ArabicMissingBadge } from 'components/admin/BilingualField';
 import { SectionHeader, StatusMark } from 'components/admin/AdminPrimitives';
@@ -104,6 +105,14 @@ const FORMAT_STATUS = {
   draft: { label: 'Draft', tone: 'warn' },
 };
 
+const newProjectId = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16);
+  });
+};
+
 const ProjectManager = () => {
   const { addProject, editProject, getProjectById, syncProject } = useProjects();
   const { success, warning, error: showError } = useToast();
@@ -121,6 +130,11 @@ const ProjectManager = () => {
   const [formErrors, setFormErrors] = useState({});
   const [isLoadingProject, setIsLoadingProject] = useState(isEditing);
   const savedSnapshotRef = useRef(null);
+  const originalMediaRef = useRef([]);
+  const draftProjectIdRef = useRef(null);
+  const stagedUploadsRef = useRef(new Map());
+  const saveInFlightRef = useRef(false);
+  const unmountedRef = useRef(false);
   const redirectTimerRef = useRef(null);
   const blobUrlsRef = useRef(new Set());
   const leavingRef = useRef(false);
@@ -129,6 +143,19 @@ const ProjectManager = () => {
   const revokeAllBlobs = useCallback(() => {
     blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     blobUrlsRef.current.clear();
+  }, []);
+
+  const cleanupStagedUploads = useCallback(async () => {
+    const uploads = [...stagedUploadsRef.current.values()].filter((upload) => !upload.submitted);
+    if (!uploads.length) return [];
+    const results = await cleanupUploadedMedia(uploads);
+    results.forEach((result) => {
+      if (!result.deleted) return;
+      for (const [file, upload] of stagedUploadsRef.current) {
+        if (upload.path === result.path && upload.bucket === result.bucket) stagedUploadsRef.current.delete(file);
+      }
+    });
+    return results;
   }, []);
 
   const handleBlobCreated = useCallback((url) => {
@@ -147,13 +174,18 @@ const ProjectManager = () => {
     }, delay);
   }, [navigate]);
 
-  useEffect(() => () => {
-    if (redirectTimerRef.current) {
-      clearTimeout(redirectTimerRef.current);
-      redirectTimerRef.current = null;
-    }
-    revokeAllBlobs();
-  }, [revokeAllBlobs]);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      revokeAllBlobs();
+      if (!saveInFlightRef.current) void cleanupStagedUploads();
+    };
+  }, [cleanupStagedUploads, revokeAllBlobs]);
 
   const isDirty = savedSnapshotRef.current !== null
     && JSON.stringify(formData) !== savedSnapshotRef.current;
@@ -251,6 +283,8 @@ const ProjectManager = () => {
     revokeAllBlobs();
 
     if (!editId) {
+      originalMediaRef.current = [];
+      draftProjectIdRef.current = newProjectId();
       const fresh = createEmptyFormData();
       savedSnapshotRef.current = JSON.stringify(fresh);
       setFormData(fresh);
@@ -273,6 +307,7 @@ const ProjectManager = () => {
         if (cancelled) return;
         if (result.success && result.data) {
           const p = result.data;
+          originalMediaRef.current = projectMediaUrls({ hero_images: p.hero_images, screenshots: p.screenshots });
           const loaded = {
             title: p.title || '',
             client: p.client || '',
@@ -388,6 +423,7 @@ const ProjectManager = () => {
   };
 
   const handleSave = useCallback(async (isDraft = false) => {
+    if (saveInFlightRef.current || leavingRef.current) return;
     setIsSaving(true);
 
     if (!screenshotsWithinLimit(formData.screenshots)) {
@@ -404,6 +440,7 @@ const ProjectManager = () => {
       return;
     }
 
+    saveInFlightRef.current = true;
     try {
       // Build the exact payload first and run the service-layer zod
       // validation BEFORE uploading anything (#140): a validation
@@ -421,7 +458,10 @@ const ProjectManager = () => {
         isEditing,
         selected: formData.publishingStatus,
       });
+      const storageProjectId = isEditing ? String(editId) : draftProjectIdRef.current;
+      const oldMediaUrls = originalMediaRef.current;
       const projectData = {
+        ...(!isEditing ? { id: storageProjectId } : {}),
         title: formData.title,
         description: formData.description,
         category: formData.category || 'Uncategorized',
@@ -482,17 +522,22 @@ const ProjectManager = () => {
           }
           let url = '';
           if (img?.file) {
-            const result = await uploadImage(img.file, editId || 'draft', folder);
-            if (result.success) url = result.data;
-            else failures.push(`${img.name || img.file.name || 'image'} (${result.error || 'upload failed'})`);
+            const cached = stagedUploadsRef.current.get(img.file);
+            const result = cached || await uploadImage(img.file, storageProjectId, folder);
+            if (!result.success) {
+              failures.push(`${img.name || img.file.name || 'image'} (${result.error || 'upload failed'})`);
+              continue;
+            }
+            stagedUploadsRef.current.set(img.file, result);
+            url = result.data;
           } else if (typeof img?.url === 'string') {
             url = img.url;
           } else if (typeof img?.preview === 'string' && !img.preview.startsWith('blob:')) {
             url = img.preview;
           }
-          const item = toStoredScreenshot(url, img);
+          const item = toStoredScreenshot(url, folder === 'hero' ? null : img);
           if (item) stored.push(item);
-          else if (!img?.file) failures.push(img?.name || 'image with no usable URL');
+          else failures.push(img?.name || 'image with no usable URL');
         }
         // Never save a project that silently lost an image the owner picked:
         // abort the whole save, keep the form (and files) for a retry.
@@ -502,20 +547,33 @@ const ProjectManager = () => {
         return stored;
       };
 
-      const [heroImages, screenshots] = await Promise.all([
+      const uploadResults = await Promise.allSettled([
         uploadImages(formData.heroImages || [], 'hero'),
         uploadImages(formData.screenshots || [], 'screenshots'),
       ]);
+      const uploadFailure = uploadResults.find((item) => item.status === 'rejected');
+      if (uploadFailure) throw uploadFailure.reason;
+      const [heroImages, screenshots] = uploadResults.map((item) => item.value);
 
       projectData.hero_images = heroImages;
       projectData.screenshots = screenshots;
+      // A lost response can hide a successful commit. Never delete files
+      // submitted to a write until a later save confirms the new row.
+      for (const upload of stagedUploadsRef.current.values()) upload.submitted = true;
 
       const result = isEditing
         ? await editProject(editId, projectData)
         : await addProject(projectData);
 
-      setIsSaving(false);
       if (result.success) {
+        const committed = new Set(projectMediaUrls(projectData));
+        for (const [file, upload] of stagedUploadsRef.current) {
+          if (committed.has(upload.data)) stagedUploadsRef.current.delete(file);
+          else upload.submitted = false;
+        }
+        await cleanupProjectMediaUrls(oldMediaUrls.filter((url) => !committed.has(url)), storageProjectId);
+        await cleanupStagedUploads();
+        setIsSaving(false);
         const hadSentinel = guardPushedRef.current || Boolean(window.history.state?.unsavedGuard);
         leavingRef.current = true;
         guardPushedRef.current = false;
@@ -530,14 +588,24 @@ const ProjectManager = () => {
           : (isEditing ? 'Project updated and live.' : 'Project published.'));
         scheduleRedirect('/admin/projects', 800, hadSentinel ? { replace: true } : undefined);
       } else {
+        // A database constraint or permission rejection rolls back the write.
+        if (/^(22|23|42)[A-Z0-9]{3}$/.test(result.details?.code || '')) {
+          for (const upload of stagedUploadsRef.current.values()) upload.submitted = false;
+        }
+        await cleanupStagedUploads();
+        setIsSaving(false);
         const msg = result.error || 'Failed to save project';
         showError(typeof msg === 'string' ? msg : JSON.stringify(msg));
       }
     } catch (error) {
+      await cleanupStagedUploads();
       setIsSaving(false);
       showError(error.message || 'An unexpected error occurred');
+    } finally {
+      saveInFlightRef.current = false;
+      if (unmountedRef.current) await cleanupStagedUploads();
     }
-  }, [formData, addProject, editProject, editId, isEditing, missingArabicPaths, showError, success, warning, scheduleRedirect]);
+  }, [formData, addProject, editProject, editId, isEditing, missingArabicPaths, showError, success, warning, scheduleRedirect, cleanupStagedUploads]);
 
   const statusMeta = FORMAT_STATUS[formData.publishingStatus] || { label: formData.publishingStatus || 'Draft', tone: 'muted' };
   const isLive = isListedProject({
