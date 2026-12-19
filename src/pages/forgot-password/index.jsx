@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import 'styles/admin-d.css';
-import { getSupabase } from 'lib/supabase';
+import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { useTheme } from 'context/ThemeContext';
 import { useToast } from 'context/ToastContext';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
@@ -13,10 +13,18 @@ const ForgotPassword = () => {
   const [error, setError] = useState('');
   const { isDark, toggleTheme } = useTheme();
   const { success, error: showError } = useToast();
+  const isConfigured = isSupabaseConfigured();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (!isSupabaseConfigured()) {
+      const msg = 'Authentication is not configured for this environment.';
+      setError(msg);
+      showError(msg);
+      return;
+    }
 
     if (!email.trim()) {
       setError('Email is required');
@@ -64,6 +72,17 @@ const ForgotPassword = () => {
 
         <SectionHeader num="AUTH" title="Reset Password" />
 
+        {!isConfigured && (
+          <div
+            className="mb-6 p-4 border text-sm"
+            style={{ borderColor: 'var(--a-warn)', color: 'var(--a-warn)', background: 'var(--card)' }}
+            role="status"
+          >
+            <p className="a-mono mb-1" style={{ color: 'var(--a-warn)' }}>SUPABASE NOT CONFIGURED</p>
+            <p className="text-xs">Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.</p>
+          </div>
+        )}
+
         {isSubmitted ? (
           <div className="a-panel space-y-4">
             <p className="a-mono" style={{ color: 'var(--a-ok)' }}>LINK SENT</p>
@@ -91,6 +110,7 @@ const ForgotPassword = () => {
                 value={email}
                 onChange={(e) => { setEmail(e.target.value); setError(''); }}
                 placeholder="admin@example.com"
+                disabled={isSubmitting || !isConfigured}
                 autoFocus
               />
               {error && (
@@ -102,7 +122,7 @@ const ForgotPassword = () => {
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !isConfigured}
               className="a-btn a-btn-primary w-full"
             >
               {isSubmitting ? 'Sending…' : 'Send Reset Link'}

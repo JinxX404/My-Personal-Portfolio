@@ -13,6 +13,25 @@ import { useI18n } from 'i18n/I18nContext';
 import { useToast } from 'context/ToastContext';
 import { ConfirmSheet, StatusMark } from 'components/admin/AdminPrimitives';
 
+export function nextTotpFriendlyName(factors) {
+  const taken = new Set(
+    (Array.isArray(factors) ? factors : [])
+      .map((factor) => String(factor?.friendly_name || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (!taken.has('authenticator app')) return 'Authenticator app';
+  for (let n = 2; ; n += 1) {
+    const candidate = `Authenticator app ${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+export function formatMfaError(fallback, detail) {
+  const clean = typeof detail === 'string' ? detail.trim() : '';
+  if (!clean || clean === fallback) return fallback;
+  return `${fallback} (${clean})`;
+}
+
 /**
  * Two-step verification (TOTP) enrollment for the signed-in admin (#80).
  * The login page already asks for the code when a verified factor exists;
@@ -55,26 +74,30 @@ const SecuritySettingsTab = () => {
   // attempt cannot be resumed — Supabase will not show its QR code again,
   // and its friendly name would block a new enrollment — so it is discarded
   // first. It never protected sign-in, so discarding it changes nothing.
-  const handleStart = async (backup = false) => {
+  const handleStart = async () => {
     setBusy('enroll');
     try {
       for (const stale of unverifiedFactors) {
         const discarded = await unenrollTotp(await getSupabase(), stale.id);
         if (!discarded.success) {
-          toast.error(t('mfa.enroll.failed'));
+          toast.error(formatMfaError(t('mfa.enroll.failed'), discarded.error));
           await load();
           return;
         }
       }
-      const result = await enrollTotp(await getSupabase(), backup ? `Authenticator app ${verifiedFactors.length + 1}` : 'Authenticator app');
+      const friendlyName = nextTotpFriendlyName(factors || []);
+      const result = await enrollTotp(await getSupabase(), friendlyName);
       if (!result.success) {
-        toast.error(t('mfa.enroll.failed'));
+        toast.error(formatMfaError(t('mfa.enroll.failed'), result.error));
         await load();
         return;
       }
       setEnrollment(result);
       setCode('');
       setCodeError('');
+    } catch (err) {
+      toast.error(formatMfaError(t('mfa.enroll.failed'), err?.message));
+      await load();
     } finally {
       setBusy('');
     }
@@ -99,8 +122,10 @@ const SecuritySettingsTab = () => {
       } else if (result.error === 'invalid_code') {
         setCodeError(t('mfa.invalid'));
       } else {
-        setCodeError(t('mfa.wrong'));
+        setCodeError(formatMfaError(t('mfa.wrong'), result.error));
       }
+    } catch (err) {
+      setCodeError(formatMfaError(t('mfa.wrong'), err?.message));
     } finally {
       setBusy('');
     }
@@ -111,7 +136,16 @@ const SecuritySettingsTab = () => {
   const handleCancel = async () => {
     setBusy('discard');
     try {
-      await unenrollTotp(await getSupabase(), enrollment.factorId);
+      const result = await unenrollTotp(await getSupabase(), enrollment.factorId);
+      if (!result.success) {
+        toast.error(formatMfaError(t('mfa.enroll.failed'), result.error));
+      }
+      setEnrollment(null);
+      setCode('');
+      setCodeError('');
+      await load();
+    } catch (err) {
+      toast.error(formatMfaError(t('mfa.enroll.failed'), err?.message));
       setEnrollment(null);
       setCode('');
       setCodeError('');
@@ -127,12 +161,15 @@ const SecuritySettingsTab = () => {
       for (const stale of unverifiedFactors) {
         const result = await unenrollTotp(await getSupabase(), stale.id);
         if (!result.success) {
-          toast.error(t('mfa.enroll.failed'));
+          toast.error(formatMfaError(t('mfa.enroll.failed'), result.error));
           await load();
           return;
         }
       }
       toast.success(t('mfa.enroll.discarded'));
+      await load();
+    } catch (err) {
+      toast.error(formatMfaError(t('mfa.enroll.failed'), err?.message));
       await load();
     } finally {
       setBusy('');
@@ -147,8 +184,12 @@ const SecuritySettingsTab = () => {
       if (result.success) {
         toast.success(t('mfa.enroll.removed'));
       } else {
-        toast.error(t('mfa.enroll.failed'));
+        toast.error(formatMfaError(t('mfa.enroll.failed'), result.error));
       }
+      setConfirmRemove(null);
+      await load();
+    } catch (err) {
+      toast.error(formatMfaError(t('mfa.enroll.failed'), err?.message));
       setConfirmRemove(null);
       await load();
     } finally {
@@ -181,7 +222,7 @@ const SecuritySettingsTab = () => {
       ) : loadError ? (
         <div className="mt-6">
           <p className="text-sm" style={{ color: 'var(--a-bad)' }} role="alert">
-            {t('mfa.enroll.loadFailed')}
+            {formatMfaError(t('mfa.enroll.loadFailed'), loadError)}
           </p>
           <button type="button" onClick={load} className="a-btn a-btn-secondary mt-4">
             {t('loadError.retry')}
@@ -284,7 +325,7 @@ const SecuritySettingsTab = () => {
                   </div>
                 ))}
               </div>
-              <button type="button" onClick={() => handleStart(true)} disabled={busy !== ''} className="a-btn a-btn-secondary">
+              <button type="button" onClick={() => handleStart()} disabled={busy !== ''} className="a-btn a-btn-secondary">
                 {t('mfa.enroll.addBackup')}
               </button>
             </>
@@ -354,7 +395,7 @@ const SecuritySettingsTab = () => {
 
       <ConfirmSheet
         isOpen={Boolean(confirmRemove)}
-        onClose={() => setConfirmRemove(null)}
+        onClose={() => { if (busy !== 'remove') setConfirmRemove(null); }}
         onConfirm={handleRemove}
         title={t('mfa.enroll.removeTitle')}
         description={t('mfa.enroll.removeBody')}

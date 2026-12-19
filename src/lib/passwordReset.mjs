@@ -18,28 +18,56 @@
 import { needsMfaChallenge } from './mfa.mjs';
 
 /**
- * Parse the URL hash of a reset landing, captured synchronously on first
- * render -- before getSupabase() loads the client and supabase-js consumes
- * (and clears) the hash while establishing the recovery session.
+ * Parse the URL hash and query string of a reset landing, captured
+ * synchronously on first render -- before getSupabase() loads the client
+ * and supabase-js consumes (and clears) the hash/query while establishing
+ * the recovery session.
  *
- * Returns { linkError, isRecoveryLink }:
- * - linkError: message for an expired/used link (`#error=...`), else null.
- * - isRecoveryLink: true only for `type=recovery` WITH the access token a
- *   real recovery email link carries. Requiring the token stops a signed-in
- *   session from becoming "recovery" by manually appending `#type=recovery`.
+ * Returns { linkError, isRecoveryLink, recoveryToken, pkceCode }:
+ * - linkError: message for an expired/used link (`#error=...` or
+ *   `?error=...`), else null.
+ * - isRecoveryLink: true for an implicit recovery link (`type=recovery`
+ *   with a non-empty `access_token`) or a PKCE recovery query (`?code=...`).
+ * - recoveryToken: raw implicit recovery `access_token` or null.
+ * - pkceCode: raw PKCE query `code` or null.
  */
-export function captureResetHash(hash) {
-  const params = new URLSearchParams(String(hash || '').replace(/^#/, ''));
-  if (params.get('error')) {
+export function captureResetHash(hash, search = '') {
+  const hashParams = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+  const searchParams = new URLSearchParams(String(search || '').replace(/^\?/, ''));
+  const error = hashParams.get('error') || searchParams.get('error');
+  const errorCode = hashParams.get('error_code') || searchParams.get('error_code');
+  const errorDescription = hashParams.get('error_description') || searchParams.get('error_description');
+  if (error || errorCode || errorDescription) {
     return {
-      linkError: params.get('error_description') || 'This reset link is invalid or has expired.',
+      linkError: errorDescription || 'This reset link is invalid or has expired.',
       isRecoveryLink: false,
+      recoveryToken: null,
+      pkceCode: null,
     };
   }
+  const rawToken = hashParams.get('type') === 'recovery' ? (hashParams.get('access_token') || '').trim() : '';
+  const recoveryToken = rawToken || null;
+  const rawCode = (searchParams.get('code') || '').trim();
+  const pkceCode = rawCode || null;
   return {
     linkError: null,
-    isRecoveryLink: params.get('type') === 'recovery' && Boolean(params.get('access_token')),
+    isRecoveryLink: Boolean(recoveryToken || pkceCode),
+    recoveryToken,
+    pkceCode,
   };
+}
+
+/**
+ * True only when the session returned by getSession() carries the exact
+ * non-empty implicit recovery access_token captured from the URL hash.
+ * Stops a forged `#type=recovery&access_token=fake` (or PKCE `?code=fake`)
+ * from unlocking the reset form on a pre-existing signed-in session that
+ * GoTrue intentionally keeps after URL login failure.
+ */
+export function matchesRecoverySession(captured, session) {
+  const expected = typeof captured?.recoveryToken === 'string' ? captured.recoveryToken : '';
+  const actual = typeof session?.access_token === 'string' ? session.access_token : '';
+  return expected.length > 0 && actual === expected;
 }
 
 /**

@@ -16,10 +16,149 @@ import {
   qrCodeSrc,
   normalizeTotpInput,
 } from './mfa.mjs';
-import { captureResetHash, isRecoveryEvent, resetMfaGate } from './passwordReset.mjs';
+import {
+  captureResetHash,
+  isRecoveryEvent,
+  matchesRecoverySession,
+  resetMfaGate,
+} from './passwordReset.mjs';
 import { messages } from '../i18n/messages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+async function loadExportedFn(relPath, fnName, bindings = {}) {
+  const source = await readFile(join(root, relPath), 'utf8');
+  const pattern = new RegExp(`export\\s+(?:async\\s+)?function\\s+${fnName}\\s*\\(`);
+  const match = pattern.exec(source);
+  assert.ok(match, `Could not find exported function ${fnName} in ${relPath}`);
+  const start = match.index;
+  let i = source.indexOf('(', start);
+  let parenDepth = 0;
+  let bodyStart = -1;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === '/' && next === '/') {
+      i = source.indexOf('\n', i);
+      if (i === -1) break;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i = source.indexOf('*/', i + 2);
+      if (i === -1) break;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i += 1;
+      while (i < source.length && source[i] !== quote) {
+        if (source[i] === '\\') i += 1;
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')') {
+      parenDepth -= 1;
+      if (parenDepth === 0) {
+        bodyStart = source.indexOf('{', i + 1);
+        break;
+      }
+    }
+    i += 1;
+  }
+  assert.ok(bodyStart !== -1, `Could not find body for ${fnName} in ${relPath}`);
+  let braceDepth = 0;
+  let bodyEnd = -1;
+  const templateBraceStack = [];
+  i = bodyStart;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === '/' && next === '/') {
+      i = source.indexOf('\n', i);
+      if (i === -1) break;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i = source.indexOf('*/', i + 2);
+      if (i === -1) break;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i += 1;
+      while (i < source.length && source[i] !== quote) {
+        if (source[i] === '\\') i += 1;
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      i += 1;
+      while (i < source.length) {
+        if (source[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (source[i] === '$' && source[i + 1] === '{') {
+          templateBraceStack.push(braceDepth);
+          braceDepth += 1;
+          i += 2;
+          break;
+        }
+        if (source[i] === '`') {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '{') braceDepth += 1;
+    else if (ch === '}') {
+      braceDepth -= 1;
+      if (templateBraceStack.length && braceDepth === templateBraceStack[templateBraceStack.length - 1]) {
+        templateBraceStack.pop();
+        i += 1;
+        while (i < source.length) {
+          if (source[i] === '\\') {
+            i += 2;
+            continue;
+          }
+          if (source[i] === '$' && source[i + 1] === '{') {
+            templateBraceStack.push(braceDepth);
+            braceDepth += 1;
+            i += 2;
+            break;
+          }
+          if (source[i] === '`') {
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        continue;
+      }
+      if (braceDepth === 0) {
+        bodyEnd = i + 1;
+        break;
+      }
+    }
+    i += 1;
+  }
+  assert.ok(bodyEnd !== -1, `Unterminated body for ${fnName} in ${relPath}`);
+  const fnSource = source.slice(start, bodyEnd).replace(/^export\s+/, '');
+  const names = Object.keys(bindings);
+  const values = Object.values(bindings);
+  return new Function(...names, `return (${fnSource});`)(...values);
+}
 
 function fakeClient({ factors, aal, challengeId = 'ch-1', verifyError = null, challengeError = null, enrollData = null, enrollError = null, unenrollError = null, listError = null, aalError = null } = {}) {
   const calls = [];
@@ -385,19 +524,44 @@ test('normalizeTotpInput keeps Arabic-Indic and Eastern digits', () => {
 
 test('fix5: only a genuine recovery link hash counts, captured before supabase consumes it', () => {
   const recovery = captureResetHash('#access_token=tok&refresh_token=ref&token_type=bearer&type=recovery');
-  assert.deepEqual(recovery, { linkError: null, isRecoveryLink: true });
+  assert.deepEqual(recovery, {
+    linkError: null,
+    isRecoveryLink: true,
+    recoveryToken: 'tok',
+    pkceCode: null,
+  });
+
+  // PKCE recovery code in query string is captured, without faking an implicit access token.
+  const pkce = captureResetHash('', '?code=pkce-123');
+  assert.deepEqual(pkce, {
+    linkError: null,
+    isRecoveryLink: true,
+    recoveryToken: null,
+    pkceCode: 'pkce-123',
+  });
 
   // A normal visit, an empty hash, and a hand-appended #type=recovery with
   // no token (the stolen-session trick) are all NOT recovery links.
-  for (const hash of ['', '#', '#type=recovery', '#access_token=tok&type=signup', '#foo=bar']) {
-    assert.equal(captureResetHash(hash).isRecoveryLink, false, hash);
-    assert.equal(captureResetHash(hash).linkError, null, hash);
+  for (const hash of ['', '#', '#type=recovery', '#type=recovery&access_token=%20', '#access_token=tok&type=signup', '#foo=bar']) {
+    const parsed = captureResetHash(hash);
+    assert.equal(parsed.isRecoveryLink, false, hash);
+    assert.equal(parsed.linkError, null, hash);
+    assert.equal(parsed.recoveryToken, null, hash);
   }
 
   const expired = captureResetHash('#error=access_denied&error_description=Email+link+is+invalid+or+has+expired');
   assert.equal(expired.isRecoveryLink, false);
   assert.equal(expired.linkError, 'Email link is invalid or has expired');
   assert.match(captureResetHash('#error=access_denied').linkError, /invalid or has expired/);
+
+  // AUD-055: query-string recovery link errors are captured too.
+  const queryError = captureResetHash('', '?error=access_denied&error_description=Query+link+expired');
+  assert.equal(queryError.isRecoveryLink, false);
+  assert.equal(queryError.linkError, 'Query link expired');
+  assert.equal(queryError.recoveryToken, null);
+  assert.equal(queryError.pkceCode, null);
+  assert.match(captureResetHash('', '?error=access_denied').linkError, /invalid or has expired/);
+  assert.match(captureResetHash('', '?error_code=otp_expired').linkError, /invalid or has expired/);
 });
 
 test('fix5: only PASSWORD_RECOVERY with a session unlocks the reset form', () => {
@@ -424,13 +588,14 @@ test('fix5: reset MFA gate requires the code at AAL1 and fails closed on error',
 test('fix5: reset page is recovery-only, MFA-gated before updateUser, globally signed out', async () => {
   const reset = await readFile(join(root, 'src/pages/reset-password/index.jsx'), 'utf8');
 
-  // Hash captured on first render, before the client is loaded.
-  assert.ok(reset.indexOf('captureResetHash(window.location.hash)') < reset.indexOf('getSupabase()'));
+  // Hash and query captured on first render, before the client is loaded.
+  assert.ok(reset.indexOf('captureResetHash(window.location.hash, window.location.search)') < reset.indexOf('getSupabase()'));
   assert.match(reset, /isRecoveryEvent\(event, session\)/);
   // No ready from an ordinary sign-in event, and getSession() only counts
-  // paired with the captured recovery link.
+  // when its access_token matches the captured implicit recovery token.
   assert.doesNotMatch(reset, /event === 'SIGNED_IN'/);
-  assert.match(reset, /captured\.isRecoveryLink && session/);
+  assert.match(reset, /matchesRecoverySession\(captured, session\)/);
+  assert.doesNotMatch(reset, /captured\.isRecoveryLink && session/);
   assert.doesNotMatch(reset, /prev === 'ready' \|\| session/);
 
   // MFA gate wired from the shared helpers, code verified before updateUser.
@@ -465,4 +630,221 @@ test('fix5: sign-out scopes -- user-initiated global, cleanup/escape local', asy
   assert.equal((requireAuth.match(/signOut\(\{ scope: 'local' \}\)/g) || []).length, 1);
   assert.equal((requireAuth.match(/signOut\(\{ scope: 'global' \}\)/g) || []).length, 1);
   assert.doesNotMatch(requireAuth, /onClick=\{\(\) => signOut\(\)\}/);
+});
+
+test('AUD-001: forged recovery hash or PKCE code cannot unlock an existing signed-in session', () => {
+  const existingSession = { access_token: 'existing-aal2-jwt', user: { id: 'admin-1' } };
+  const forgedHash = captureResetHash('#type=recovery&access_token=fake-token');
+  assert.equal(matchesRecoverySession(forgedHash, existingSession), false);
+
+  const forgedPkce = captureResetHash('', '?code=fake-code');
+  assert.equal(matchesRecoverySession(forgedPkce, existingSession), false);
+
+  const realHash = captureResetHash('#type=recovery&access_token=real-rec-jwt');
+  assert.equal(matchesRecoverySession(realHash, existingSession), false);
+  assert.equal(matchesRecoverySession(realHash, { access_token: 'real-rec-jwt' }), true);
+  assert.equal(matchesRecoverySession(captureResetHash('#type=recovery'), { access_token: '' }), false);
+  assert.equal(matchesRecoverySession(null, existingSession), false);
+
+  // Simulate ResetPassword gate with GoTrue preserving the existing session on URL failure.
+  const evaluateGate = (captured, { event = 'INITIAL_SESSION', session = null } = {}) => {
+    if (captured.linkError) return 'link-error';
+    if (isRecoveryEvent(event, session)) return 'ready';
+    return matchesRecoverySession(captured, session) ? 'ready' : 'no-session';
+  };
+  assert.equal(evaluateGate(forgedHash, { session: existingSession }), 'no-session');
+  assert.equal(evaluateGate(forgedPkce, { session: existingSession }), 'no-session');
+  assert.equal(evaluateGate(realHash, { session: { access_token: 'real-rec-jwt' } }), 'ready');
+  assert.equal(evaluateGate(forgedPkce, { event: 'PASSWORD_RECOVERY', session: existingSession }), 'ready');
+});
+
+test('AUD-012: checkUserIsAdmin distinguishes query errors from non-admin empty results', async () => {
+  const makeClient = (result) => async () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => result,
+        }),
+      }),
+    }),
+  });
+  const checkUserIsAdmin = await loadExportedFn('src/context/AuthContext.jsx', 'checkUserIsAdmin', {
+    getSupabase: makeClient({ data: null, error: null }),
+  });
+
+  assert.deepEqual(await checkUserIsAdmin(null, makeClient({ data: null, error: null })), { isAdmin: false, error: null });
+  assert.deepEqual(await checkUserIsAdmin({ id: 'u1', app_metadata: { is_admin: true } }, makeClient({ data: null, error: { message: 'ignored' } })), { isAdmin: true, error: null });
+  assert.deepEqual(await checkUserIsAdmin({ id: 'u1' }, makeClient({ data: { user_id: 'u1' }, error: null })), { isAdmin: true, error: null });
+  assert.deepEqual(await checkUserIsAdmin({ id: 'u1' }, makeClient({ data: null, error: null })), { isAdmin: false, error: null });
+  assert.deepEqual(await checkUserIsAdmin({ id: 'u1' }, makeClient({ data: null, error: { message: '503 Service Unavailable' } })), {
+    isAdmin: false,
+    error: '503 Service Unavailable',
+  });
+});
+
+test('AUD-012: resolveAdminSyncState preserves verified grant on transient admin_users error and fails closed on boot', async () => {
+  const resolveAdminSyncState = await loadExportedFn('src/context/AuthContext.jsx', 'resolveAdminSyncState', {
+    needsMfaChallenge,
+  });
+  const aal2Status = { factor: { id: 'f1', status: 'verified', friendly_name: 'Phone' }, factors: [{ id: 'f1', friendly_name: 'Phone' }], currentLevel: 'aal2', error: null };
+  const aal1Status = { factor: { id: 'f1', status: 'verified', friendly_name: 'Phone' }, factors: [{ id: 'f1', friendly_name: 'Phone' }], currentLevel: 'aal1', error: null };
+
+  // Silent re-check on active admin during transient DB blip keeps the grant.
+  assert.deepEqual(
+    resolveAdminSyncState({
+      adminCheck: { isAdmin: false, error: 'network error' },
+      status: aal2Status,
+      keepVerifiedGrant: true,
+      userId: 'u1',
+    }),
+    { preserveGrant: true },
+  );
+
+  // Initial boot error fails closed with retryable authError and null verifiedUser.id.
+  const bootError = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: '503' },
+    status: aal2Status,
+    keepVerifiedGrant: false,
+    userId: 'u1',
+  });
+  assert.equal(bootError.preserveGrant, false);
+  assert.equal(bootError.isAdmin, false);
+  assert.deepEqual(bootError.verifiedUser, { id: null, isAdmin: false });
+  assert.match(bootError.authError, /Could not verify admin access/);
+
+  // Transient error when session dropped to AAL1 with a verified factor still enforces MFA.
+  const downgraded = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: '503' },
+    status: aal1Status,
+    keepVerifiedGrant: true,
+    userId: 'u1',
+  });
+  assert.equal(downgraded.isAdmin, false);
+  assert.equal(downgraded.mfaPending.factorId, 'f1');
+  assert.equal(downgraded.authError, null);
+
+  // Genuine empty result ({ data: null, error: null }) still revokes admin access.
+  const revoked = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: null },
+    status: aal2Status,
+    keepVerifiedGrant: true,
+    userId: 'u1',
+  });
+  assert.equal(revoked.preserveGrant, false);
+  assert.equal(revoked.isAdmin, false);
+  assert.equal(revoked.authError, null);
+  assert.deepEqual(revoked.verifiedUser, { id: 'u1', isAdmin: false });
+});
+
+test('AUD-013: performSignOut falls back to local sign-out when global revocation fails', async () => {
+  const performSignOut = await loadExportedFn('src/context/AuthContext.jsx', 'performSignOut');
+
+  const makeAuthClient = (impl) => {
+    const scopes = [];
+    return {
+      scopes,
+      auth: {
+        signOut: async ({ scope }) => {
+          scopes.push(scope);
+          return impl(scope, scopes.length);
+        },
+      },
+    };
+  };
+
+  const okClient = makeAuthClient(async () => ({ error: null }));
+  assert.deepEqual(await performSignOut(okClient, 'global'), { success: true });
+  assert.deepEqual(okClient.scopes, ['global']);
+
+  const errClient = makeAuthClient(async (scope) => (
+    scope === 'global' ? { error: { message: 'session revoked' } } : { error: null }
+  ));
+  assert.deepEqual(await performSignOut(errClient, 'global'), {
+    success: true,
+    warning: 'session revoked',
+  });
+  assert.deepEqual(errClient.scopes, ['global', 'local']);
+
+  const throwClient = makeAuthClient(async (scope) => {
+    if (scope === 'global') throw new Error('offline');
+    return { error: null };
+  });
+  assert.deepEqual(await performSignOut(throwClient, 'global'), {
+    success: true,
+    warning: 'offline',
+  });
+  assert.deepEqual(throwClient.scopes, ['global', 'local']);
+
+  const localFailClient = makeAuthClient(async () => ({ error: { message: 'local fail' } }));
+  assert.deepEqual(await performSignOut(localFailClient, 'local'), {
+    success: false,
+    error: 'local fail',
+  });
+  assert.deepEqual(localFailClient.scopes, ['local']);
+
+  // AuthContext wiring resets verifiedUserRef and awaits syncAdmin before clearing mfaPending.
+  const auth = await readFile(join(root, 'src/context/AuthContext.jsx'), 'utf8');
+  assert.match(auth, /verifiedUserRef\.current = \{ id: null, isAdmin: false \};/);
+  assert.match(auth, /clearLocalAuthState\(\);/);
+  assert.match(auth, /await syncAdmin\(activeSession\.user, \{ silent: true, session: activeSession \}\);/);
+  assert.doesNotMatch(auth, /if \(result\.success\) setMfaPending\(null\);/);
+});
+
+test('AUD-014 and AUD-055: TOTP naming, error formatting, redirect handling, and auth UI guards', async () => {
+  const nextTotpFriendlyName = await loadExportedFn(
+    'src/pages/admin-dashboard/components/settings-tabs/SecuritySettingsTab.jsx',
+    'nextTotpFriendlyName',
+  );
+  assert.equal(nextTotpFriendlyName([]), 'Authenticator app');
+  assert.equal(nextTotpFriendlyName([{ friendly_name: 'Authenticator app', status: 'verified' }]), 'Authenticator app 2');
+  // Removing factor #1 leaves "Authenticator app 2", so next factor avoids colliding with it.
+  assert.equal(nextTotpFriendlyName([{ friendly_name: 'Authenticator app 2', status: 'verified' }]), 'Authenticator app');
+  assert.equal(
+    nextTotpFriendlyName([
+      { friendly_name: 'Authenticator app', status: 'verified' },
+      { friendly_name: 'Authenticator app 2', status: 'unverified' },
+    ]),
+    'Authenticator app 3',
+  );
+  assert.equal(
+    nextTotpFriendlyName([
+      { friendly_name: 'authenticator app', status: 'verified' },
+      { friendly_name: 'AUTHENTICATOR APP 2', status: 'verified' },
+      { friendly_name: 'Authenticator app 4', status: 'unverified' },
+    ]),
+    'Authenticator app 3',
+  );
+
+  const formatMfaError = await loadExportedFn(
+    'src/pages/admin-dashboard/components/settings-tabs/SecuritySettingsTab.jsx',
+    'formatMfaError',
+  );
+  assert.equal(formatMfaError('Failed.', ''), 'Failed.');
+  assert.equal(formatMfaError('Failed.', 'Failed.'), 'Failed.');
+  assert.equal(formatMfaError('Failed.', 'AAL2 required'), 'Failed. (AAL2 required)');
+
+  const resolveRedirectTarget = await loadExportedFn('src/pages/login/index.jsx', 'resolveRedirectTarget');
+  assert.equal(resolveRedirectTarget(null), '/admin');
+  assert.equal(resolveRedirectTarget({ pathname: '/admin/projects', search: '?tab=live', hash: '#top' }), '/admin/projects?tab=live#top');
+  assert.equal(resolveRedirectTarget('/admin/settings?tab=security#mfa'), '/admin/settings?tab=security#mfa');
+  assert.equal(resolveRedirectTarget({ pathname: '//evil.example/phish', search: '?x=1' }), '/admin');
+  assert.equal(resolveRedirectTarget('https://evil.example/phish'), '/admin');
+
+  const tab = await readFile(
+    join(root, 'src/pages/admin-dashboard/components/settings-tabs/SecuritySettingsTab.jsx'),
+    'utf8',
+  );
+  assert.match(tab, /nextTotpFriendlyName\(factors \|\| \[\]\)/);
+  assert.match(tab, /formatMfaError\(t\('mfa\.enroll\.loadFailed'\), loadError\)/);
+  assert.match(tab, /onClose=\{\(\) => \{ if \(busy !== 'remove'\) setConfirmRemove\(null\); \}\}/);
+
+  const login = await readFile(join(root, 'src/pages/login/index.jsx'), 'utf8');
+  assert.match(login, /resolveRedirectTarget\(location\.state\?\.from\)/);
+  assert.ok((login.match(/setSelectedFactor\(''\);/g) || []).length >= 3);
+  assert.doesNotMatch(login, /toast\.success\('Signed in\.'\);/);
+
+  const forgot = await readFile(join(root, 'src/pages/forgot-password/index.jsx'), 'utf8');
+  assert.match(forgot, /isSupabaseConfigured/);
+  assert.ok(forgot.indexOf('if (!isSupabaseConfigured())') < forgot.indexOf('getSupabase()'));
+  assert.match(forgot, /disabled=\{isSubmitting \|\| !isConfigured\}/);
 });
