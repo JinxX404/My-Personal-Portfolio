@@ -68,3 +68,23 @@ test('PostgREST retries transient 5xx responses with the same page range', async
   assert.deepEqual(rows, [{ id: 1 }]);
   assert.deepEqual(ranges, ['0-999', '0-999']);
 });
+
+test('PostgREST keeps paging when the server caps responses below pageSize', async () => {
+  const allRows = [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+  const ranges = [];
+  const rows = await fetchPostgrestPages('https://example.supabase.co/rest/v1/projects?order=id', {
+    pageSize: 1000,
+    fetchImpl: async (_url, init) => {
+      ranges.push(init.headers.Range);
+      const from = Number(init.headers.Range.split('-')[0]);
+      const slice = allRows.slice(from, from + 2);
+      const end = from + slice.length - 1;
+      return new Response(JSON.stringify(slice), {
+        status: 200,
+        headers: { 'content-range': `${from}-${end}/${allRows.length}` },
+      });
+    },
+  });
+  assert.deepEqual(rows, allRows);
+  assert.deepEqual(ranges, ['0-999', '2-1001', '4-1003']);
+});

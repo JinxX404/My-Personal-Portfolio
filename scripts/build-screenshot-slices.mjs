@@ -2,7 +2,7 @@
 // full-page (scroll) screenshots are sliced into public/screenshot-slices,
 // every other screenshot and each hero/cover gets responsive widths in
 // public/image-variants (#137). Manifests the gallery/home use are written
-// to src/data/. Images that are not listed keep using their original URL.
+// to public/. Images that are not listed keep using their original URL.
 //
 // Requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (public client env).
 // Image transforms are not enabled on this Supabase project, and the anon

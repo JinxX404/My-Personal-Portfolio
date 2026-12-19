@@ -39,6 +39,7 @@ export async function fetchPostgrestPages(queryUrl, {
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (response.status < 500 || response.status > 599 || attempt >= retries) break;
+      await response.body?.cancel?.().catch(() => {});
       if (retryDelayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)));
       }
@@ -60,9 +61,13 @@ export async function fetchPostgrestPages(queryUrl, {
     const contentRange = response.headers?.get?.('content-range');
     const total = totalFromContentRange(contentRange);
     const end = endFromContentRange(contentRange);
-    if (page.length < pageSize || (total !== null && (end ?? from + page.length - 1) + 1 >= total)) {
+    const nextFrom = (end ?? from + page.length - 1) + 1;
+    if (total !== null) {
+      if (nextFrom >= total || page.length === 0) return rows;
+    } else if (page.length < pageSize) {
       return rows;
     }
-    from += pageSize;
+    if (nextFrom <= from) return rows;
+    from = nextFrom;
   }
 }
