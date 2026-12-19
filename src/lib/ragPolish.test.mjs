@@ -65,15 +65,28 @@ test('isRefusal: true refusals lead, partials mention gap later', () => {
     "I don't have that in the portfolio. Message Moataz on WhatsApp.",
     'I do not have that information [5].',
     'Sorry, I don\'t have his rates.',
+    'Sorry. Not in the portfolio.',
+    'No. I do not have that detail [1].',
+    "Moataz's .NET portfolio doesn't mention pricing [1].",
+    "His ASP.NET Core and Node.js portfolio doesn't list rates.",
+    'I cannot find his salary.',
+    "I don't know his age.",
     'Moataz does not list his rates',
     'The portfolio does not have that',
     'معنديش المعلومة دي في البورتفوليو. كلّم معتز على واتساب.',
+    'لا، معنديش المعلومة دي.',
+    'مش متاح في البورتفوليو [1]',
+    'غير متاح في الموقع',
+    'لا يوجد معلومات عن راتبه',
+    'مفيش بيانات عن ده',
+    'لا يمتلك البورتفوليو هذه المعلومة',
     'لا تتوفر لدي هذه المعلومات [3].',
     'ليس لدى موقع معتز هذه المعلومات',
     'لا توجد معلومات حول مرتبه',
   ]) assert.equal(isRefusal(s), true, s);
   for (const s of [
     'He built a blog with a CMS [1]. His rates are not listed in the portfolio.',
+    'He ships APIs with .NET and Node.js [1]. Pricing is not mentioned.',
     'Moataz works with .NET and Angular [1], but no information about his salary is listed.',
     'His strongest skills are C# and Angular [1]; his exact years per skill are not mentioned.',
     'بنى مدونة بلوحة تحكم [1]. لا تتوفر معلومات عن أسعاره في البورتفوليو.',
@@ -86,9 +99,16 @@ test('isRefusal: true refusals lead, partials mention gap later', () => {
 test('handler: partial answer stays answered with citations; refusal strips', async () => {
   const env = (k) => ({ GEMINI_API_KEY: 'g', SUPABASE_SERVICE_ROLE_KEY: 'svc',
     VITE_SUPABASE_URL: 'https://x.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' }[k] || '');
+  const core = [
+    chunk({ source: 'profile', source_id: 'identity', title: 'Moataz Mohammed', url: '/about-story', content: 'Developer' }),
+    chunk({ source: 'skill', source_id: 'all', title: 'Skills', url: '/#skills', content: 'C#, Angular' }),
+    chunk({ source: 'project', source_id: 'overview', title: 'All projects', url: '/projects', content: 'Overview' }),
+  ];
   const mock = (answer) => async (url) => {
     if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
     if (url.includes('match_rag_chunks')) return Response.json([{ ...chunk(), similarity: 0.9 }]);
+    if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
+    if (url.includes('/rest/v1/rag_chunks')) return Response.json(core);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: answer }] } }] });
     return Response.json({}, { status: 201 });
   };
@@ -101,6 +121,45 @@ test('handler: partial answer stays answered with citations; refusal strips', as
   const refusal = await (await chatHandler({ fetchImpl: mock("I don't have that information [1]."), env, sleep: async () => {} })(req(), { ip: '7.7.7.2' })).json();
   assert.equal(refusal.answered, false);
   assert.deepEqual(refusal.citations, []);
+});
+
+test('answerCache invalidates when rag_chunks updated_at advances past version TTL', async () => {
+  const env = (k) => ({ GEMINI_API_KEY: 'g', SUPABASE_SERVICE_ROLE_KEY: 'svc',
+    VITE_SUPABASE_URL: 'https://x.supabase.co' }[k] || '');
+  let t = Date.parse('2026-12-18T12:00:00Z');
+  let ver = '2026-12-18T12:00:00Z';
+  let genCalls = 0;
+  const fetchImpl = async (url) => {
+    if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
+    if (url.includes('match_rag_chunks')) return Response.json([{ ...chunk(), similarity: 0.9 }]);
+    if (url.includes('select=updated_at')) return Response.json([{ updated_at: ver }]);
+    if (url.includes('/rest/v1/rag_chunks')) return Response.json([chunk({ source: 'profile', source_id: 'identity', title: 'Moataz' })]);
+    if (url.includes('generateContent')) {
+      genCalls += 1;
+      return Response.json({ candidates: [{ content: { parts: [{ text: `Answer v${genCalls} [1].` }] } }] });
+    }
+    return Response.json({}, { status: 201 });
+  };
+  const h = chatHandler({ fetchImpl, env, now: () => t, sleep: async () => {} });
+  const ask = (ip) => h(new Request('https://moatazz.site/.netlify/functions/rag-chat', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' },
+    body: JSON.stringify({ question: 'What has he built?' }),
+  }), { ip }).then((r) => r.json());
+
+  const first = await ask('7.7.8.1');
+  assert.match(first.answer, /v1/);
+  assert.equal(genCalls, 1);
+
+  t += 5000;
+  const cached = await ask('7.7.8.2');
+  assert.match(cached.answer, /v1/);
+  assert.equal(genCalls, 1);
+
+  t += 31000;
+  ver = '2026-12-18T12:05:00Z';
+  const fresh = await ask('7.7.8.3');
+  assert.match(fresh.answer, /v2/);
+  assert.equal(genCalls, 2);
 });
 
 // (d) Freshness: max(updated_at) + exact count, admin-gated GET, no Gemini needed.

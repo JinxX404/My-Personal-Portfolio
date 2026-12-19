@@ -22,7 +22,7 @@ function mockFetch({ stale = true } = {}) {
     if (url.includes('/rest/v1/projects')) return Response.json([
       { id: 'p1', title: 'Blog', title_ar: 'مدونة', description: 'A blog', description_ar: 'مدونة شخصية', technologies: ['React'] }]);
     if (url.includes('/rest/v1/skills')) return Response.json([{ name: 'C#' }, { name: 'Angular' }]);
-    if (url.includes('/rest/v1/site_settings')) return Response.json([
+    if (url.includes('/rest/v1/portfolio_settings')) return Response.json([
       { profile: { full_name: 'Moataz Mohammed', full_name_ar: 'معتز محمد', title: 'Full-Stack .NET Developer', title_ar: 'مطوّر Full-Stack .NET', bio: 'Bio', bio_ar: 'سيرة', location: 'Assiut, Egypt' },
         career_data: { timeline: [{ id: 't1', title: 'ITI', title_ar: 'ITI', description: 'Track', description_ar: 'مسار' }] } }]);
     if (url.includes('/rest/v1/rag_chunks') && opts.method === 'POST') return new Response(null, { status: 201 });
@@ -117,4 +117,145 @@ test('handler: GET is freshness (401 unauth), 405 other methods, 503 unconfigure
   const body = await res.text();
   assert.match(body, /embed 429/);
   assert.ok(!body.includes('quota detail'));
+});
+
+test('collectChunks: lang isolation, no PII in about, services/levels/philosophy/socials, localized AR titles, collision-safe timeline IDs, <= 800 chars', async () => {
+  const calls = [];
+  const longTextEn = 'English architecture details '.repeat(45);
+  const longTextAr = 'تفاصيل معمارية عربية مفصلة '.repeat(45);
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.includes('/rest/v1/projects')) return Response.json([{
+      id: 'p1',
+      title: 'Mostashar', title_ar: 'مستشار',
+      description: 'Legal app', description_ar: 'تطبيق قانوني',
+      technologies: ['C#', 'React'],
+      content_sections: [{ title: 'Architecture', title_ar: 'الهندسة', content: longTextEn, content_ar: longTextAr }],
+    }]);
+    if (url.includes('/rest/v1/services')) {
+      assert.match(url, /published=eq\.true/);
+      assert.match(url, /order=order_index\.asc/);
+      return Response.json([{
+        id: 's1', title: 'Full-Stack Apps', title_ar: 'تطبيقات ويب متكاملة',
+        description: 'End-to-end builds', description_ar: 'تطوير كامل',
+        deliverables: [{ text: 'API', text_ar: 'واجهة برمجية' }], order_index: 1,
+      }]);
+    }
+    if (url.includes('/rest/v1/skills')) return Response.json([
+      { name: 'C#', name_ar: 'سي شارب', level: 92, category_id: 'c1', order_index: 1 },
+      { name: 'React', name_ar: 'ريأكت', level: 85, category_id: 'c2', order_index: 2 },
+    ]);
+    if (url.includes('/rest/v1/skill_categories')) return Response.json([
+      { id: 'c1', title: 'Backend', title_ar: 'الخلفية' },
+      { id: 'c2', title: 'Frontend', title_ar: 'الواجهة' },
+    ]);
+    if (url.includes('/rest/v1/portfolio_settings')) {
+      assert.match(url, /order=updated_at\.desc&limit=1/);
+      return Response.json([{
+        profile: {
+          full_name: 'Moataz Mohammed', full_name_ar: 'معتز محمد',
+          title: 'Full-Stack .NET Developer', title_ar: 'مطوّر Full-Stack .NET',
+          location: 'Assiut, Egypt', location_ar: 'أسيوط، مصر',
+          bio: 'English bio only', bio_ar: 'نبذة عربية فقط',
+          intro: 'English intro only', intro_ar: 'مقدمة عربية فقط',
+          email: 'secret@example.com', phone: '01001234567', whatsapp: '201001234567',
+          cv_url: 'https://cdn.example.com/cv.pdf', avatar: 'https://cdn.example.com/avatar.png',
+          experience_years: 2,
+        },
+        social_links: { github: 'https://github.com/JinxX404', linkedin: 'https://linkedin.com/in/moatazxi', email: 'mailto:secret@example.com' },
+        career_data: {
+          philosophy: 'Ship clear maintainable software',
+          philosophy_ar: 'ابني برامج واضحة وسهلة الصيانة',
+          timeline: [
+            { id: '1', title: 'ITI', title_ar: 'معهد تكنولوجيا المعلومات', description: 'Track EN', description_ar: 'مسار عربي' },
+            { title: 'DEPI', title_ar: 'مبادرة مصر الرقمية', description: 'No explicit id', description_ar: 'بدون معرف' },
+          ],
+        },
+      }]);
+    }
+    return Response.json([], { status: 404 });
+  };
+
+  const chunks = await collectChunks({ fetchImpl, supabaseUrl: 'https://x.supabase.co', serviceKey: 'svc-test' });
+  assert.ok(!calls.some((u) => u.includes('/rest/v1/site_settings')), 'dead site_settings fallback removed');
+  assert.ok(chunks.every((c) => c.content.length <= 800), 'every chunk stays <= 800 chars');
+
+  const projEn = chunks.filter((c) => c.source === 'project' && c.source_id.startsWith('p1') && c.lang === 'en');
+  const projAr = chunks.filter((c) => c.source === 'project' && c.source_id.startsWith('p1') && c.lang === 'ar');
+  assert.ok(projEn.length > 1, 'long project chunked');
+  assert.ok(projEn.every((c) => !c.content.includes('تفاصيل معمارية')));
+  assert.ok(projAr.every((c) => !c.content.includes('English architecture')));
+  assert.equal(projAr[0].title, 'مستشار');
+
+  const aboutEn = chunks.find((c) => c.source_id === 'about' && c.lang === 'en');
+  const aboutAr = chunks.find((c) => c.source_id === 'about' && c.lang === 'ar');
+  assert.equal(aboutAr.title, 'عن معتز محمد');
+  assert.ok(!aboutEn.content.includes('نبذة عربية فقط'));
+  assert.ok(!aboutAr.content.includes('English bio only'));
+  for (const leak of ['secret@example.com', '01001234567', '201001234567', 'cv.pdf', 'avatar.png']) {
+    assert.ok(!aboutEn.content.includes(leak), `leaked ${leak} in EN about`);
+    assert.ok(!aboutAr.content.includes(leak), `leaked ${leak} in AR about`);
+  }
+
+  const srvEn = chunks.find((c) => c.source === 'service' && c.lang === 'en');
+  const srvAr = chunks.find((c) => c.source === 'service' && c.lang === 'ar');
+  assert.equal(srvEn.url, '/#services');
+  assert.equal(srvAr.url, '/ar/#services');
+  assert.equal(srvAr.title, 'الخدمات');
+  assert.match(srvEn.content, /Full-Stack Apps/);
+  assert.match(srvAr.content, /تطبيقات ويب متكاملة/);
+
+  const skillEn = chunks.find((c) => c.source === 'skill' && c.lang === 'en');
+  const skillAr = chunks.find((c) => c.source === 'skill' && c.lang === 'ar');
+  assert.match(skillEn.content, /C# \(level 92\)/);
+  assert.match(skillAr.content, /سي شارب \(level 92\)/);
+
+  const philEn = chunks.find((c) => c.source_id === 'philosophy' && c.lang === 'en');
+  const philAr = chunks.find((c) => c.source_id === 'philosophy' && c.lang === 'ar');
+  assert.equal(philEn.url, '/about-story');
+  assert.equal(philAr.url, '/ar/about-story');
+  assert.match(philEn.content, /Ship clear maintainable software/);
+  assert.match(philAr.content, /ابني برامج واضحة/);
+
+  const contactEn = chunks.find((c) => c.source_id === 'contact' && c.lang === 'en');
+  assert.match(contactEn.content, /https:\/\/github\.com\/JinxX404/);
+  assert.match(contactEn.content, /https:\/\/linkedin\.com\/in\/moatazxi/);
+  assert.ok(!contactEn.content.includes('secret@example.com'));
+
+  const tlEn = chunks.filter((c) => c.source === 'timeline' && c.lang === 'en');
+  const tlAr = chunks.filter((c) => c.source === 'timeline' && c.lang === 'ar');
+  assert.equal(new Set(tlEn.map((c) => c.source_id)).size, 2);
+  assert.equal(tlAr[0].title, 'معهد تكنولوجيا المعلومات');
+  assert.equal(tlAr[1].title, 'مبادرة مصر الرقمية');
+});
+
+test('reindexRag paginates rag_chunks past 1000 rows and handles HTTP 416 EOF cleanly', async () => {
+  const deleted = [];
+  const fetchImpl = async (url, opts = {}) => {
+    if (url.includes('batchEmbedContents')) {
+      const n = JSON.parse(opts.body).requests.length;
+      return Response.json({ embeddings: Array.from({ length: n }, () => ({ values: Array(768).fill(0.1) })) });
+    }
+    if (url.includes('/rest/v1/projects')) return Response.json([{ id: 'p1', title: 'Blog', description: 'A blog' }]);
+    if (url.includes('/rest/v1/services') || url.includes('/rest/v1/skills') || url.includes('/rest/v1/skill_categories')) return Response.json([]);
+    if (url.includes('/rest/v1/portfolio_settings')) return Response.json([{ profile: { full_name: 'Moataz' }, career_data: { timeline: [] } }]);
+    if (url.includes('/rest/v1/rag_chunks') && opts.method === 'POST') return new Response(null, { status: 201 });
+    if (url.includes('/rest/v1/rag_chunks?select=id,source,source_id,lang')) {
+      assert.match(url, /order=id\.asc/);
+      const range = opts.headers?.Range || opts.headers?.range || '';
+      if (range === '0-999') {
+        return Response.json(Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, source: 'project', source_id: `old-${i}`, lang: 'en' })));
+      }
+      if (range === '1000-1999') return new Response(null, { status: 416 });
+    }
+    if (url.includes('/rest/v1/rag_chunks?id=in.')) {
+      deleted.push(url);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({}, { status: 404 });
+  };
+
+  const out = await reindexRag({ fetchImpl, supabaseUrl: 'https://x.supabase.co', serviceKey: 'svc-test', geminiKey: 'gem-test' });
+  assert.equal(out.staleDeleted, 1000);
+  assert.equal(deleted.length, 5, 'batched deletes in groups of 200');
 });

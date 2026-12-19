@@ -21,30 +21,19 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
   const list = (v) => (Array.isArray(v) ? v.join(', ') : v || '');
   // Human label for a field key: experience_years -> "experience years".
   const labelFor = (k) => String(k).replace(/_ar$/, '').replace(/_/g, ' ').trim();
-  const deepText = (v, depth = 0, label = '') => {
-    if (depth > 4 || v == null) return '';
-    if (typeof v === 'string') return /^https?:|^\/|^[0-9a-f-]{36}$/i.test(v.trim()) ? '' : v;
-    // Numeric/boolean scalars are facts too (e.g. years of experience
-    // stored as a number): keep them, labelled, instead of dropping
-    // them silently — a bare "2" would mean nothing to the model.
-    if (typeof v === 'number' || typeof v === 'boolean') {
-      return Number.isFinite(Number(v)) && label ? `${label}: ${v}` : '';
-    }
-    if (Array.isArray(v)) return v.map((x) => deepText(x, depth + 1, label)).filter(Boolean).join('. ');
-    if (typeof v === 'object') return Object.entries(v)
-      .filter(([k]) => !/id|url|image|icon|color|order/i.test(k))
-      .map(([k, x]) => deepText(x, depth + 1, labelFor(k))).filter(Boolean).join('. ');
-    return '';
-  };
-  // Short scalar profile facts for the identity (core-context) chunk:
+  const sectionText = (sections, lang) => (Array.isArray(sections) ? sections : [])
+    .map((sec) => {
+      if (!sec || typeof sec !== 'object') return '';
+      return [pick(sec, 'title', 'title_ar', lang), pick(sec, 'content', 'content_ar', lang)].filter(Boolean).join(': ');
+    })
+    .filter(Boolean)
+    .join('. ');
+  // Short scalar profile facts for identity and about chunks:
   // every top-level string/number/boolean field in the chunk's
-  // language, labelled, excluding contact/URL/id plumbing and long
-  // prose (bio/intro already have the about chunk). General by
-  // construction — experience label/years, availability, etc. all ride
-  // along without per-field rules, and being in the identity chunk
-  // they cannot be lost to the about chunk's prompt truncation.
+  // language, labelled, excluding contact/URL/id plumbing and fields
+  // already rendered explicitly.
   const scalarFacts = (profile, lang) => {
-    const skip = /id|url|image|icon|color|order|email|phone|whatsapp|cv|bio|intro|hero|headline|slogan/i;
+    const skip = /id|url|image|icon|color|order|email|phone|whatsapp|cv|avatar|bio|intro|hero|headline|slogan|tagline|full_name|^title(_ar)?$|^location(_ar)?$|experience_detail|training|contact_headline/i;
     const facts = [];
     for (const [k, v] of Object.entries(profile || {})) {
       if (skip.test(k)) continue;
@@ -65,7 +54,6 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     const text = [
       `${lang === 'ar' ? 'مشروع' : 'Project'}: ${title}`,
       pick(p, 'description', 'description_ar', lang),
-      pick(p, 'long_description', 'long_description_ar', lang),
       pick(p, 'meta_description', 'meta_description_ar', lang),
       p.category ? `Category: ${p.category}` : '',
       p.project_type ? `Type: ${p.project_type}` : '',
@@ -74,10 +62,10 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       list(p.technologies) ? `Technologies: ${list(p.technologies)}` : '',
       list(p.tags) ? `Tags: ${list(p.tags)}` : '',
       p.start_date || p.end_date ? `Period: ${p.start_date || ''} - ${p.end_date || ''}` : '',
-      deepText(p.content_sections),
+      sectionText(p.content_sections, lang),
     ].filter(Boolean).join('. ');
     chunkText(text).forEach((content, i) => chunks.push({
-      source: 'project', source_id: `${p.id}${i ? `#${i}` : ''}`, title: p.title,
+      source: 'project', source_id: `${p.id}${i ? `#${i}` : ''}`, title,
       url: `${lang === 'ar' ? '/ar' : ''}/projects/${p.id}`, lang, content }));
   }
   for (const lang of ['en', 'ar']) {
@@ -89,6 +77,30 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
         ? `عدد مشاريع معتز محمد في البورتفوليو: ${titles.length} مشروع. المشاريع هي: ${titles.join('، ')}.`
         : `Moataz Mohammed has ${titles.length} projects in his portfolio. The projects are: ${titles.join(', ')}.` });
   }
+  const services = await get('services?published=eq.true&select=id,title,title_ar,description,description_ar,deliverables,order_index&order=order_index.asc').catch(() => []);
+  if (Array.isArray(services) && services.length) {
+    for (const lang of ['en', 'ar']) {
+      const items = services.map((s) => {
+        const sTitle = pick(s, 'title', 'title_ar', lang);
+        const sDesc = pick(s, 'description', 'description_ar', lang);
+        const dels = (Array.isArray(s.deliverables) ? s.deliverables : [])
+          .map((d) => (typeof d === 'string' ? d.trim() : pick(d || {}, 'text', 'text_ar', lang)))
+          .filter(Boolean);
+        return [sTitle, sDesc, dels.length ? `${lang === 'ar' ? 'المخرجات' : 'Deliverables'}: ${dels.join(', ')}` : '']
+          .filter(Boolean).join(': ');
+      }).filter(Boolean);
+      if (items.length) {
+        const serviceText = lang === 'ar'
+          ? `الخدمات التي يقدمها معتز محمد للعملاء: ${items.join('. ')}.`
+          : `Services Moataz Mohammed offers to clients: ${items.join('. ')}.`;
+        chunkText(serviceText).forEach((content, i) => chunks.push({
+          source: 'service', source_id: i ? `all#${i}` : 'all',
+          title: lang === 'ar' ? 'الخدمات' : 'Services',
+          url: `${lang === 'ar' ? '/ar' : ''}/#services`, lang, content,
+        }));
+      }
+    }
+  }
   const skills = await get('skills?select=*').catch(() => []);
   if (skills.length) {
     // Grouped by category, ordered by level/order from the data itself —
@@ -96,7 +108,7 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     const categories = await get('skill_categories?select=*').catch(() => []);
     const catName = new Map((Array.isArray(categories) ? categories : [])
       .map((c) => [c.id, c]));
-    const sorted = [...skills].filter((s) => s.name)
+    const sorted = [...skills].filter((s) => s.name || s.name_ar)
       .sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0)
         || (Number(a.order_index) || 0) - (Number(b.order_index) || 0));
     for (const lang of ['en', 'ar']) {
@@ -105,38 +117,93 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
         const cat = catName.get(s.category_id);
         const label = (lang === 'ar' ? cat?.title_ar || cat?.title : cat?.title) || (lang === 'ar' ? 'مهارات أخرى' : 'Other skills');
         if (!groups.has(label)) groups.set(label, []);
-        groups.get(label).push(s.name);
+        const skillName = pick(s, 'name', 'name_ar', lang) || s.name;
+        const levelNum = s.level != null && s.level !== '' && Number.isFinite(Number(s.level)) ? Number(s.level) : null;
+        groups.get(label).push(levelNum != null ? `${skillName} (level ${levelNum})` : skillName);
       }
       const body = [...groups.entries()].map(([k, v]) => `${k}: ${v.join(', ')}`).join('. ');
-      chunks.push({ source: 'skill', source_id: 'all', title: lang === 'ar' ? 'المهارات' : 'Skills',
-        url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang,
-        content: lang === 'ar'
-          ? `مهارات معتز محمد وتقنياته حسب التصنيف (ترتيب التصنيفات لا يعني الأقوى): ${body}.`
-          : `Moataz Mohammed's skills and technologies grouped by category (category order does not indicate strength): ${body}.` });
+      const skillText = lang === 'ar'
+        ? `مهارات معتز محمد وتقنياته حسب التصنيف (ترتيب التصنيفات لا يعني الأقوى): ${body}.`
+        : `Moataz Mohammed's skills and technologies grouped by category (category order does not indicate strength): ${body}.`;
+      chunkText(skillText).forEach((content, i) => chunks.push({
+        source: 'skill', source_id: i ? `all#${i}` : 'all',
+        title: lang === 'ar' ? 'المهارات' : 'Skills',
+        url: `${lang === 'ar' ? '/ar' : ''}/#skills`, lang, content,
+      }));
     }
   }
-  let settings = await get('portfolio_settings?select=profile,career_data').catch(() => []);
-  if (!settings.length) settings = await get('site_settings?select=*').catch(() => []);
-  const profile = settings[0]?.profile || settings.find((s) => s.profile)?.profile || {};
-  const timeline = settings[0]?.career_data?.timeline || [];
+  const settings = await get('portfolio_settings?select=profile,career_data,social_links&order=updated_at.desc&limit=1').catch(() => []);
+  const row = Array.isArray(settings) ? settings[0] : null;
+  const profile = row?.profile || {};
+  const career = row?.career_data || {};
+  const timeline = Array.isArray(career.timeline) ? career.timeline : [];
+  const socialLinks = row?.social_links && typeof row.social_links === 'object' ? row.social_links : {};
+  const publicSocials = Object.entries(socialLinks)
+    .filter(([k]) => !/email|mail|phone|whatsapp/i.test(k))
+    .map(([k, v]) => {
+      const rawUrl = typeof v === 'string' ? v.trim() : (typeof v?.url === 'string' ? v.url.trim() : '');
+      const label = typeof v === 'object' && v?.label ? String(v.label).trim() : labelFor(k);
+      return /^https?:\/\//i.test(rawUrl) ? `${label}: ${rawUrl}` : '';
+    })
+    .filter(Boolean);
   for (const lang of ['en', 'ar']) {
     const name = pick(profile, 'full_name', 'full_name_ar', lang) || (lang === 'ar' ? 'معتز محمد' : 'Moataz Mohammed');
     const title = pick(profile, 'title', 'title_ar', lang) || 'Full-Stack .NET Developer';
-    const place = profile.location || (lang === 'ar' ? 'أسيوط، مصر' : 'Assiut, Egypt');
+    const place = pick(profile, 'location', 'location_ar', lang) || (lang === 'ar' ? 'أسيوط، مصر' : 'Assiut, Egypt');
     chunks.push({ source: 'profile', source_id: 'identity', title: lang === 'ar' ? 'معتز محمد' : 'Moataz Mohammed',
       url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang,
       content: lang === 'ar'
         ? `الاسم: ${name} (Moataz Mohammed). المسمى الوظيفي: ${title}. الموقع: ${place}. ${scalarFacts(profile, lang)}. هذا موقع ${name} الشخصي (البورتفوليو) الذي يعرض مشاريعه ومهاراته وخبرته. للتواصل أو التوظيف: واتساب أو الإيميل من قسم التواصل في الموقع.`
         : `Name: ${name} (معتز محمد). Job title: ${title}. Location: ${place}. ${scalarFacts(profile, lang)}. This is ${name}'s personal portfolio website showing his projects, skills and experience. Contact or hire him via WhatsApp or email from the contact section.` });
-    const about = [name, profile.title, pick(profile, 'bio', 'bio_ar', lang), pick(profile, 'intro', 'intro_ar', lang), profile.location, deepText(profile)].filter(Boolean).join('. ');
-    if (about) chunks.push({ source: 'profile', source_id: 'about', title: 'About Moataz', url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content: about });
-    chunks.push({ source: 'profile', source_id: 'contact', title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',
-      url: `${lang === 'ar' ? '/ar' : ''}/#contact`, lang,
-      content: lang === 'ar' ? 'لتوظيف معتز أو بدء مشروع أو مناقشة العمل عن بُعد كفريلانسر، أسرع طريقة هي واتساب من قسم التواصل في الموقع، أو إرسال رسالة من نموذج التواصل أو الإيميل. السيرة الذاتية CV متاحة للتحميل من الموقع على /cv. صفحة التواصل فيها كل الروابط.'
-        : 'To hire Moataz, start a project, or discuss remote freelance work, the fastest way is WhatsApp from the contact section of this site, or send a message through the contact form or email. His CV/resume can be downloaded from this site at /cv. The contact section has all links.' });
+    const aboutText = [
+      name, title, place,
+      pick(profile, 'hero_bio', 'hero_bio_ar', lang),
+      pick(profile, 'tagline', 'tagline_ar', lang),
+      pick(profile, 'bio', 'bio_ar', lang),
+      pick(profile, 'intro', 'intro_ar', lang),
+      pick(profile, 'experience_detail', 'experience_detail_ar', lang),
+      pick(profile, 'training', 'training_ar', lang),
+      scalarFacts(profile, lang),
+    ].filter(Boolean).join('. ');
+    chunkText(aboutText).forEach((content, i) => chunks.push({
+      source: 'profile', source_id: i ? `about#${i}` : 'about',
+      title: lang === 'ar' ? 'عن معتز محمد' : 'About Moataz',
+      url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content,
+    }));
+    const philosophyText = pick(career, 'philosophy', 'philosophy_ar', lang);
+    if (philosophyText) {
+      chunkText(philosophyText).forEach((content, i) => chunks.push({
+        source: 'profile', source_id: i ? `philosophy#${i}` : 'philosophy',
+        title: lang === 'ar' ? 'فلسفة العمل' : 'Work philosophy',
+        url: `${lang === 'ar' ? '/ar' : ''}/about-story`, lang, content,
+      }));
+    }
+    const contactBase = lang === 'ar'
+      ? 'لتوظيف معتز أو بدء مشروع أو مناقشة العمل عن بُعد كفريلانسر، أسرع طريقة هي واتساب من قسم التواصل في الموقع، أو إرسال رسالة من نموذج التواصل أو الإيميل. السيرة الذاتية CV متاحة للتحميل من الموقع على /cv. صفحة التواصل فيها كل الروابط.'
+      : 'To hire Moataz, start a project, or discuss remote freelance work, the fastest way is WhatsApp from the contact section of this site, or send a message through the contact form or email. His CV/resume can be downloaded from this site at /cv. The contact section has all links.';
+    const contactText = publicSocials.length
+      ? `${contactBase} ${lang === 'ar' ? 'الروابط العامة' : 'Public profiles'}: ${publicSocials.join(', ')}.`
+      : contactBase;
+    chunkText(contactText).forEach((content, i) => chunks.push({
+      source: 'profile', source_id: i ? `contact#${i}` : 'contact',
+      title: lang === 'ar' ? 'التواصل والتوظيف' : 'Contact and hiring',
+      url: `${lang === 'ar' ? '/ar' : ''}/#contact`, lang, content,
+    }));
+    const usedTimelineIds = new Set();
     timeline.forEach((t, i) => {
+      if (!t || typeof t !== 'object') return;
       const text = [pick(t, 'title', 'title_ar', lang), pick(t, 'company', 'company_ar', lang), pick(t, 'description', 'description_ar', lang), pick(t, 'year', 'year_ar', lang) || t.period || t.date, t.kind].filter(Boolean).join('. ');
-      if (text) chunks.push({ source: 'timeline', source_id: String(t.id || i), title: t.title || 'Timeline', url: `${lang === 'ar' ? '/ar' : ''}/#experience`, lang, content: text });
+      if (!text) return;
+      const rawId = t.id != null && String(t.id).trim() ? `id:${String(t.id).trim()}` : `idx:${i}`;
+      let baseId = rawId;
+      let dup = 1;
+      while (usedTimelineIds.has(baseId)) { dup += 1; baseId = `${rawId}-${dup}`; }
+      usedTimelineIds.add(baseId);
+      const tlTitle = pick(t, 'title', 'title_ar', lang) || (lang === 'ar' ? 'الخبرة والتعليم' : 'Timeline');
+      chunkText(text).forEach((content, j) => chunks.push({
+        source: 'timeline', source_id: j ? `${baseId}#${j}` : baseId,
+        title: tlTitle, url: `${lang === 'ar' ? '/ar' : ''}/#experience`, lang, content,
+      }));
     });
   }
   return chunks;
@@ -170,20 +237,36 @@ export async function reindexRag({ fetchImpl = fetch, supabaseUrl, serviceKey, g
   const chunks = await collectChunks({ fetchImpl, supabaseUrl, serviceKey });
   if (!chunks.length) throw new Error('no chunks collected');
   await embedChunks(chunks, { fetchImpl, geminiKey, embedModel });
-  const up = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?on_conflict=source,source_id,lang`, {
-    method: 'POST', headers: { ...svc, Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify(chunks.map((c) => ({ ...c, updated_at: now().toISOString() }))),
-    signal: timeout(),
-  });
-  if (!up.ok) throw new Error(`upsert ${up.status}`);
+  const stampedAt = now().toISOString();
+  for (let i = 0; i < chunks.length; i += 500) {
+    const batch = chunks.slice(i, i + 500);
+    const up = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?on_conflict=source,source_id,lang`, {
+      method: 'POST', headers: { ...svc, Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify(batch.map((c) => ({ ...c, updated_at: stampedAt }))),
+      signal: timeout(),
+    });
+    if (!up.ok) throw new Error(`upsert ${up.status}`);
+  }
   const keep = new Set(chunks.map((c) => `${c.source}|${c.source_id}|${c.lang}`));
-  const er = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=id,source,source_id,lang`, { headers: svc, signal: timeout() });
-  if (!er.ok) throw new Error(`list ${er.status}`);
-  const existing = await er.json();
-  const stale = (Array.isArray(existing) ? existing : [])
+  const existing = [];
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const er = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=id,source,source_id,lang&order=id.asc`, {
+      headers: { ...svc, Range: `${from}-${from + PAGE - 1}`, 'Range-Unit': 'items' },
+      signal: timeout(),
+    });
+    if (er.status === 416 && from > 0) break;
+    if (!er.ok) throw new Error(`list ${er.status}`);
+    const page = await er.json();
+    if (!Array.isArray(page) || !page.length) break;
+    existing.push(...page);
+    if (page.length < PAGE) break;
+  }
+  const stale = existing
     .filter((r) => !keep.has(`${r.source}|${r.source_id}|${r.lang}`)).map((r) => r.id);
-  if (stale.length) {
-    const del = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?id=in.(${stale.join(',')})`,
+  for (let i = 0; i < stale.length; i += 200) {
+    const batch = stale.slice(i, i + 200);
+    const del = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?id=in.(${batch.join(',')})`,
       { method: 'DELETE', headers: svc, signal: timeout() });
     if (!del.ok) throw new Error(`stale delete ${del.status}`);
   }

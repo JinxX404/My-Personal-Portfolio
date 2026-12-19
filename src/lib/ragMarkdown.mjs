@@ -1,9 +1,27 @@
 // Safe mini-markdown for RAG answers. Parses to a token tree rendered by
 // React (never innerHTML), so model output cannot inject markup.
 // Supports: paragraphs, # headings, - / * and 1. lists, **bold**, *italic*,
-// `code`, [text](url) links (http/https/internal only), and [n] citations.
+// [text](url) links (internal routes + verified owner hosts only), and [n] citations.
 
-const SAFE_URL = /^(https?:\/\/|\/(?!\/))/i;
+export function isAllowedUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (/^\/(?![/\\])/.test(trimmed)) return true;
+  let u;
+  try { u = new URL(trimmed); } catch { return false; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+  const host = u.hostname.replace(/\.+$/, '').toLowerCase();
+  const path = u.pathname.toLowerCase();
+  if (host === 'moatazz.site' || host === 'www.moatazz.site') return true;
+  if (host === 'wa.me') return true;
+  if ((host === 'github.com' || host === 'www.github.com') && (path === '/jinxx404' || path.startsWith('/jinxx404/'))) return true;
+  if ((host === 'linkedin.com' || host === 'www.linkedin.com') && (path === '/in/moatazxi' || path.startsWith('/in/moatazxi/'))) return true;
+  return false;
+}
+
+export function indexCitations(deduped) {
+  return (Array.isArray(deduped) ? deduped : []).map((c, idx) => ({ ...c, displayN: idx + 1 }));
+}
 
 export function parseInline(text) {
   const tokens = [];
@@ -20,7 +38,7 @@ export function parseInline(text) {
     else if (/^\[\d+\]$/.test(raw)) tokens.push({ type: 'cite', value: raw.slice(1, -1) });
     else {
       const link = raw.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
-      if (link && SAFE_URL.test(link[2])) tokens.push({ type: 'link', value: link[1], url: link[2] });
+      if (link && isAllowedUrl(link[2])) tokens.push({ type: 'link', value: link[1], url: link[2] });
       else push({ type: 'text', value: link ? link[1] : raw });
     }
     rest = rest.slice(m.index + raw.length);
