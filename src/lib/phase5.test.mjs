@@ -368,7 +368,7 @@ test('project covers and share images come from the stored images and current ti
   const assets = await readFile(new URL('../pages/project-manager/components/VisualAssets.jsx', import.meta.url), 'utf8');
   assert.ok(media.includes("firstImageUrl(project?.hero_images) || firstImageUrl(project?.screenshots)"), 'the card and hero use the first stored hero image');
   assert.ok(panel.includes('title: pick(formData.title, formData.title_ar, lang)'), 'a regenerated share image uses the current project title');
-  assert.ok(assets.includes('first image is used as cover'), 'replacing the first hero image replaces the cover');
+  assert.ok(assets.includes('first image is the public cover'), 'replacing the first hero image replaces the cover');
 });
 
 test('analytics events fire once with context, never on excluded paths, never with personal data', () => {

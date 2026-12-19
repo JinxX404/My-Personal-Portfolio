@@ -4,6 +4,7 @@ import { useI18n } from 'i18n/I18nContext';
 import { invalidatePublicServices, usePublicServices } from 'hooks/usePublicServices';
 import { prepareServices } from 'lib/services.mjs';
 import { splitTimeline, yearPieces } from 'lib/styleD.mjs';
+import Icon from 'components/AppIcon';
 import BidiText from './BidiText';
 
 const ServicesBlockInner = ({ num, onRetry, onEmptyChange }) => {
@@ -39,8 +40,20 @@ const ServicesBlockInner = ({ num, onRetry, onEmptyChange }) => {
           {rows.map((service, index) => (
             <div key={service.id || index}>
               <div className="k cond">{String(index + 1).padStart(2, '0')}</div>
-              <h3>{service.title}</h3>
+              <h3 className="flex items-center gap-2">
+                {service.icon && <Icon name={service.icon} size={17} aria-hidden="true" />}
+                <span>{service.title}</span>
+              </h3>
               {service.description && <p>{lang === 'ar' ? <BidiText text={service.description} /> : service.description}</p>}
+              {service.deliverables?.length > 0 && (
+                <ul className="mt-3 list-disc ps-5 text-sm">
+                  {service.deliverables.map((deliverable, deliverableIndex) => (
+                    <li key={`${service.id || index}-deliverable-${deliverableIndex}`}>
+                      {lang === 'ar' ? <BidiText text={deliverable} /> : deliverable}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ))}
         </div>

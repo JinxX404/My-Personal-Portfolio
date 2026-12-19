@@ -126,6 +126,9 @@ const ProfileSettingsTab = ({ settings, onChange, onMediaUploaded = () => {}, me
               onChange={(e) => onChange({ ...settings, avatar: e.target.value })}
               placeholder="https://…"
             />
+            <p className="text-xs mt-2" style={{ color: 'var(--mute)' }}>
+              Used in Person search metadata. This photo is not shown on the public page.
+            </p>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 // Pure helpers for the style D public site. No React, so node tests can import them.
 import { CAREER_SPEC, missingArabic, pick, PROJECT_SPEC, translateTerm } from '../i18n/content.mjs';
+import { detectPlatform } from './socialPlatforms.mjs';
 import { safeHref } from './safeUrl.js';
 import { whatsappUrl } from './whatsapp.mjs';
 
@@ -97,11 +98,6 @@ export function experienceLabel(profile, lang) {
 
 export function experienceDetail(profile, lang) {
   return String(pick(profile, 'experience_detail', lang) || pick(profile, 'experience_label', lang) || '').trim();
-}
-
-/** Training names such as ITI stay in English on /ar. */
-export function trainingLabel(profile) {
-  return String(profile?.training || '').trim();
 }
 
 export function locationLabel(profile, lang) {
@@ -219,7 +215,7 @@ function byHomeOrder(a, b) {
 
 /**
  * Numbered list vs filmstrip.
- * 1. home_placement on the project rows, when any row has it (after migration 011).
+ * 1. Explicit home_placement values on the project rows.
  * 2. site settings work_layout id lists.
  * 3. featured projects in the list, everyone else in the strip. If nobody is featured, the six newest are the list.
  */
@@ -452,14 +448,44 @@ function phoneLink(raw) {
   return { href: `tel:${compact}`, display };
 }
 
+const RESERVED_SOCIAL_KEYS = new Set(['github', 'linkedin', 'email', 'leetcode']);
+
+function extraSocialRows(social, lang = 'en') {
+  return Object.entries(social || {})
+    .filter(([key, value]) => !RESERVED_SOCIAL_KEYS.has(String(key).toLowerCase())
+      && typeof value === 'string' && value.trim())
+    .map(([key, value]) => {
+      const href = safeHref(value);
+      if (!href || /(^|[/.])leetcode\.com([/:?#]|$)/i.test(href)) return null;
+      const platform = detectPlatform(value, key, lang);
+      const fallbackLabel = String(key)
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+      return {
+        key: `social:${key}`,
+        label: platform.key === 'website' ? (fallbackLabel || platform.label) : platform.label,
+        href,
+      };
+    })
+    .filter(Boolean);
+}
+
+function emailAddress(profile, social) {
+  const fromValue = (value) => {
+    const email = String(value || '').trim().replace(/^mailto:/i, '').trim();
+    return email.includes('@') ? email : '';
+  };
+  return fromValue(social?.email) || fromValue(profile?.email);
+}
+
 /**
  * Contact rows in the approved order. A row is omitted when its value is empty.
  * The number is whatever the admin saved. Nothing here is a real phone number.
  */
 export function contactRows(profile, social, labels, lang = 'en') {
   const rows = [];
-  const email = String(profile?.email || '').trim();
-  if (email && email.includes('@')) {
+  const email = emailAddress(profile, social);
+  if (email) {
     rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   }
   // Link the stable /cv address, not the raw storage URL: /cv serves the
@@ -470,6 +496,7 @@ export function contactRows(profile, social, labels, lang = 'en') {
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
   const github = safeHref(social?.github);
   if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
+  rows.push(...extraSocialRows(social, lang));
   const phone = phoneLink(profile?.phone);
   if (phone) rows.push({ key: 'phone', label: labels.phone, href: phone.href, value: phone.display });
   const whatsapp = whatsappUrl(profile?.whatsapp || '');
@@ -480,15 +507,16 @@ export function contactRows(profile, social, labels, lang = 'en') {
   return rows;
 }
 
-/** Side column links: GitHub, LinkedIn, email, CV. Same hide-when-empty rule. */
-export function sideLinks(profile, social, labels) {
+/** Side column links: social profiles, email, CV. Same hide-when-empty rule. */
+export function sideLinks(profile, social, labels, lang = 'en') {
   const rows = [];
   const github = safeHref(social?.github);
   if (github) rows.push({ key: 'github', label: 'GitHub', href: github });
   const linkedin = safeHref(social?.linkedin);
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
-  const email = String(profile?.email || '').trim();
-  if (email && email.includes('@')) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
+  rows.push(...extraSocialRows(social, lang));
+  const email = emailAddress(profile, social);
+  if (email) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
   const cv = safeHref(profile?.cv_url || profile?.resume_url);
   if (cv) rows.push({ key: 'cv', label: labels.cv, href: '/cv' });
   return rows;

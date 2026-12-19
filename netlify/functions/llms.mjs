@@ -1,7 +1,5 @@
-// Serves /llms.txt with every public project URL enumerated, read from
-// Supabase with the anon key (the same rows the public site can already
-// read), so the list cannot go stale when a project is published (#139).
-// If Supabase is unreachable it still answers with the fixed pages.
+// Serves /llms.txt with public profile, skill, service, and project content
+// read through the same anon access as the portfolio site.
 // public/llms.txt stays as the offline fallback and must equal
 // buildLlms([]) -- a test enforces the sync.
 
@@ -23,7 +21,12 @@ const LLMS_HEADERS = {
 };
 const PROJECTS_PATH =
   '/rest/v1/projects?select=id,title,title_ar,created_at' +
-  '&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc';
+  '&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc,id.asc';
+const SETTINGS_PATH =
+  '/rest/v1/portfolio_settings?select=profile,social_links,career_data&order=updated_at.desc&limit=1';
+const SKILLS_PATH = '/rest/v1/skills?select=name,order_index&order=order_index.asc';
+const SERVICES_PATH =
+  '/rest/v1/services?select=title,title_ar,description,description_ar,deliverables,order_index&published=eq.true&order=order_index.asc';
 const PAGE_SIZE = 1000;
 const MAX_PROJECT_PAGES = 25;
 
@@ -36,79 +39,177 @@ function readEnv(name) {
 // Titles are owner content; keep them from breaking the markdown list.
 const cleanTitle = (value) => String(value ?? '').replace(/[\[\]\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-export function buildLlms(projects = [], { origin = DEFAULT_SITE_ORIGIN } = {}) {
-  const rows = (Array.isArray(projects) ? projects : [])
-    .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id));
-  const projectLines = (lang) => rows.length
-    ? rows.map((p) => {
-      const title = cleanTitle(lang === 'ar' ? p.title_ar || p.title : p.title) || p.id;
-      const path = lang === 'ar' ? `/ar/projects/${p.id}` : `/projects/${p.id}`;
-      return `- [${title}](${origin}${path})`;
-    }).join('\n')
-    : `- Sitemap (all project pages): ${origin}/sitemap.xml`;
-  return `# Moataz Mohammed Mohammed — Full-Stack .NET Developer
+const cleanText = (value) => cleanTitle(value);
+const pickText = (row, field, lang) => {
+  const arabic = row?.[field + '_ar'];
+  const value = lang === 'ar' && typeof arabic === 'string' && arabic.trim()
+    ? arabic
+    : row?.[field];
+  return cleanText(value);
+};
 
-> Personal portfolio of Moataz Mohammed Mohammed (معتز محمد محمد), also written Moataz Mohammed (معتز محمد), a Full-Stack .NET Developer based in Assiut, Egypt.
-
-## About
-
-- Name: Moataz Mohammed Mohammed (معتز محمد محمد), also written Moataz Mohammed (معتز محمد)
-- Role: Full-Stack .NET Developer
-- Location: Assiut, Egypt
-- Stack: ASP.NET Core, Entity Framework Core, SQL Server, Angular, C#, JavaScript, React
-- Education: IT graduate, Egyptian E-Learning University (EELU); Information Technology Institute (ITI), 9-month Professional Web Development Track; GPA 3.74
-
-## Pages (English)
-
-- Home: ${origin}/
-- Projects: ${origin}/projects
-- About: ${origin}/about-story
-- Privacy: ${origin}/privacy
-- Sitemap (all project pages): ${origin}/sitemap.xml
-
-## Projects (English)
-
-${projectLines('en')}
-
-## Pages (Arabic)
-
-- Home: ${origin}/ar
-- Projects: ${origin}/ar/projects
-- About: ${origin}/ar/about-story
-- Privacy: ${origin}/ar/privacy
-
-## Projects (Arabic)
-
-${projectLines('ar')}
-
-## Profiles
-
-- GitHub: https://github.com/JinxX404
-- LinkedIn: https://www.linkedin.com/in/moatazxi/
-
-## نبذة (Arabic)
-
-معتز محمد محمد (معتز محمد)، مطور Full-Stack متخصص في .NET، يعمل في أسيوط، مصر، ويبني تطبيقات ويب باستخدام ASP.NET Core وEntity Framework Core وSQL Server وAngular. خريج تكنولوجيا المعلومات من الجامعة المصرية للتعلم الإلكتروني (EELU)، وأكمل المسار الاحترافي لتطوير الويب لمدة 9 أشهر في معهد تكنولوجيا المعلومات (ITI).
-`;
+function formatSocialLabel(key) {
+  return String(key || '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
-async function loadRows(path, { fetchImpl = fetch, supabaseUrl: urlOverride, anonKey: keyOverride } = {}) {
+function projectLines(rows, lang, origin) {
+  const list = (Array.isArray(rows) ? rows : [])
+    .filter((project) => project && typeof project.id === 'string' && /^[A-Za-z0-9-]+$/.test(project.id));
+  if (!list.length) return '- Sitemap (all project pages): ' + origin + '/sitemap.xml';
+  return list.map((project) => {
+    const title = pickText(project, 'title', lang) || project.id;
+    const path = lang === 'ar' ? '/ar/projects/' + project.id : '/projects/' + project.id;
+    return '- [' + title + '](' + origin + path + ')';
+  }).join('\n');
+}
+
+function serviceLines(rows, lang) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((service) => service && service.published !== false)
+    .sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
+    .map((service) => {
+      const title = pickText(service, 'title', lang);
+      if (!title) return '';
+      const description = pickText(service, 'description', lang);
+      const deliverables = (Array.isArray(service.deliverables) ? service.deliverables : [])
+        .map((item) => pickText(item, 'text', lang))
+        .filter(Boolean);
+      return [
+        '- ' + title + (description ? ': ' + description : ''),
+        ...deliverables.map((item) => '  - ' + item),
+      ].join('\n');
+    })
+    .filter(Boolean);
+}
+
+function timelineLines(rows, lang) {
+  return (Array.isArray(rows) ? rows : [])
+    .map((item) => {
+      const title = pickText(item, 'title', lang);
+      const company = pickText(item, 'company', lang);
+      const year = pickText(item, 'year', lang);
+      const role = [title, company].filter(Boolean).join(lang === 'ar' ? ' \u0641\u064a ' : ' at ');
+      return role ? '- ' + role + (year ? ' (' + year + ')' : '') : '';
+    })
+    .filter(Boolean);
+}
+
+function publicProfileLinks(socialLinks) {
+  return Object.entries(socialLinks || {})
+    .filter(([key, value]) => String(key).toLowerCase() !== 'email'
+      && String(key).toLowerCase() !== 'leetcode'
+      && typeof value === 'string'
+      && /^https?:\/\//i.test(value.trim())
+      && !/(^|[/.])leetcode\.com([/:?#]|$)/i.test(value.trim()))
+    .map(([key, value]) => '- ' + formatSocialLabel(key) + ': ' + value.trim());
+}
+
+export function buildLlms(projects = [], {
+  origin = DEFAULT_SITE_ORIGIN,
+  settings = {},
+  skills = [],
+  services = [],
+} = {}) {
+  const profile = settings?.profile || {};
+  const socialLinks = settings?.social_links || {};
+  const careerData = settings?.career_data || {};
+  const timeline = Array.isArray(careerData.timeline) ? careerData.timeline : [];
+  const name = pickText(profile, 'full_name', 'en') || pickText(profile, 'full_name', 'ar');
+  const nameAr = pickText(profile, 'full_name', 'ar') || name;
+  const role = pickText(profile, 'title', 'en');
+  const roleAr = pickText(profile, 'title', 'ar') || role;
+  const location = pickText(profile, 'location', 'en');
+  const locationAr = pickText(profile, 'location', 'ar') || location;
+  const bio = pickText(profile, 'bio', 'en') || pickText(profile, 'intro', 'en') || pickText(profile, 'hero_bio', 'en');
+  const bioAr = pickText(profile, 'bio', 'ar') || pickText(profile, 'intro', 'ar') || pickText(profile, 'hero_bio', 'ar');
+  const skillNames = [...new Set((Array.isArray(skills) ? skills : [])
+    .map((item) => cleanText(typeof item === 'string' ? item : item?.name))
+    .filter(Boolean))];
+  const socialLines = publicProfileLinks(socialLinks);
+  const englishAbout = [
+    name ? '- Name: ' + name : '',
+    role ? '- Role: ' + role : '',
+    location ? '- Location: ' + location : '',
+    bio ? '- About: ' + bio : '',
+    skillNames.length ? '- Skills: ' + skillNames.join(', ') : '',
+  ].filter(Boolean);
+  const arabicAbout = [
+    nameAr ? '- الاسم: ' + nameAr : '',
+    roleAr ? '- المسمى المهني: ' + roleAr : '',
+    locationAr ? '- الموقع: ' + locationAr : '',
+    bioAr ? '- نبذة: ' + bioAr : '',
+    skillNames.length ? '- التقنيات: ' + skillNames.join(', ') : '',
+  ].filter(Boolean);
+  const englishCareer = timelineLines(timeline, 'en');
+  const arabicCareer = timelineLines(timeline, 'ar');
+  const englishServices = serviceLines(services, 'en');
+  const arabicServices = serviceLines(services, 'ar');
+  const heading = [name || 'Portfolio', role].filter(Boolean).join(' | ');
+
+  return [
+    '# ' + heading,
+    '',
+    '## Pages (English)',
+    '',
+    '- Home: ' + origin + '/',
+    '- Projects: ' + origin + '/projects',
+    '- About: ' + origin + '/about-story',
+    '- Privacy: ' + origin + '/privacy',
+    '- Sitemap: ' + origin + '/sitemap.xml',
+    '',
+    '## About',
+    '',
+    ...(englishAbout.length ? englishAbout : ['- Portfolio details are available on the site.']),
+    '',
+    ...(englishCareer.length ? ['## Career and education', '', ...englishCareer, ''] : []),
+    ...(englishServices.length ? ['## Services', '', ...englishServices, ''] : []),
+    ...(socialLines.length ? ['## Profiles', '', ...socialLines, ''] : []),
+    '## Projects (English)',
+    '',
+    projectLines(projects, 'en', origin),
+    '',
+    '## الصفحات (العربية)',
+    '',
+    '- الرئيسية: ' + origin + '/ar',
+    '- المشاريع: ' + origin + '/ar/projects',
+    '- عني: ' + origin + '/ar/about-story',
+    '- الخصوصية: ' + origin + '/ar/privacy',
+    '',
+    '## نبذة',
+    '',
+    ...(arabicAbout.length ? arabicAbout : ['- تفاصيل المعرض متاحة على الموقع.']),
+    '',
+    ...(arabicCareer.length ? ['## الخبرات والتعليم', '', ...arabicCareer, ''] : []),
+    ...(arabicServices.length ? ['## الخدمات', '', ...arabicServices, ''] : []),
+    '## المشاريع (العربية)',
+    '',
+    projectLines(projects, 'ar', origin),
+    '',
+  ].join('\n');
+}
+
+async function loadRows(path, { fetchImpl = fetch, supabaseUrl: urlOverride, anonKey: keyOverride, signal, onFailure = () => {} } = {}) {
   const supabaseUrl = (urlOverride ?? (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL'))).replace(/\/+$/, '');
   const anonKey = keyOverride ?? (readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY'));
-  if (!supabaseUrl || !anonKey) return [];
+  if (!supabaseUrl || !anonKey) { onFailure(); return []; }
   try {
     const response = await fetchImpl(`${supabaseUrl}${path}`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
-      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
+      signal: signal || AbortSignal.timeout(3000),
     });
     if (!response.ok) {
+      onFailure();
       console.error(`llms: Supabase HTTP ${response.status}`);
       return [];
     }
     const rows = await response.json();
-    return Array.isArray(rows) ? rows : [];
+    if (!Array.isArray(rows)) throw new Error('Unexpected response');
+    return rows;
   } catch (error) {
-    console.error(`llms: ${error instanceof Error ? error.message : 'request failed'}`);
+    onFailure();
+    console.error('llms: request failed', error?.name);
     return [];
   }
 }
@@ -119,8 +220,22 @@ export async function loadProjectRows(options = {}) {
     const rows = await loadRows(`${PROJECTS_PATH}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`, options);
     projects.push(...rows);
     if (rows.length < PAGE_SIZE) break;
+    if (page === MAX_PROJECT_PAGES - 1) options.onFailure?.();
   }
   return projects;
+}
+
+export async function loadPortfolioSettings(options = {}) {
+  const rows = await loadRows(SETTINGS_PATH, options);
+  return rows[0] || null;
+}
+
+export async function loadSkillRows(options = {}) {
+  return loadRows(SKILLS_PATH, options);
+}
+
+export async function loadServiceRows(options = {}) {
+  return loadRows(SERVICES_PATH, options);
 }
 
 let llmsCache = null;
@@ -144,14 +259,23 @@ export default async (request) => {
   if (llmsCache && Date.now() - llmsCache.at < 5 * 60 * 1000) {
     return buildLlmsResponse(llmsCache, method);
   }
-  const projects = await loadProjectRows();
+  let complete = true;
+  const options = { signal: AbortSignal.timeout(3500), onFailure: () => { complete = false; } };
+  const [projects, settings, skills, services] = await Promise.all([
+    loadProjectRows(options),
+    loadPortfolioSettings(options),
+    loadSkillRows(options),
+    loadServiceRows(options),
+  ]);
+  const cacheable = complete && settings && projects.length;
   const entry = {
-    text: buildLlms(projects, { origin: siteOrigin() }),
-    headers: LLMS_HEADERS,
+    text: buildLlms(projects, { origin: siteOrigin(), settings, skills, services }),
+    headers: cacheable ? LLMS_HEADERS : {
+      ...LLMS_HEADERS, 'cache-control': 'no-store', 'netlify-cdn-cache-control': 'no-store',
+    },
     at: Date.now(),
   };
-  // Never cache a degraded answer (Supabase down => no project list).
-  if (projects.length > 0) llmsCache = entry;
+  if (cacheable) llmsCache = entry;
   return buildLlmsResponse(entry, method);
 };
 

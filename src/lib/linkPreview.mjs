@@ -63,7 +63,7 @@ export const isPublicProject = (project) =>
  * undefined = not looked up / lookup failed (generic project meta, still indexable).
  * `projects`: public project rows for the crawler summary on the home page.
  */
-export function buildPreview({ pathname = '/', settings = null, project, projects = [] } = {}) {
+export function buildPreview({ pathname = '/', settings = null, project, projects = [], skills = [] } = {}) {
   const lang = languageFromPath(pathname);
   const route = resolveRouteMeta(pathname);
   const profile = localize(settings?.profile || {}, PROFILE_SPEC, lang);
@@ -101,7 +101,7 @@ export function buildPreview({ pathname = '/', settings = null, project, project
     jsonLd = personJsonLd(profile, settings?.social_links, {
       lang,
       careerData: settings?.career_data,
-      skills: settings?.site_settings?.stack_map?.nodes,
+      skills: Array.isArray(skills) ? skills : [],
     });
     if (seo.meta_description || site.site_description) {
       description = seo.meta_description || site.site_description;
@@ -176,6 +176,7 @@ export function renderHeadTags(p) {
     `<title>${escapeAttr(p.title)}</title>`,
     meta('name', 'description', p.description),
   ];
+  if (p.keywords) tags.push(meta('name', 'keywords', p.keywords));
   tags.push(
     meta('property', 'og:title', p.title),
     meta('property', 'og:description', p.description),

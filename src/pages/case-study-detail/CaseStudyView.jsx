@@ -374,6 +374,16 @@ const CaseStudyView = ({
             </ul>
           </div>
         )}
+        {caseStudy.topics?.length > 0 && (
+          <div className="d-case-stack">
+            <span className="d-case-stack-label">{t('project.tags')}</span>
+            <ul className="d-stack-chips">
+              {caseStudy.topics.map((tag, index) => (
+                <li key={`${tag}-${index}`} dir={lang === 'ar' ? 'auto' : 'ltr'}>{tag}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {caseStudy.heroImage && (
           <div className="d-case-hero">
             <ResponsiveImage

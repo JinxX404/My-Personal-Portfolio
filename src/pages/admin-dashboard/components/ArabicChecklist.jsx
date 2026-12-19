@@ -9,12 +9,11 @@ import {
   SEO_SPEC,
   SERVICE_SPEC,
   SITE_SPEC,
-  SKILL_CATEGORY_SPEC,
 } from '../../../i18n/content.mjs';
 import { arabicCareerGaps, arabicProjectGaps, isListedProject } from '../../../lib/styleD.mjs';
 
 /** Everything with English text but no Arabic, grouped by where to fix it. */
-export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {}, services = [] }) => {
+export const arabicGaps = ({ projects = [], settings = {}, services = [] }) => {
   const items = [];
   const settingsTabs = [
     { tab: 'profile', label: 'Profile', source: settings.profile, spec: PROFILE_SPEC },
@@ -32,10 +31,6 @@ export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {},
       const missing = arabicProjectGaps(project);
       if (missing.length) items.push({ key: `project-${project.id}`, kind: 'project', label: project.title || 'Untitled project', missing, to: `/admin/projects/${project.id}` });
     });
-  const categories = Object.values(skillCategories || {}).filter((category) => missingArabic(category, SKILL_CATEGORY_SPEC).length);
-  if (categories.length) {
-    items.push({ key: 'skills', kind: 'skills', label: 'Skill categories', missing: categories.map((category) => category.title), to: '/admin/skills' });
-  }
   services
     .filter((service) => service.published)
     .forEach((service) => {
@@ -48,14 +43,13 @@ export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {},
 const KIND_LABELS = {
   settings: 'SETTINGS',
   project: 'PROJECT',
-  skills: 'SKILLS',
   service: 'SERVICE',
 };
 
-const ArabicChecklist = ({ projects, settings, skillCategories, services }) => {
+const ArabicChecklist = ({ projects, settings, services }) => {
   const items = useMemo(
-    () => arabicGaps({ projects, settings, skillCategories, services }),
-    [projects, settings, skillCategories, services]
+    () => arabicGaps({ projects, settings, services }),
+    [projects, settings, services]
   );
 
   return (
@@ -94,7 +88,7 @@ const ArabicChecklist = ({ projects, settings, skillCategories, services }) => {
                     {item.label}
                   </span>
                   <span className="block text-xs mt-0.5 truncate">
-                    {item.missing.length} missing: {(item.kind === 'skills' ? item.missing : describeMissing(item.missing)).slice(0, 4).join(', ')}
+                    {item.missing.length} missing: {describeMissing(item.missing).slice(0, 4).join(', ')}
                     {item.missing.length > 4 ? '…' : ''}
                   </span>
                 </span>

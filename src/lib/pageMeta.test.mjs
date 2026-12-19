@@ -132,17 +132,15 @@ test('person json-ld uses the profile role and the short intro, not the tagline'
   assert.equal(person.description, 'Short intro.');
 });
 
-test('person json-ld names the person in Arabic and lists skills, education and location', () => {
-  const data = personJsonLd({ full_name: 'Moataz Mohammed' }, {});
+test('person json-ld omits optional facts when the CMS has no values', () => {
+  const data = personJsonLd({ full_name: 'Test Person' }, {});
   const person = data['@graph'][0];
-  assert.deepEqual(person.alternateName, ['معتز محمد', 'Moataz Mohammed Mohammed', 'معتز محمد محمد']);
-  assert.equal(person.name, 'Moataz Mohammed');
-  assert.deepEqual(person.knowsAbout, ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React']);
-  assert.deepEqual(person.alumniOf, [
-    { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },
-    { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
-  ]);
-  assert.deepEqual(person.homeLocation, { '@type': 'Place', name: 'Assiut, Egypt' });
+  assert.equal(person.name, 'Test Person');
+  assert.equal('alternateName' in person, false);
+  assert.equal('jobTitle' in person, false);
+  assert.equal('knowsAbout' in person, false);
+  assert.equal('alumniOf' in person, false);
+  assert.equal('homeLocation' in person, false);
   const withSocials = personJsonLd({ full_name: 'Moataz Mohammed' }, {
     github: 'https://github.com/JinxX404',
     leetcode: 'https://leetcode.com/u/JinxX404/',
@@ -288,4 +286,20 @@ test('projectJsonLd includes optional datePublished when provided', () => {
   assert.equal(data['@graph'][0].datePublished, '2026-02-01T00:00:00Z');
   const without = projectJsonLd({ name: 'Demo', url: 'https://moatazz.site/projects/d' });
   assert.equal('datePublished' in without['@graph'][0], false);
+});
+
+test('home preview uses configured keywords, localized location and active skills', async () => {
+  const { buildPreview, renderHeadTags } = await import('./linkPreview.mjs');
+  const preview = buildPreview({
+    pathname: '/ar',
+    settings: {
+      profile: { full_name: 'Owner', location: 'English', location_ar: 'Localized' },
+      site_settings: { site_keywords: 'Data & design' },
+    },
+    skills: [{ name: 'Postgres' }],
+  });
+  const tags = renderHeadTags(preview);
+  assert.match(tags, /name="keywords" content="Data &amp; design"/);
+  assert.match(tags, /Localized/);
+  assert.match(tags, /Postgres/);
 });

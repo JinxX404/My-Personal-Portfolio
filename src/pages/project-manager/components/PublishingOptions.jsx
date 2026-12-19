@@ -122,7 +122,7 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
               ))}
             </select>
             <p className="text-xs mt-2">
-              Used for filtering in the public /projects directory (auto-translated on /ar).
+              Used on generated share images. Public /projects filters use Project Type in Identity.
             </p>
           </div>
         </div>
@@ -139,7 +139,7 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
               />
               <div>
                 <div className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Mark as featured</div>
-                <div className="text-xs">Included in the primary Home showcase by default</div>
+                <div className="text-xs">Featured projects lead the Home list only when no homepage groups or saved order exist. Use Homepage Group to place this project explicitly.</div>
               </div>
             </label>
           </div>

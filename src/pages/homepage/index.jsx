@@ -21,7 +21,7 @@ const Homepage = () => {
   const profile = settings?.profile || {};
   const intro = sideIntro(profile, lang);
   const slogan = sideSlogan(profile, lang);
-  const links = sideLinks(profile, socialLinks || {}, { email: t('d.email'), cv: t('d.cv') });
+  const links = sideLinks(profile, socialLinks || {}, { email: t('d.email'), cv: t('d.cv') }, lang);
   const hasServices = !(servicesEmpty || (servicesLoaded && !servicesError && prepareServices(services, lang).length === 0));
   const sections = useMemo(() => {
     const { experience, education } = splitTimeline(settings?.career_data?.timeline, lang);

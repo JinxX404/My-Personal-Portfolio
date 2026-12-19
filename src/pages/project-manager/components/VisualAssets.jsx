@@ -332,7 +332,7 @@ const VisualAssets = ({ formData, setFormData, onBlobCreated, onBlobRevoked }) =
     <DropZone
       zone="heroImages"
       title="Hero Images"
-      description="Primary cover art shown in cards and case study hero (first image is used as cover)"
+      description="The first image is the public cover for cards and case studies. Additional hero images stay saved here but are not shown publicly."
       accept="image/*"
       maxFiles={3}
       formData={formData}

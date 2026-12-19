@@ -208,7 +208,7 @@ export const PortfolioSettingsProvider = ({ children }) => {
     isLoading,
     isReady,
     // Real settings from a previous visit are on screen, so gates that
-    // depend on settings (analytics consent) can trust them even if
+    // depend on settings (analytics configuration) can trust them even if
     // the fresh fetch fails.
     hasCachedSettings: Boolean(cached),
     error,

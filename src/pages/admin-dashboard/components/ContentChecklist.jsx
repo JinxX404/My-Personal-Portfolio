@@ -20,7 +20,7 @@ export const projectGaps = (project) => {
 
 export const profileGaps = (profile, careerData) => {
   const gaps = [];
-  if (!hasText(profile?.avatar)) gaps.push({ label: 'Profile photo', tab: 'profile' });
+  if (!hasText(profile?.avatar)) gaps.push({ label: 'Profile image for search metadata', tab: 'profile' });
   if (!hasText(profile?.bio, 40)) gaps.push({ label: 'Bio', tab: 'profile' });
   if (!hasText(profile?.cv_url) && !hasText(profile?.resume_url)) gaps.push({ label: 'CV link', tab: 'profile' });
   if (!hasItems(careerData?.timeline)) gaps.push({ label: 'Career timeline', tab: 'career' });
@@ -47,7 +47,7 @@ const ContentChecklist = ({ projects, profile, careerData }) => {
             Content completeness
           </h3>
           <p className="text-xs mt-1">
-            Required details missing on live pages.
+            Public content and search metadata to review.
           </p>
         </div>
         <StatusMark

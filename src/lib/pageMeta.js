@@ -1,6 +1,6 @@
 import { languageFromPath, localizePath, stripLanguage, isLocalizedPath } from '../i18n/paths.mjs';
 import { pick } from '../i18n/content.mjs';
-import { CANONICAL_ROLE, displayRole, jobTitle, normalizeTechName, splitTimeline } from './styleD.mjs';
+import { CANONICAL_ROLE, displayRole, normalizeTechName, splitTimeline } from './styleD.mjs';
 
 export const SITE_ORIGIN = 'https://moatazz.site';
 
@@ -215,11 +215,12 @@ export function personJsonLd(profile, socialLinks, options = {}) {
     name,
     url: homeUrl,
   };
-  person.jobTitle = jobTitle({ ...profile, title: profile?.title || profile?.role }, lang);
-  // Full-name variants so exact-name searches match: the profile name is
-  // the short form, the owner's full name repeats the family name.
-  person.alternateName = ['Moataz Mohammed', 'معتز محمد', 'Moataz Mohammed Mohammed', 'معتز محمد محمد']
-    .filter((variant) => variant !== name);
+  const role = String(pick(profile, 'title', lang) || profile?.role || '').trim();
+  if (role) person.jobTitle = displayRole(role, '');
+  const alternateNames = [...new Set([profile?.full_name, profile?.full_name_ar]
+    .map((value) => String(value || '').trim())
+    .filter((value) => value && value !== name))];
+  if (alternateNames.length) person.alternateName = alternateNames;
   const rawSkills = [];
   if (Array.isArray(options?.skills)) {
     rawSkills.push(...options.skills.map((item) => (typeof item === 'string' ? item : item?.label || item?.name || '')));
@@ -231,19 +232,14 @@ export function personJsonLd(profile, socialLinks, options = {}) {
     }
   }
   const knowsAbout = [...new Set(rawSkills.map((item) => normalizeTechName(String(item || ''))).filter(Boolean))];
-  person.knowsAbout = knowsAbout.length
-    ? knowsAbout
-    : ['ASP.NET Core', 'Entity Framework Core', 'SQL Server', 'Angular', 'C#', 'JavaScript', 'React'];
+  if (knowsAbout.length) person.knowsAbout = knowsAbout;
   const { education } = splitTimeline(options?.careerData?.timeline, lang);
   const alumniNames = [...new Set(education.map((row) => String(row?.org || '').trim()).filter(Boolean))];
-  person.alumniOf = alumniNames.length
-    ? alumniNames.map((orgName) => ({ '@type': 'EducationalOrganization', name: orgName }))
-    : [
-        { '@type': 'EducationalOrganization', name: 'Egyptian E-Learning University (EELU)' },
-        { '@type': 'EducationalOrganization', name: 'Information Technology Institute (ITI)' },
-      ];
+  if (alumniNames.length) {
+    person.alumniOf = alumniNames.map((orgName) => ({ '@type': 'EducationalOrganization', name: orgName }));
+  }
   const location = String(pick(profile, 'location', lang) || '').trim();
-  person.homeLocation = { '@type': 'Place', name: location || (lang === 'ar' ? 'أسيوط، مصر' : 'Assiut, Egypt') };
+  if (location) person.homeLocation = { '@type': 'Place', name: location };
   const short = [pick(profile, 'hero_bio', lang), pick(profile, 'intro', lang)]
     .map((value) => (typeof value === 'string' ? value.trim() : ''))
     .find(Boolean);

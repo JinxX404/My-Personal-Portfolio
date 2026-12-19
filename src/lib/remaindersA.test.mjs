@@ -107,13 +107,21 @@ test('#139 llms.txt enumerates project URLs via a function, static fallback in s
     { id: '22222222-2222-4222-8222-222222222222', title: 'Beta', title_ar: '' },
     { id: 'bad id!', title: 'Nope' },
   ];
-  const text = buildLlms(projects);
+  const text = buildLlms(projects, {
+    settings: {
+      profile: { full_name: 'Test Owner', full_name_ar: 'Arabic Name', location: 'Cairo' },
+      social_links: { github: 'https://github.com/example', leetcode: 'https://leetcode.com/u/example' },
+    },
+    skills: [{ name: 'Postgres' }],
+    services: [{ title: 'Design', deliverables: [{ text: 'Mockup', text_ar: 'Localized mockup' }] }],
+  });
   assert.match(text, /\[Alpha Demo\]\(https:\/\/moatazz\.site\/projects\/11111111-1111-4111-8111-111111111111\)/);
   assert.match(text, /\[ألفا\]\(https:\/\/moatazz\.site\/ar\/projects\/11111111-1111-4111-8111-111111111111\)/);
   assert.match(text, /\[Beta\]\(https:\/\/moatazz\.site\/ar\/projects\/22222222-2222-4222-8222-222222222222\)/);
   assert.doesNotMatch(text, /bad id/);
-  assert.match(text, /Moataz Mohammed Mohammed/);
-  assert.match(text, /معتز محمد محمد/);
+  for (const value of ['Test Owner', 'Arabic Name', 'Cairo', 'Postgres', 'Mockup', 'Localized mockup', 'https://github.com/example']) {
+    assert.ok(text.includes(value), value);
+  }
   assert.doesNotMatch(text, /leetcode/i);
   assert.equal(read('../../public/llms.txt'), buildLlms([]), 'static fallback must equal buildLlms([])');
   const rows = await loadProjectRows({
@@ -226,4 +234,33 @@ test('build generates binaries, none committed (#137)', () => {
   assert.match(read('../../netlify.toml'), /assets:build && npm run build/);
   assert.match(read('../../.gitignore'), /public\/image-variants\//);
   assert.match(read('../../scripts/build-assets.mjs'), /build-screenshot-slices/);
+});
+
+test('llms returns partial public data without caching a failed table read', async (t) => {
+  const { default: handler } = await import('../../netlify/functions/llms.mjs?partial');
+  const before = globalThis.Netlify;
+  t.after(() => {
+    if (before === undefined) delete globalThis.Netlify;
+    else globalThis.Netlify = before;
+  });
+  globalThis.Netlify = { env: { get: (key) => ({
+    VITE_SUPABASE_URL: 'https://example.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon-test',
+  })[key] } };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes('/skills?')) return new Response('', { status: 503 });
+    if (url.includes('/portfolio_settings?')) return Response.json([{ profile: { full_name: 'Example owner' } }]);
+    if (url.includes('/projects?')) return Response.json([{ id: 'project-1', title: 'Example case' }]);
+    return Response.json([]);
+  });
+  const response = await handler({ method: 'GET' });
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(({ options }) => options.headers.apikey === 'anon-test' && options.signal === calls[0].options.signal));
+  assert.ok(calls.some(({ url }) => url.includes('visibility=eq.public')));
+  assert.ok(calls.some(({ url }) => url.includes('published=eq.true')));
+  assert.equal(response.headers.get('netlify-cdn-cache-control'), 'no-store');
+  assert.match(await response.text(), /Example owner[\s\S]+Example case/);
+  await handler({ method: 'HEAD' });
+  assert.equal(calls.length, 8);
 });
