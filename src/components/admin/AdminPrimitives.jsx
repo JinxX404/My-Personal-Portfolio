@@ -2,20 +2,23 @@ import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 
-export const SectionHeader = ({ num, title, placement, placementLabel, right }) => (
-  <div className="a-sh">
-    <div className="flex flex-wrap items-baseline gap-3">
-      <h2 className="a-sh-title a-cond">
-        {num && <span className="a-sh-num">{num}</span>}
-        <span>{title}</span>
-      </h2>
-      {placement && (
-        <PlacementLink to={placement} label={placementLabel || placement} />
-      )}
+export const SectionHeader = ({ num, title, placement, placementLabel, right, as = 'h1' }) => {
+  const Heading = as === 'h2' ? 'h2' : as === 'h3' ? 'h3' : 'h1';
+  return (
+    <div className="a-sh">
+      <div className="flex flex-wrap items-baseline gap-3">
+        <Heading className="a-sh-title a-cond">
+          {num && <span className="a-sh-num">{num}</span>}
+          <span>{title}</span>
+        </Heading>
+        {placement && (
+          <PlacementLink to={placement} label={placementLabel || placement} />
+        )}
+      </div>
+      {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>
-    {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
-  </div>
-);
+  );
+};
 
 export const PlacementLink = ({ to, label }) => {
   if (!to) return null;
@@ -51,7 +54,7 @@ export const StatusMark = ({ tone = 'muted', label }) => {
   );
 };
 
-export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide = false }) => {
+export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide = false, closeDisabled = false }) => {
   const sheetRef = useRef(null);
   // Callers pass inline onClose arrows (new identity every render). Keep the
   // latest in a ref so the focus-trap effect below depends only on isOpen:
@@ -59,6 +62,8 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
   // stealing focus back to the Close button (#138 regression).
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const closeDisabledRef = useRef(closeDisabled);
+  closeDisabledRef.current = closeDisabled;
   useEffect(() => {
     if (!isOpen) return undefined;
     const previouslyFocused = document.activeElement;
@@ -68,7 +73,10 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
     // Move focus inside the modal, keep Tab inside it, restore on close.
     (focusables()[0] || sheetRef.current)?.focus();
     const onKey = (event) => {
-      if (event.key === 'Escape') { onCloseRef.current?.(); return; }
+      if (event.key === 'Escape') {
+        if (!closeDisabledRef.current) onCloseRef.current?.();
+        return;
+      }
       if (event.key !== 'Tab') return;
       const items = focusables();
       if (!items.length) { event.preventDefault(); return; }
@@ -99,7 +107,7 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
       aria-modal="true"
       aria-label={title}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose?.();
+        if (event.target === event.currentTarget && !closeDisabled) onClose?.();
       }}
     >
       <div ref={sheetRef} tabIndex={-1} className={`a-sheet ${wide ? 'a-sheet-wide' : ''}`}>
@@ -108,7 +116,7 @@ export const Sheet = ({ isOpen, onClose, title, subtitle, children, footer, wide
             <h2 className="a-cond text-xl">{title}</h2>
             {subtitle && <p className="a-mono mt-1">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} className="a-btn a-btn-ghost" aria-label="Close">
+          <button type="button" onClick={onClose} disabled={closeDisabled} className="a-btn a-btn-ghost" aria-label="Close">
             <Icon name="X" size={16} />
           </button>
         </div>
@@ -131,7 +139,8 @@ export const ConfirmSheet = ({
 }) => (
   <Sheet
     isOpen={isOpen}
-    onClose={onClose}
+    onClose={() => { if (!busy) onClose?.(); }}
+    closeDisabled={busy}
     title={title}
     footer={
       <>

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectCreateSchema, projectUpdateSchema, validate } from './validation.js';
+import {
+  projectCreateSchema,
+  projectDraftSchema,
+  projectUpdateSchema,
+  validate,
+  validateProjectPayload,
+} from './validation.js';
 
 const project = {
   title: 'Gallery project',
@@ -74,4 +80,28 @@ test('section count, length and duplicate named kinds are capped (#132)', () => 
   assert.equal(ok(Array.from({ length: 51 }, () => ({ title: 'T', content: 'C' }))), false);
   assert.equal(ok([{ title: 'T', content: 'x'.repeat(50001) }]), false);
   assert.equal(ok([{ title: 'T', content_ar: 'x'.repeat(50001), title_ar: 'ع' }]), false);
+});
+
+test('AUD-045 draft schema, unpublish update, URL scheme, date order, home_order, and _ar caps', () => {
+  assert.equal(validate(projectDraftSchema, { title: 'WIP', description: '' }).success, true);
+  assert.equal(validate(projectDraftSchema, { title: '   ', description: '' }).success, false);
+  assert.equal(validateProjectPayload({ title: 'WIP', description: '', publishing_status: 'draft' }).success, true);
+  assert.equal(validateProjectPayload({ publishing_status: 'draft' }, { isEditing: true }).success, true);
+
+  assert.equal(validate(projectCreateSchema, { ...project, demo_url: 'javascript:alert(1)' }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, repository_url: 'data:text/html,hi' }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, demo_url: 'https://example.com' }).success, true);
+
+  assert.equal(validate(projectCreateSchema, { ...project, start_date: '2026-05-10', end_date: '2026-05-01' }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, start_date: '2026-05-01', end_date: '2026-05-10' }).success, true);
+
+  const floatOrder = validate(projectCreateSchema, { ...project, home_order: 1.5 });
+  assert.equal(floatOrder.success, false);
+  assert.equal(floatOrder.errors.home_order, 'Home order must be a whole number');
+
+  assert.equal(validate(projectCreateSchema, { ...project, title_ar: 'ع'.repeat(201) }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, description_ar: 'ع'.repeat(2001) }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, client_ar: 'ع'.repeat(101) }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, meta_title_ar: 'ع'.repeat(71) }).success, false);
+  assert.equal(validate(projectCreateSchema, { ...project, meta_description_ar: 'ع'.repeat(161) }).success, false);
 });

@@ -8,19 +8,35 @@ import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { useToast } from 'context/ToastContext';
 
 const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCv, setUploadingCv] = useState(false);
   const toast = useToast();
 
   const handleImageUpload = async (file, field) => {
-    const result = await uploadImage(file, 'profile', field);
-    if (!result.success) {
-      toast.error(result.error || 'Error uploading image.');
+    if (!file) return null;
+    if (!isSupabaseConfigured()) {
+      toast.error('Supabase is not configured. Upload unavailable.');
+      return null;
     }
-    return result.data;
+    setUploadingAvatar(true);
+    try {
+      const result = await uploadImage(file, 'profile', field);
+      if (!result.success) {
+        toast.error(result.error || 'Error uploading image.');
+        return null;
+      }
+      return result.data;
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
   const handleCvUpload = async (file) => {
-    if (!file || !isSupabaseConfigured()) return;
+    if (!file) return;
+    if (!isSupabaseConfigured()) {
+      toast.error('Supabase is not configured. Upload unavailable.');
+      return;
+    }
 
     if (file.type !== 'application/pdf') {
       toast.warning('Please upload a PDF file.');
@@ -40,7 +56,7 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
         .from('portfolio-assets')
         .upload(fileName, file, {
           contentType: file.type,
-          upsert: true,
+          upsert: false,
         });
 
       if (error) throw error;
@@ -78,15 +94,17 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
               className="w-20 h-20 object-cover border shrink-0"
               style={{ borderColor: 'var(--line)', borderRadius: '10px' }}
             />
-            <label className="a-btn a-btn-secondary cursor-pointer a-upload-label">
+            <label className={`a-btn a-btn-secondary cursor-pointer a-upload-label ${uploadingAvatar ? 'opacity-50 pointer-events-none' : ''}`}>
               <Icon name="Camera" size={14} />
-              <span>Upload Photo</span>
+              <span>{uploadingAvatar ? 'Uploading…' : 'Upload Photo'}</span>
               <input
                 type="file"
                 accept="image/*"
                 className="sr-only"
+                disabled={uploadingAvatar}
                 onChange={async (e) => {
-                  const file = e.target.files[0];
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
                   if (file) {
                     const url = await handleImageUpload(file, 'avatars');
                     if (url) onChange({ ...settings, avatar: url });
@@ -320,7 +338,11 @@ const ProfileSettingsTab = ({ settings, onChange, langMode = 'both' }) => {
                 type="file"
                 accept=".pdf"
                 className="sr-only"
-                onChange={(e) => handleCvUpload(e.target.files[0])}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  handleCvUpload(file);
+                }}
                 disabled={uploadingCv}
               />
             </label>

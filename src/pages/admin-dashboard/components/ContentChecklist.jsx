@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import { projectCover } from 'lib/projectMedia';
+import { isListedProject } from 'lib/styleD.mjs';
 import { StatusMark } from 'components/admin/AdminPrimitives';
 
 const hasText = (value, min = 1) => typeof value === 'string' && value.trim().length >= min;
@@ -30,7 +31,7 @@ const ContentChecklist = ({ projects, profile, careerData }) => {
   const projectItems = useMemo(
     () =>
       projects
-        .filter((p) => p.publishing_status !== 'draft')
+        .filter(isListedProject)
         .map((p) => ({ project: p, gaps: projectGaps(p) }))
         .filter((item) => item.gaps.length > 0),
     [projects]

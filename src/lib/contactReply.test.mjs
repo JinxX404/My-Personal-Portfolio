@@ -49,3 +49,16 @@ test('UI + migration wiring', async () => {
   const mig = await readFile(new URL('../../supabase/migrations/023_contact_replies.sql', import.meta.url), 'utf8');
   assert.ok(mig.includes('contact_replies') && mig.includes("'replied'") && mig.includes('internal_note'));
 });
+
+test('AUD-042: reply timeout, race guards, whatsapp normalization, and restore status', async () => {
+  const ui = await readFile(new URL('../pages/admin-dashboard/components/MessagesManager.jsx', import.meta.url), 'utf8');
+  const svc = await readFile(new URL('../services/messagesService.js', import.meta.url), 'utf8');
+  assert.match(svc, /AbortSignal\.timeout\(15_000\)/);
+  assert.match(svc, /sent: Boolean\(data\.sent\)/);
+  assert.match(ui, /latestMessageRef/);
+  assert.match(ui, /openSeqRef/);
+  assert.match(ui, /whatsappNumber\(selected\.phone\)/);
+  assert.match(ui, /Could not load reply history/);
+  assert.match(ui, /hasSentReply \? 'replied' : 'read'/);
+  assert.match(ui, /savingNote/);
+});

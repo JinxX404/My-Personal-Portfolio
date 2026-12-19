@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rebuildAiIndex } from './ragAdmin.mjs';
+import { rebuildAiIndex, fetchAiIndexStatus } from './ragAdmin.mjs';
 
 const res = (status, body) => ({ ok: status < 300, status, json: async () => body });
 
@@ -50,4 +50,33 @@ test('Settings wires AI tab with button, busy and status', () => {
   assert.match(tab, /aria-busy/);
   assert.match(tab, /role="status"/);
   assert.match(tab, /getSession/);
+});
+
+test('AUD-048 rebuildAiIndex and fetchAiIndexStatus attach AbortSignal and handle timeout', async () => {
+  let seenPost;
+  const postOut = await rebuildAiIndex({
+    getToken: async () => 'tok',
+    fetchImpl: async (url, opts) => { seenPost = opts; return res(200, { ok: true, chunks: 1, byLang: { en: 1, ar: 0 } }); },
+  });
+  assert.equal(postOut.ok, true);
+  assert.ok(seenPost.signal instanceof AbortSignal);
+
+  const timeoutOut = await rebuildAiIndex({
+    getToken: async () => 'tok',
+    fetchImpl: async () => {
+      const err = new Error('timed out');
+      err.name = 'TimeoutError';
+      throw err;
+    },
+  });
+  assert.equal(timeoutOut.ok, false);
+  assert.match(timeoutOut.message, /timed out/i);
+
+  let seenGet;
+  const getOut = await fetchAiIndexStatus({
+    getToken: async () => 'tok',
+    fetchImpl: async (url, opts) => { seenGet = opts; return res(200, { ok: true, chunks: 5, lastRebuiltAt: new Date().toISOString() }); },
+  });
+  assert.equal(getOut.ok, true);
+  assert.ok(seenGet.signal instanceof AbortSignal);
 });

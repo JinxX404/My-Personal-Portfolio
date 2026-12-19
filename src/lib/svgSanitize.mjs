@@ -113,9 +113,35 @@ const escapeText = (value) =>
 const escapeAttr = (value) =>
   escapeText(value).replace(/"/g, '&quot;');
 
+/** Lowercase MIME type without parameters (e.g. "image/svg+xml;charset=utf-8" -> "image/svg+xml"). */
+export const normalizeMime = (type) =>
+  typeof type === 'string' ? type.split(';')[0].trim().toLowerCase() : '';
+
+// Decode CSS backslash escapes and strip CSS comments (including unclosed ones)
+// across two passes so decoded escapes that form /* ... */ are neutralized too.
+const normalizeCssForCheck = (value) => {
+  let out = String(value || '');
+  for (let pass = 0; pass < 2; pass += 1) {
+    out = out
+      .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '')
+      .replace(/\\(?:\r\n|[\n\r\f])/g, '')
+      .replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[\t\n\f\r ])?/g, (_, hex) => {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : '\uFFFD';
+      })
+      .replace(/\\([\s\S])/g, '$1');
+  }
+  return out;
+};
+
 // url(...) references are only ever same-document fragments: url(#id).
 const hasOnlyFragmentUrls = (value) => {
-  const urls = value.match(/url\s*\(([^)]*)\)/gi) || [];
+  const normalized = normalizeCssForCheck(value);
+  const allOpen = normalized.match(/url\s*\(/gi) || [];
+  const urls = normalized.match(/url\s*\(([^)]*)\)/gi) || [];
+  if (urls.length !== allOpen.length) return false;
   return urls.every((u) => /^url\(\s*(['"]?)#[A-Za-z_][\w:.-]*\1\s*\)$/i.test(u));
 };
 
@@ -132,12 +158,13 @@ const isSafeHref = (value) => {
 // @import/@font-face (external fetch), no url() except fragments, no
 // expression()/javascript:/behavior/-moz-binding.
 const isSafeStyle = (value) => {
-  if (/@(import|font-face|charset|namespace)/i.test(value)) return false;
-  if (/expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding/i.test(value)) {
+  const normalized = normalizeCssForCheck(value);
+  if (/@(import|font-face|charset|namespace)/i.test(normalized)) return false;
+  if (/expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding/i.test(normalized)) {
     return false;
   }
-  if (/<|&lt;/i.test(value)) return false;
-  return hasOnlyFragmentUrls(value);
+  if (/<|&lt;/i.test(normalized)) return false;
+  return hasOnlyFragmentUrls(normalized);
 };
 
 const sanitizeAttributes = (rawAttrs) => {
@@ -157,7 +184,7 @@ const sanitizeAttributes = (rawAttrs) => {
       if (!isSafeHref(value)) continue;
     } else if (lower === 'style') {
       if (!isSafeStyle(value)) continue;
-    } else if (/url\s*\(/i.test(value) && !hasOnlyFragmentUrls(value)) {
+    } else if (/url\s*\(/i.test(normalizeCssForCheck(value)) && !hasOnlyFragmentUrls(value)) {
       continue;
     }
     out.push(`${name}="${escapeAttr(value)}"`);
@@ -168,10 +195,22 @@ const sanitizeAttributes = (rawAttrs) => {
 /** True when a File/Blob looks like SVG by MIME type or extension. */
 export const isSvgFile = (file) => {
   if (!file) return false;
-  if (typeof file.type === 'string' && file.type.toLowerCase() === 'image/svg+xml') {
+  if (normalizeMime(file.type) === 'image/svg+xml') {
     return true;
   }
   return typeof file.name === 'string' && /\.svg$/i.test(file.name.trim());
+};
+
+const findSvgRoot = (input) => {
+  const re =
+    /<!--[\s\S]*?(?:-->|$)|<\?[\s\S]*?(?:\?>|$)|<!DOCTYPE[^>]*(\[[\s\S]*?\])?\s*>|<svg(?=[\s/>])/gi;
+  let m;
+  while ((m = re.exec(input)) !== null) {
+    if (m[0].slice(0, 4).toLowerCase() === '<svg') {
+      return m.index;
+    }
+  }
+  return -1;
 };
 
 /**
@@ -182,9 +221,9 @@ export const isSvgFile = (file) => {
 export const sanitizeSvgText = (input) => {
   if (typeof input !== 'string') return '';
   // Start at the root <svg>: anything before it (XML prolog, DOCTYPE,
-  // stray markup) is discarded, and parsing stops when the root closes,
-  // so the output is exactly one well-formed document.
-  const rootAt = input.search(/<svg[\s/>]/i);
+  // comments, stray markup) is skipped and discarded, and parsing stops
+  // when the root closes, so the output is one well-formed document.
+  const rootAt = findSvgRoot(input);
   if (rootAt === -1) return '';
   const source = input.slice(rootAt);
 

@@ -78,7 +78,7 @@ function Answer({ text, citations, onNavigate }) {
 }
 
 export default function RagChat() {
-  const { lang } = useI18n(); const c = COPY[lang] || COPY.en;
+  const { lang, t, lp } = useI18n(); const c = COPY[lang] || COPY.en;
   const [open, setOpenState] = useState(false);
   const [closing, setClosing] = useState(false);
   const [hasOpened, setHasOpened] = useState(false); // animation B pauses after first open
@@ -167,7 +167,19 @@ export default function RagChat() {
           <div className="d-rag-grab" aria-hidden="true" />
           <div className="d-rag-head">
             <RagIcon size={38} className="d-rag-avatar" />
-            <div className="d-rag-head-text"><strong>{c.title}</strong><small>{c.sub}</small></div>
+            <div className="d-rag-head-text">
+              <strong>{c.title}</strong>
+              <small>
+                {c.sub}{' · '}
+                <Link
+                  to={lp('/privacy')}
+                  onClick={() => setOpen(false)}
+                  style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: '0.25em' }}
+                >
+                  {t('nav.privacy')}
+                </Link>
+              </small>
+            </div>
             <button type="button" className="d-rag-close" onClick={() => { setOpen(false); pillRef.current?.focus(); }} aria-label={c.close}>×</button>
           </div>
           <div className="d-rag-msgs" ref={msgsRef} aria-live="polite">

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fetchPagedRows } from './analyticsPaging.mjs';
 
 const fake = (total, cap = 1000) => async (from, to) => {
@@ -25,4 +26,9 @@ test('error propagates, empty table is empty', async () => {
   assert.equal(bad.error.message, 'x');
   const empty = await fetchPagedRows(fake(0));
   assert.deepEqual(empty.data, []);
+});
+
+test('AUD-048 AnalyticsManager adds deterministic id.desc tie-breaker', async () => {
+  const src = await readFile(new URL('../pages/admin-dashboard/components/AnalyticsManager.jsx', import.meta.url), 'utf8');
+  assert.match(src, /\.order\('created_at', \{ ascending: false \}\)\s*\.order\('id', \{ ascending: false \}\)/);
 });

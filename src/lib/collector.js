@@ -64,6 +64,7 @@ const ENDPOINT = '/.netlify/functions/track';
 const MAX_BATCH = 20;
 const MAX_QUEUE = 200; // active queue, offline cap
 export const MAX_PENDING_EVENTS = 50; // pre-settings in-memory queue cap
+const MAX_PENDING_SENTRY_EVENTS = 20;
 export const SCROLL_MILESTONES = [25, 50, 75, 90];
 // Matches the track endpoint's numeric cap for engagement_ms.
 const MAX_ENGAGEMENT_MS = 60 * 60 * 1000;
@@ -490,6 +491,7 @@ function storedId(storageName, key) {
 let mode = 'idle'; // idle | pending | active | disabled
 let queue = []; // materialised, unsent (active only)
 let pendingQueue = []; // descriptors captured before the gate passed
+let pendingSentryQueue = []; // sanitised Sentry payloads held before activation
 let identity = null;
 let newVisitorFlagPending = false;
 let newVisitorFlagInQueue = false; // flagged view queued but not yet flushed
@@ -1032,6 +1034,10 @@ export function startCollector(isExcludedPath) {
     for (const descriptor of pending) enqueue(materialize(descriptor));
     flushCollector();
   }
+  if (pendingSentryQueue.length) {
+    const pendingSentry = pendingSentryQueue.splice(0, pendingSentryQueue.length);
+    for (const payload of pendingSentry) sendToSentry(payload);
+  }
   return mode;
 }
 
@@ -1046,6 +1052,7 @@ export function setCollectorEnabled(enabled) {
   if (enabled) return startCollector();
   collectorGeneration += 1; // invalidate in-flight batches
   clearEarlyErrors(); // raw pre-load errors leave no trace on revocation
+  pendingSentryQueue = [];
   if (mode === 'disabled') return mode;
   if (pageState) {
     const droppedMilestones = new Set(queue
@@ -1062,6 +1069,7 @@ export function setCollectorEnabled(enabled) {
   }
   queue = [];
   pendingQueue = [];
+  pendingSentryQueue = [];
   if (flushTimer && typeof window !== 'undefined') {
     window.clearTimeout?.(flushTimer);
     flushTimer = null;
@@ -1085,6 +1093,7 @@ export function stopCollector() {
 export function dropPendingCollector() {
   const dropped = pendingQueue.length;
   pendingQueue = [];
+  pendingSentryQueue = [];
   clearEarlyErrors();
   if (mode === 'pending' || mode === 'idle') {
     pageState = null;
@@ -1189,10 +1198,14 @@ export function collectClientError(input = {}) {
       event_name: 'js_error',
       meta,
     });
-    // Sentry mirror: only once consent gate passed (active), same
-    // sanitised fields, rate limit above already applied.
+    // Sentry mirror: send immediately when active, or hold in the bounded
+    // pending queue until startCollector() activates or drop/disable clears it.
+    const sentryPayload = { message, stack, source, line, col, kind, path: pathname };
     if (recorded && mode === 'active') {
-      sendToSentry({ message, stack, source, line, col, kind, path: pathname });
+      sendToSentry(sentryPayload);
+    } else if (recorded && (mode === 'pending' || mode === 'idle')) {
+      if (pendingSentryQueue.length >= MAX_PENDING_SENTRY_EVENTS) pendingSentryQueue.shift();
+      pendingSentryQueue.push(sentryPayload);
     }
     return recorded;
   } catch {
@@ -1229,6 +1242,7 @@ export function collectorSnapshot() {
   return {
     mode,
     pending: pendingQueue.length,
+    pendingSentry: pendingSentryQueue.length,
     queued: queue.length,
     pagePath: pageState?.path || null,
     maxScrollPct: pageState ? Math.round(pageState.maxScrollPct) : null,

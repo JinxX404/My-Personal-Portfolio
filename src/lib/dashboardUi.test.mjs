@@ -58,3 +58,19 @@ test('GA section survives a malformed payload instead of crashing the dashboard'
   assert.ok(!manager.includes('(data.topPages || []).map'));
   assert.ok(manager.includes("typeof data.propertyId === 'string'"));
 });
+
+test('AUD-048 and AUD-055: Delta invert, EN share guard, CSV rangeLoaded, Search Console error, responsive breakpoint', () => {
+  assert.match(manager, /invert \? 'an-delta-bad' : 'an-delta-good'/);
+  assert.match(manager, /enSharePct == null \? '—' : `\$\{enSharePct\}%`/);
+  assert.match(manager, /const effectiveRangeId = rangeLoaded \|\| range/);
+  assert.match(manager, /analyticsCsvFilename\(effectiveRangeId\)/);
+  assert.match(manager, /setTimeout\(\(\) => URL\.revokeObjectURL\(url\), 1000\)/);
+  assert.match(manager, /withListTotal\(stats\.projectLinks,/);
+  assert.match(manager, /Refresh failed: \{state\.error\} Showing previous data\./);
+  assert.match(manager, /AbortSignal\.timeout/);
+  assert.match(manager, /an-bento-6/);
+  assert.match(manager, /<h1 className="an-title">Analytics<\/h1>/);
+  assert.match(css, /@media \(max-width: 1023px\)/);
+  assert.match(css, /\.an-bento\.an-bento-6/);
+  assert.match(css, /@media \(hover: none\), \(pointer: coarse\)/);
+});

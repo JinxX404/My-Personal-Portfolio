@@ -22,19 +22,27 @@ const STATUS_LABELS = {
 
 const AdminDashboard = () => {
   const { projects, loading: projectsLoading } = useProjects();
-  const { profile, careerData, settings } = usePortfolioSettings();
-  const { skillCategories } = useSkills();
+  const { profile, careerData, settings, isReady: settingsReady } = usePortfolioSettings();
+  const { skillCategories, loading: skillsLoading } = useSkills();
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [services, setServices] = useState([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
 
   // Services feed the Arabic checklist and state strip.
   useEffect(() => {
     let active = true;
-    fetchAllServices().then((s) => {
-      if (!active) return;
-      setServices(s.success ? s.data : []);
-    });
+    fetchAllServices()
+      .then((s) => {
+        if (!active) return;
+        setServices(s.success ? s.data : []);
+        setServicesLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setServices([]);
+        setServicesLoading(false);
+      });
     return () => { active = false; };
   }, []);
 
@@ -93,6 +101,7 @@ const AdminDashboard = () => {
   }, [projects, messages]);
 
   const loadingValue = (value, isLoading) => (isLoading ? '…' : value);
+  const arLoading = projectsLoading || servicesLoading || skillsLoading || !settingsReady;
 
   return (
     <div>
@@ -126,18 +135,18 @@ const AdminDashboard = () => {
           <span>Drafts</span>
         </Link>
         <Link to="/admin/messages" className="a-strip-item">
-          <strong style={metrics.newMessages > 0 ? { color: 'var(--acc)' } : undefined}>
+          <strong style={!messagesLoading && metrics.newMessages > 0 ? { color: 'var(--acc)' } : undefined}>
             {loadingValue(metrics.newMessages, messagesLoading)}
           </strong>
           <span>Unread Messages</span>
         </Link>
         <Link to="/admin/services" className="a-strip-item">
-          <strong>{metrics.servicesLive}</strong>
+          <strong>{loadingValue(metrics.servicesLive, servicesLoading)}</strong>
           <span>Services Live</span>
         </Link>
         <a href="#needs-attention" className="a-strip-item">
-          <strong style={arMissingCount > 0 ? { color: 'var(--a-warn)' } : { color: 'var(--a-ok)' }}>
-            {arMissingCount}
+          <strong style={arLoading ? undefined : arMissingCount > 0 ? { color: 'var(--a-warn)' } : { color: 'var(--a-ok)' }}>
+            {loadingValue(arMissingCount, arLoading)}
           </strong>
           <span>AR Gaps</span>
         </a>
@@ -146,6 +155,7 @@ const AdminDashboard = () => {
       {/* 01 Needs Attention */}
       <section id="needs-attention" className="mb-10">
         <SectionHeader
+          as="h2"
           title="Needs Attention"
           placement="/ar"
           placementLabel="ARABIC SITE"
@@ -164,6 +174,7 @@ const AdminDashboard = () => {
       {/* 02 Recent Changes */}
       <section>
         <SectionHeader
+          as="h2"
           title="Recent Changes"
           right={
             <Link to="/admin/projects" className="a-btn a-btn-ghost">

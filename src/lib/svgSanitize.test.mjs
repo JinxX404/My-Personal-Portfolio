@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSvgFile, sanitizeSvgText } from './svgSanitize.mjs';
+import { readFileSync } from 'node:fs';
+import { isSvgFile, normalizeMime, sanitizeSvgText } from './svgSanitize.mjs';
 
 test('#142 isSvgFile detects by MIME type or extension', () => {
   assert.equal(isSvgFile({ type: 'image/svg+xml', name: 'logo' }), true);
@@ -94,4 +95,37 @@ test('#142 attribute values are re-escaped (no quote breakout)', () => {
   );
   assert.doesNotMatch(clean, /onload="/);
   assert.match(clean, /fill="red&quot; onload=&quot;alert\(1\)"/);
+});
+
+test('AUD-022 CSS escapes, comments, unclosed url(), pre-root comments, and MIME parameters', () => {
+  assert.equal(normalizeMime('Image/SVG+XML; charset=utf-8'), 'image/svg+xml');
+  assert.equal(isSvgFile({ type: 'image/svg+xml;charset=utf-8', name: 'asset' }), true);
+  assert.equal(isSvgFile({ type: 'image/png;charset=utf-8', name: 'asset.png' }), false);
+
+  const escapedCss = sanitizeSvgText(
+    '<svg xmlns="http://www.w3.org/2000/svg">' +
+      '<style>@\\69mport "https://evil.example/x.css";</style>' +
+      '<style>rect{fill:u\\72l(https://evil.example/px)}</style>' +
+      '<style>/*x*/@/*y*/import "https://evil.example/c.css";</style>' +
+      '<rect width="5" height="5" style="fill:u\\72l(https://evil.example/a)"/>' +
+      '<rect width="5" height="5" fill="u\\72l(https://evil.example/b)"/>' +
+      '<circle r="2" style="fill:#0f0"/></svg>',
+  );
+  assert.doesNotMatch(escapedCss, /@\\69mport|u\\72l|evil\.example|import/i);
+  assert.match(escapedCss, /style="fill:#0f0"/);
+
+  const unclosedUrl = sanitizeSvgText(
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:url(https://evil.example/x}</style><rect width="5" height="5"/></svg>',
+  );
+  assert.doesNotMatch(unclosedUrl, /evil\.example/i);
+
+  const preRootComment = sanitizeSvgText(
+    '<?xml version="1.0"?><!-- exported by <svg> tool --><svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>',
+  );
+  assert.match(preRootComment, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"><circle r="4"\/><\/svg>$/);
+
+  const storage = readFileSync(new URL('../services/storageService.js', import.meta.url), 'utf8');
+  assert.match(storage, /export const safeImageExtension/);
+  assert.match(storage, /normalizeMime\(resolvedType\) === 'image\/svg\+xml'/);
+  assert.match(storage, /let resolvedType = contentType \|\| blob\?\.type \|\| 'image\/png';/);
 });
