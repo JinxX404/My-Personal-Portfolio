@@ -11,6 +11,21 @@
 // a real file answers with its own content type and passes through.
 import { canonicalPath, htmlStatus, isAppRoute, isStaticAssetPath, isUuid } from '../../src/lib/styleD.mjs';
 
+const EXTRA_STATIC_ASSETS = new Set(['/error-init.js']);
+const PROJECT_CACHE_TTL_MS = 30 * 1000;
+const PROJECT_UNKNOWN_TTL_MS = 5 * 1000;
+const PROJECT_CACHE_MAX = 500;
+const projectCache = new Map();
+
+export function clearProjectExistsCache() {
+  projectCache.clear();
+}
+
+function isKnownStaticAsset(pathname) {
+  const clean = String(pathname || '').split('?')[0].toLowerCase();
+  return EXTRA_STATIC_ASSETS.has(clean) || isStaticAssetPath(pathname);
+}
+
 function projectUuid(pathname) {
   const match = pathname.match(/^\/(?:(?:ar\/)?projects|case-study-detail)\/([^/]+)\/?$/);
   if (!match) return null;
@@ -30,9 +45,14 @@ function env(name) {
 
 /** true = public row exists, false = confirmed missing, null = unknown. */
 async function projectExists(id) {
+  const keyName = id.toLowerCase();
+  const cached = projectCache.get(keyName);
+  if (cached && cached.expires > Date.now()) return cached.value;
+
   const base = (env('VITE_SUPABASE_URL') || env('SUPABASE_URL')).replace(/\/+$/, '');
   const key = env('VITE_SUPABASE_ANON_KEY') || env('SUPABASE_ANON_KEY');
   if (!base || !key) return null;
+  let result = null;
   try {
     const response = await fetch(
       `${base}/rest/v1/projects?id=eq.${id}&select=id&visibility=eq.public&publishing_status=in.(published,in_progress)`,
@@ -41,12 +61,19 @@ async function projectExists(id) {
         signal: AbortSignal.timeout(1500),
       },
     );
-    if (!response.ok) return null;
-    const rows = await response.json();
-    return Array.isArray(rows) && rows.length > 0;
+    if (response.ok) {
+      const rows = await response.json();
+      result = Array.isArray(rows) && rows.length > 0;
+    }
   } catch {
-    return null;
+    result = null;
   }
+  const ttl = result === null ? PROJECT_UNKNOWN_TTL_MS : PROJECT_CACHE_TTL_MS;
+  projectCache.set(keyName, { value: result, expires: Date.now() + ttl });
+  if (projectCache.size > PROJECT_CACHE_MAX) {
+    projectCache.delete(projectCache.keys().next().value);
+  }
+  return result;
 }
 
 export default async (request, context) => {
@@ -54,16 +81,18 @@ export default async (request, context) => {
   const url = new URL(request.url);
   const { pathname } = url;
   const canonical = canonicalPath(pathname);
-  if (canonical) {
-    url.pathname = canonical;
-    return Response.redirect(url.toString(), 301);
+  if (canonical && canonical.startsWith('/') && !canonical.startsWith('//') && !canonical.startsWith('/\\')) {
+    const target = new URL(url.origin);
+    target.pathname = canonical;
+    target.search = url.search;
+    if (target.origin === url.origin) return Response.redirect(target.toString(), 301);
   }
   const id = projectUuid(pathname);
   const exists = id ? await projectExists(id) : null;
   // App routes are never assets: /index.html is dotted but is the home
   // page, and must stay 200 (it was rewritten to a 404 shell).
   const assetShaped = !isAppRoute(pathname)
-    && (isStaticAssetPath(pathname) || /\.[a-z0-9]{1,12}$/i.test(pathname));
+    && (isKnownStaticAsset(pathname) || /\.[a-z0-9]{1,12}$/i.test(pathname));
   if (htmlStatus({ pathname, projectExists: exists }) !== 404 && !assetShaped) return context.next();
 
   const response = await context.next();
@@ -72,7 +101,7 @@ export default async (request, context) => {
   if (!type.includes('text/html')) return response;
 
   // Asset-shaped path answered with the HTML shell = the file is missing.
-  // The _redirects/netlify.toml 404 rules may already have set the status;
+  // The netlify.toml 404 rules may already have set the status;
   // either way the body and the immutable cache header must go.
   if (assetShaped && !/\.html$/i.test(pathname)) {
     if (response.status !== 200 && response.status !== 404) return response;
@@ -88,14 +117,51 @@ export default async (request, context) => {
     });
   }
 
-  if (response.status !== 200) return response;
+  if (response.status !== 200 && response.status !== 404) return response;
   const headers = new Headers(response.headers);
   headers.delete('content-length');
+  headers.set('cache-control', 'no-store');
   headers.set('x-robots-tag', 'noindex');
-  return new Response(response.body, { status: 404, statusText: 'Not Found', headers });
+  return new Response(request.method === 'HEAD' ? null : response.body, {
+    status: 404,
+    statusText: 'Not Found',
+    headers,
+  });
 };
 
 export const config = {
   path: '/*',
+  excludedPath: [
+    '/cv',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/llms.txt',
+    '/favicon.svg',
+    '/favicon.ico',
+    '/favicon-32.png',
+    '/apple-touch-icon.png',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/icon-maskable-512.png',
+    '/manifest.json',
+    '/manifest-ar.json',
+    '/theme-init.js',
+    '/error-init.js',
+    '/fonts-deferred.css',
+    '/og-image.jpg',
+    '/og-image-ar.jpg',
+    '/.well-known/*',
+    '/.netlify/functions/cv',
+    '/.netlify/functions/track',
+    '/.netlify/functions/contact-submit',
+    '/.netlify/functions/contact-reply',
+    '/.netlify/functions/ga-history',
+    '/.netlify/functions/search-console',
+    '/.netlify/functions/rag-chat',
+    '/.netlify/functions/rag-reindex',
+    '/.netlify/functions/sitemap',
+    '/.netlify/functions/robots',
+    '/.netlify/functions/llms',
+  ],
   onError: 'bypass',
 };

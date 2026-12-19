@@ -16,10 +16,20 @@ function readEnv(name) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
+
 function json(body, status) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      ...SECURITY_HEADERS,
+    },
   });
 }
 
@@ -52,7 +62,7 @@ export function createKeepaliveHandler({
   try {
     response = await fetchImpl(`${supabaseUrl}${SETTINGS_PATH}`, {
       method: 'GET',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(8500),
       headers: {
         apikey: anonKey,
         Authorization: `Bearer ${anonKey}`,
@@ -66,7 +76,7 @@ export function createKeepaliveHandler({
   }
 
   if (!response.ok) {
-    const detail = (await response.text()).replace(/\s+/g, ' ').slice(0, 300);
+    const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
     console.error(`Supabase keepalive failed: HTTP ${response.status}${detail ? ` ${detail}` : ''}`);
     return fail(`HTTP ${response.status}`, { ok: false, status: response.status }, 502);
   }

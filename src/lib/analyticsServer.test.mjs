@@ -4,10 +4,19 @@ import {
   cleanGeoFields,
   clientIpHash,
   createRateLimiter,
+  estimateJsonbBytes,
+  MAX_JSONB_BYTES,
   parseGeo,
   sanitizeEvents,
 } from '../../netlify/functions/track.mjs';
-import cvHandler, { CV_FILENAME, cvFileResponse, cvTargetFromProfile, recordCvDownload } from '../../netlify/functions/cv.mjs';
+import cvHandler, {
+  CV_FILENAME,
+  cvDownloadPayload,
+  cvFileResponse,
+  cvTargetFromProfile,
+  isAllowedCvUrl,
+  recordCvDownload,
+} from '../../netlify/functions/cv.mjs';
 
 const GEO = {
   country: { code: 'EG', name: 'Egypt' },
@@ -228,7 +237,7 @@ test('cv row carries geo + language; handler passes context through', async () =
     const handlerInserts = [];
     globalThis.fetch = async (url, options) => {
       if (String(url).includes('/rest/v1/portfolio_settings')) {
-        return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv.pdf' } }] };
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf' } }] };
       }
       handlerInserts.push(JSON.parse(options.body));
       return { ok: true, status: 201 };
@@ -254,19 +263,27 @@ test('cv row carries geo + language; handler passes context through', async () =
   }
 });
 
-test('cv audit: credential-bearing CV URLs are stripped', () => {
+test('cv audit: credential-bearing CV URLs are stripped and non-portfolio-assets rejected', () => {
+  const base = 'https://proj.supabase.co';
   assert.equal(
-    cvTargetFromProfile({ cv_url: 'https://user:pass@cdn.example.com/cv.pdf' }),
-    'https://cdn.example.com/cv.pdf',
+    cvTargetFromProfile({ cv_url: 'https://user:pass@proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf' }, base),
+    'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf',
   );
-  assert.equal(cvTargetFromProfile({ cv_url: 'http://cdn.example.com/cv.pdf' }), '');
+  assert.equal(cvTargetFromProfile({ cv_url: 'http://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf' }, base), '');
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://cdn.example.com/cv.pdf' }, base), '');
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://169.254.169.254/latest/meta-data/' }, base), '');
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://proj.supabase.co/storage/v1/object/public/project-images/cv.pdf' }, base), '');
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/../project-images/cv.pdf' }, base), '');
+  assert.equal(isAllowedCvUrl('https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv/a.pdf', base), 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv/a.pdf');
 });
 
-test('cv filename: proxied inline as Moataz_Mohammed_CV.pdf, fallback null', async () => {
-  const target = 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv/1787124711677_Moataz.pdf';
+test('cv filename: proxied inline as Moataz_Mohammed_CV.pdf with security headers and manual redirect', async () => {
+  const base = 'https://proj.supabase.co';
+  const target = `${base}/storage/v1/object/public/portfolio-assets/cv/1787124711677_Moataz.pdf`;
   const fetchImpl = async (url, options) => {
     assert.equal(String(url), target);
     assert.equal(options.headers.Range, 'bytes=0-3');
+    assert.equal(options.redirect, 'manual');
     return new Response('%PDF', {
       status: 206,
       headers: { 'content-type': 'application/pdf', 'content-range': 'bytes 0-3/100', 'content-length': '4' },
@@ -276,16 +293,116 @@ test('cv filename: proxied inline as Moataz_Mohammed_CV.pdf, fallback null', asy
     new Request('https://moatazz.site/cv', { headers: { range: 'bytes=0-3' } }),
     target,
     fetchImpl,
+    base,
   );
   assert.equal(CV_FILENAME, 'Moataz_Mohammed_CV.pdf');
   assert.equal(res.status, 206);
   assert.match(res.headers.get('content-disposition'), /inline; filename="Moataz_Mohammed_CV\.pdf"/);
   assert.equal(res.headers.get('content-range'), 'bytes 0-3/100');
+  assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; sandbox");
+  assert.match(res.headers.get('strict-transport-security'), /includeSubDomains/);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(await res.text(), '%PDF');
-  // Upstream failure / non-PDF -> null, handler falls back to redirect.
-  assert.equal(await cvFileResponse(new Request('https://moatazz.site/cv'), target, async () => { throw new Error('down'); }), null);
+  // Redirect response (3xx) -> null fallback.
+  assert.equal(await cvFileResponse(
+    new Request('https://moatazz.site/cv'), target,
+    async () => new Response(null, { status: 302, headers: { location: 'https://evil.example/x.pdf' } }),
+    base,
+  ), null);
+  // Upstream failure / non-PDF / disallowed target -> null, handler falls back to redirect.
+  assert.equal(await cvFileResponse(new Request('https://moatazz.site/cv'), target, async () => { throw new Error('down'); }, base), null);
   assert.equal(await cvFileResponse(
     new Request('https://moatazz.site/cv'), target,
     async () => new Response('<html>', { headers: { 'content-type': 'text/html' } }),
+    base,
   ), null);
+  assert.equal(await cvFileResponse(new Request('https://moatazz.site/cv'), 'https://evil.example/cv.pdf', fetchImpl, base), null);
+});
+
+test('AUD-033: range request skips tracking, uaIdentity ignores IP, env forwarded, Supabase outage returns 503', async () => {
+  const secretA = (k) => ({ CV_IDENTITY_SECRET: 'secret-a' })[k] || '';
+  const secretB = (k) => ({ CV_IDENTITY_SECRET: 'secret-b' })[k] || '';
+  const reqIp1 = new Request('https://moatazz.site/cv', {
+    headers: { 'user-agent': 'TestUA/1.0', 'accept-language': 'en-US', 'x-nf-client-connection-ip': '203.0.113.1' },
+  });
+  const reqIp2 = new Request('https://moatazz.site/cv', {
+    headers: { 'user-agent': 'TestUA/1.0', 'accept-language': 'en-US', 'x-nf-client-connection-ip': '203.0.113.2' },
+  });
+  const now = new Date('2026-12-12T10:00:00Z');
+  const p1 = cvDownloadPayload(reqIp1, now, undefined, undefined, secretA);
+  const p2 = cvDownloadPayload(reqIp2, now, undefined, undefined, secretA);
+  const p3 = cvDownloadPayload(reqIp1, now, undefined, undefined, secretB);
+  // Second component (uaIdentity) matches across different IPs and changes when env secret changes.
+  assert.equal(p1.client_id.split('.')[1], p2.client_id.split('.')[1]);
+  assert.notEqual(p1.client_id.split('.')[0], p2.client_id.split('.')[0]);
+  assert.notEqual(p1.client_id, p3.client_id);
+
+  const prevNetlify = globalThis.Netlify;
+  const prevFetch = globalThis.fetch;
+  try {
+    globalThis.Netlify = {
+      env: {
+        get: (k) => ({
+          VITE_SUPABASE_URL: 'https://proj.supabase.co',
+          VITE_SUPABASE_ANON_KEY: 'anon',
+          SUPABASE_SERVICE_ROLE_KEY: 'svc',
+          GA_MEASUREMENT_ID: 'G-TEST',
+          GA_API_SECRET: 'ga-sec',
+        })[k] || '',
+      },
+    };
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('/rest/v1/portfolio_settings')) {
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf' } }] };
+      }
+      return { ok: true, status: 204 };
+    };
+    const ranged = await cvHandler(
+      new Request('https://moatazz.site/cv', { headers: { range: 'bytes=100-200', 'user-agent': 'Chrome/120' } }),
+      { ip: '198.51.100.1' },
+    );
+    assert.equal(ranged.status, 302);
+    assert.ok(!calls.some((u) => u.includes('mp/collect')), 'no GA ping on Range request');
+    assert.ok(!calls.some((u) => u.includes('analytics_events')), 'no collector insert on Range request');
+
+    globalThis.fetch = async () => ({ ok: false, status: 500 });
+    const outage = await cvHandler(new Request('https://moatazz.site/cv'), { ip: '198.51.100.2' });
+    assert.equal(outage.status, 503);
+  } finally {
+    globalThis.Netlify = prevNetlify;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('AUD-032: jsonb byte budget protects UUIDs and sheds secondary meta keys', () => {
+  const viewId = '11111111-1111-4111-8111-111111111111';
+  const projectId = '22222222-2222-4222-8222-222222222222';
+  const eventId = '33333333-3333-4333-8333-333333333333';
+  const [row] = sanitizeEvents([{
+    event_type: 'custom',
+    event_name: 'js_error',
+    path: '/',
+    meta: {
+      view_id: viewId,
+      project_id: projectId,
+      event_id: eventId,
+      title: 'ت'.repeat(120),
+      method: 'م'.repeat(120),
+      location: 'ل'.repeat(120),
+      error_kind: 'error',
+      error_message: 'خ'.repeat(160),
+      error_stack: 'at fn (https://moatazz.site/assets/app.js:1:1)\n'.repeat(15),
+      error_source: '/assets/app.js',
+      error_line: 123,
+      error_col: 45,
+      client_ts: 1700000000000,
+    },
+  }]);
+  assert.ok(estimateJsonbBytes(row.meta) <= MAX_JSONB_BYTES, `estimated ${estimateJsonbBytes(row.meta)} > ${MAX_JSONB_BYTES}`);
+  assert.equal(row.meta.view_id, viewId);
+  assert.equal(row.meta.project_id, projectId);
+  assert.equal(row.meta.event_id, eventId);
 });

@@ -15,8 +15,16 @@
 //   migration 018, is rejected by RLS anyway.
 import { sendContactAlert } from '../lib/contactAlert.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
+import { isAllowedHost, isRequestOriginAllowed } from '../lib/originGuard.mjs';
 
 const INSERT_PATH = '/rest/v1/contact_submissions';
+const MAX_BODY_BYTES = 32768;
+const REQUEST_BUDGET_MS = 9000;
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -30,7 +38,12 @@ function readEnv(name) {
 function json(body, status, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json', ...extraHeaders },
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      ...SECURITY_HEADERS,
+      ...extraHeaders,
+    },
   });
 }
 
@@ -48,17 +61,6 @@ function clean(value, max) {
 }
 export { clean as cleanContactField };
 
-function allowedHosts() {
-  const extraHosts = (readEnv('ALLOWED_ORIGINS') || readEnv('SITE_ORIGIN')).split(',')
-    .map((v) => { try { return new URL(v.trim()).hostname; } catch { return v.trim(); } })
-    .filter(Boolean);
-  return ['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts];
-}
-function hostAllowed(host) {
-  return allowedHosts().includes(host)
-    || (readEnv('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'));
-}
-
 const contactHits = new Map();
 export default async (req, context) => {
   if (req.method !== 'POST') {
@@ -68,25 +70,29 @@ export default async (req, context) => {
   if (!/^application\/json\b/i.test(req.headers.get('content-type') || '')) {
     return json({ ok: false, error: 'Invalid request' }, 415);
   }
-  const origin = req.headers.get('origin');
-  if (origin) {
-    try {
-      const host = new URL(origin).hostname.replace(/\.+$/, '').toLowerCase();
-      if (!hostAllowed(host)) {
-        return json({ ok: false, error: 'Invalid request' }, 403);
-      }
-    } catch { return json({ ok: false, error: 'Invalid request' }, 403); }
+  if (!isRequestOriginAllowed(req, readEnv)) {
+    return json({ ok: false, error: 'Invalid request' }, 403);
   }
+  const deadlineMs = Date.now() + REQUEST_BUDGET_MS;
+  const remainingMs = () => deadlineMs - Date.now();
+  const stepSignal = (capMs) => (AbortSignal.timeout
+    ? AbortSignal.timeout(Math.max(1, Math.min(capMs, remainingMs())))
+    : undefined);
+
   const ip = context?.ip || req.headers.get('x-nf-client-connection-ip') || 'unknown';
   const rate = checkRateLimit(contactHits, ip, { limit: 10, windowMs: 60000 });
   if (!rate.allowed) {
     return json({ ok: false, error: 'Too many requests. Please try again shortly.' }, 429,
       { 'Retry-After': String(rate.retryAfterSeconds) });
   }
+  const declaredLength = Number(req.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    return json({ ok: false, error: 'Invalid request' }, 413);
+  }
   let body;
   try {
     const text = await req.text();
-    if (new TextEncoder().encode(text).length > 32768) {
+    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
       return json({ ok: false, error: 'Invalid request' }, 413);
     }
     body = JSON.parse(text);
@@ -117,12 +123,15 @@ export default async (req, context) => {
     const verifyBody = new URLSearchParams({ secret, response: token });
     if (ip && ip !== 'unknown') verifyBody.set('remoteip', ip);
     let verifyResponse;
+    if (remainingMs() < 300) {
+      return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 502);
+    }
     try {
       verifyResponse = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: verifyBody,
-        signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
+        signal: stepSignal(3500),
       });
     } catch (err) {
       console.error('contact-submit captcha_verify_network_failed', err?.name || 'error');
@@ -137,7 +146,7 @@ export default async (req, context) => {
     // A token minted for another hostname (same site key reused, loose
     // Cloudflare hostname allowlist) must not verify here.
     const captchaHost = String(verifyPayload.hostname || '').replace(/\.+$/, '').toLowerCase();
-    if (!captchaHost || !hostAllowed(captchaHost)) {
+    if (!captchaHost || !isAllowedHost(captchaHost, readEnv)) {
       console.error('contact-submit captcha_hostname_mismatch', verifyResponse.status);
       return json({ ok: false, error: 'Captcha check failed. Please try again.' }, 403);
     }
@@ -158,6 +167,9 @@ export default async (req, context) => {
     message,
   };
 
+  if (remainingMs() < 300) {
+    return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
+  }
   let insertResponse;
   try {
     insertResponse = await fetch(`${supabaseUrl}${INSERT_PATH}`, {
@@ -169,7 +181,7 @@ export default async (req, context) => {
         Prefer: 'return=minimal',
       },
       body: JSON.stringify(row),
-      signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
+      signal: stepSignal(3500),
     });
   } catch (err) {
     console.error('contact-submit insert_failed network', err?.name || 'error');
@@ -187,8 +199,11 @@ export default async (req, context) => {
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
   }
 
-  // Awaited so the runtime does not stop before the email is out; capped by a timeout.
-  await sendContactAlert(row, readEnv);
+  // Awaited so the runtime does not stop before the email is out; capped by remaining budget.
+  const alertBudget = Math.min(2500, remainingMs());
+  if (alertBudget >= 300) {
+    await sendContactAlert(row, readEnv, { timeoutMs: alertBudget });
+  }
 
   return json({ ok: true }, 201);
 };

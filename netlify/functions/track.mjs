@@ -18,11 +18,74 @@
 // 204, so limits are never surfaced to (or probed by) clients.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { isRequestOriginAllowed } from '../lib/originGuard.mjs';
 
 const INSERT_PATH = '/rest/v1/analytics_events';
 const MAX_EVENTS = 20;
 const MAX_BODY_BYTES = 64 * 1024;
+export const MAX_JSONB_BYTES = 950;
 const EVENT_TYPES = new Set(['page_view', 'click', 'custom']);
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
+const PROTECTED_META_KEYS = new Set(['view_id', 'project_id', 'event_id']);
+const META_SHED_ORDER = [
+  'error_stack', 'error_source', 'error_message', 'title', 'file_name',
+  'location', 'network', 'field', 'outcome', 'language', 'method',
+  'link_type', 'error_col', 'error_line', 'error_kind', 'client_ts',
+  'engagement_ms', 'scroll_pct', 'is_new_visitor',
+];
+const utf8Encoder = new TextEncoder();
+const utf8Bytes = (value) => utf8Encoder.encode(String(value ?? '')).length;
+
+/** Conservative estimate of PostgreSQL binary jsonb column size (AUD-032). */
+export function estimateJsonbBytes(obj) {
+  if (!obj || typeof obj !== 'object') return 8;
+  let total = 8;
+  for (const [key, value] of Object.entries(obj)) {
+    total += 8 + utf8Bytes(key);
+    if (typeof value === 'string') total += utf8Bytes(value);
+    else if (typeof value === 'number') total += 16;
+    else if (typeof value === 'boolean' || value === null) total += 4;
+    else total += utf8Bytes(JSON.stringify(value));
+  }
+  return total;
+}
+
+function fitsJsonbBudget(obj) {
+  return estimateJsonbBytes(obj) <= MAX_JSONB_BYTES
+    && utf8Bytes(JSON.stringify(obj)) <= MAX_JSONB_BYTES;
+}
+
+function fitJsonbBudget(obj, field) {
+  if (!obj || typeof obj !== 'object') return;
+  const protectedKeys = field === 'meta' ? PROTECTED_META_KEYS : new Set();
+  while (!fitsJsonbBudget(obj)) {
+    const shrinkable = Object.entries(obj)
+      .filter(([k, v]) => !protectedKeys.has(k) && typeof v === 'string' && v.length > 10)
+      .sort((a, b) => utf8Bytes(b[1]) - utf8Bytes(a[1]));
+    if (!shrinkable.length) break;
+    const [key, value] = shrinkable[0];
+    const nextLen = Math.max(10, Math.floor(value.length / 2));
+    obj[key] = value.slice(0, nextLen).replace(/[\ud800-\udbff]$/, '');
+  }
+  if (fitsJsonbBudget(obj)) return;
+  if (field === 'meta') {
+    for (const key of META_SHED_ORDER) {
+      if (fitsJsonbBudget(obj)) return;
+      if (Object.prototype.hasOwnProperty.call(obj, key)) delete obj[key];
+    }
+  }
+  const remaining = Object.entries(obj)
+    .filter(([k]) => !protectedKeys.has(k))
+    .sort((a, b) => (utf8Bytes(b[0]) + utf8Bytes(JSON.stringify(b[1]))) - (utf8Bytes(a[0]) + utf8Bytes(JSON.stringify(a[1]))));
+  for (const [key] of remaining) {
+    if (fitsJsonbBudget(obj)) return;
+    delete obj[key];
+  }
+}
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -795,14 +858,7 @@ export function sanitizeEvents(payload, geo = {}) {
   }
   for (const row of rows) {
     for (const field of ['utm', 'device', 'element', 'meta']) {
-      while (new TextEncoder().encode(JSON.stringify(row[field])).length > 1000) {
-        const entries = Object.entries(row[field])
-          .filter(([, v]) => typeof v === 'string' && v.length > 10)
-          .sort((a, b) => b[1].length - a[1].length);
-        if (!entries.length) break;
-        const [key, value] = entries[0];
-        row[field][key] = value.slice(0, Math.max(10, Math.floor(value.length / 2))).replace(/[\ud800-\udbff]$/, '');
-      }
+      fitJsonbBudget(row[field], field);
     }
   }
   return rows;
@@ -810,31 +866,18 @@ export function sanitizeEvents(payload, geo = {}) {
 
 export default async (req, context) => {
   if (req.method !== 'POST') {
-    return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+    return new Response(null, { status: 405, headers: { Allow: 'POST', ...SECURITY_HEADERS } });
   }
   if (!/^application\/json\b/i.test(req.headers.get('content-type') || '')) {
-    return new Response(null, { status: 415 });
+    return new Response(null, { status: 415, headers: SECURITY_HEADERS });
   }
   // Browsers always send Origin on POST; reject cross-origin browser
   // posts so other sites cannot inject events into the dashboard.
   // (Non-browser clients can fake it — flood risk is bounded by the
   // rate limit and batch/body caps, not eliminated.) Checked before
   // reading the body so rejected posts cost no parsing.
-  const origin = req.headers.get('origin');
-  if (origin) {
-    try {
-      const originUrl = new URL(origin);
-      const host = originUrl.hostname.replace(/\.+$/, '');
-      const local = host === 'localhost' || host === '127.0.0.1';
-      const extraHosts = (readEnv('ALLOWED_ORIGINS') || readEnv('SITE_ORIGIN')).split(',').map((s) => { try { return new URL(s.trim()).hostname; } catch { return s.trim(); } }).filter(Boolean);
-      if (!['moatazz.site', 'www.moatazz.site', 'localhost', '127.0.0.1', ...extraHosts].includes(host)
-        && !(readEnv('ALLOW_PREVIEW_ORIGINS') === '1' && host.endsWith('.netlify.app'))
-        || (!local && originUrl.protocol !== 'https:')) {
-        return new Response(null, { status: 204 });
-      }
-    } catch {
-      return new Response(null, { status: 204 });
-    }
+  if (!isRequestOriginAllowed(req, readEnv)) {
+    return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
   // Rate limit: 120 requests/min and 600 events/min per IP hash.
   // Excess is dropped with the same silent 204 as success — a 429
@@ -842,11 +885,11 @@ export default async (req, context) => {
   // the collector retry; visitors never see either way.
   const bucketKey = clientIpHash(req.headers, context);
   if (!rateLimiter.allowRequest(bucketKey)) {
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
   const declaredLength = Number(req.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-    return new Response(null, { status: 413 });
+    return new Response(null, { status: 413, headers: SECURITY_HEADERS });
   }
   let payload;
   try {
@@ -861,7 +904,7 @@ export default async (req, context) => {
         bytes += value.byteLength;
         if (bytes > MAX_BODY_BYTES) {
           try { await reader.cancel(); } catch { /* ignore */ }
-          return new Response(null, { status: 413 });
+          return new Response(null, { status: 413, headers: SECURITY_HEADERS });
         }
         text += decoder.decode(value, { stream: true });
       }
@@ -869,28 +912,28 @@ export default async (req, context) => {
     } else {
       text = await req.text();
       if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
-        return new Response(null, { status: 413 });
+        return new Response(null, { status: 413, headers: SECURITY_HEADERS });
       }
     }
     payload = JSON.parse(text);
   } catch {
-    return new Response(null, { status: 400 });
+    return new Response(null, { status: 400, headers: SECURITY_HEADERS });
   }
 
   if (isBotUserAgent(req.headers.get('user-agent') || '')) {
-    return new Response(null, { status: 204 }); // known bots are not visitors (#147)
+    return new Response(null, { status: 204, headers: SECURITY_HEADERS }); // known bots are not visitors (#147)
   }
   const rows = trimErrorRows(
     sanitizeEvents(payload, parseGeo(req.headers, context)), errorRateLimiter, bucketKey,
   );
-  if (!rows.length) return new Response(null, { status: 204 });
+  if (!rows.length) return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   if (!rateLimiter.allowEvents(bucketKey, rows.length)) {
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
 
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !insertKey) return new Response(null, { status: 503 }); // collector retries (#147)
+  if (!supabaseUrl || !insertKey) return new Response(null, { status: 503, headers: SECURITY_HEADERS }); // collector retries (#147)
 
   try {
     const response = await fetch(`${supabaseUrl}${INSERT_PATH}`, {
@@ -909,10 +952,10 @@ export default async (req, context) => {
     // instead of silently undercounting.
     if (!response.ok) {
       console.error(`track: Supabase HTTP ${response.status}`);
-      return new Response(null, { status: 503 }); // surface so collector requeues (#147)
+      return new Response(null, { status: 503, headers: SECURITY_HEADERS }); // surface so collector requeues (#147)
     }
   } catch {
-    return new Response(null, { status: 503 });
+    return new Response(null, { status: 503, headers: SECURITY_HEADERS });
   }
-  return new Response(null, { status: 204 });
+  return new Response(null, { status: 204, headers: SECURITY_HEADERS });
 };

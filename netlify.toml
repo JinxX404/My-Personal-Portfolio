@@ -51,6 +51,24 @@
 # (shouldServeNotFound covers /.netlify/*). A redirect rule for it is
 # invalid -- Netlify rejects paths starting /.netlify and drops the rule.
 
+# Canonical sitemap aliases consolidated from public/_redirects (AUD-023).
+# Multi-slash canonicalization is handled safely as same-origin redirects in
+# netlify/edge-functions/not-found-status.mjs (no protocol-relative //* rule).
+[[redirects]]
+  from = "/ar/sitemap.xml"
+  to = "/sitemap.xml"
+  status = 301
+
+[[redirects]]
+  from = "/SITEMAP.XML"
+  to = "/sitemap.xml"
+  status = 301
+
+[[redirects]]
+  from = "/sitemap.xml/"
+  to = "/sitemap.xml"
+  status = 301
+
 # SPA fallback. Real files, including /assets/*, are served before this rewrite.
 [[redirects]]
   from = "/*"

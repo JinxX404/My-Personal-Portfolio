@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import notFoundStatus from '../../netlify/edge-functions/not-found-status.mjs';
+import notFoundStatus, { clearProjectExistsCache, config as notFoundConfig } from '../../netlify/edge-functions/not-found-status.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -57,17 +58,90 @@ test('unknown pages still get the SPA shell with 404 + noindex', async () => {
   assert.equal(response.headers.get('x-robots-tag'), 'noindex');
 });
 
-test('redirect rules 404 missing asset prefixes before the SPA fallback', async () => {
-  const redirects = await readFile(join(root, 'public/_redirects'), 'utf8');
-  const lines = redirects.trim().split('\n');
-  assert.equal(lines[0], '/cv /.netlify/functions/cv 200', '/cv stays first');
-  for (const prefix of ['/assets/*', '/fonts/*', '/screenshot-slices/*']) {
-    const at = lines.findIndex((line) => line.startsWith(`${prefix} `));
-    assert.ok(at > 0 && lines[at].endsWith(' 404'), `${prefix} 404 rule`);
-    assert.ok(at < lines.findIndex((line) => line.startsWith('/* ')), `${prefix} before SPA fallback`);
+test('redirect rules live in netlify.toml only, public/_redirects removed (AUD-023)', async () => {
+  assert.equal(existsSync(join(root, 'public/_redirects')), false, 'public/_redirects must be removed');
+  const toml = (await readFile(join(root, 'netlify.toml'), 'utf8')).replace(/\r\n/g, '\n');
+  const blocks = [...toml.matchAll(/\[\[redirects\]\]([\s\S]*?)(?=\n\[\[|$)/g)].map((m) => m[1]);
+  const rules = blocks.map((block) => ({
+    from: block.match(/^\s*from\s*=\s*"([^"]+)"/m)?.[1],
+    to: block.match(/^\s*to\s*=\s*"([^"]+)"/m)?.[1],
+    status: Number(block.match(/^\s*status\s*=\s*(\d+)/m)?.[1]),
+  }));
+  const spaIdx = rules.findIndex((r) => r.from === '/*' && r.status === 200);
+  assert.ok(spaIdx > 0, 'SPA fallback stays last');
+  assert.equal(rules[0].from, '/cv');
+  assert.equal(rules[0].to, '/.netlify/functions/cv');
+  assert.equal(rules[0].status, 200);
+  for (const prefix of ['/assets/*', '/fonts/*', '/screenshot-slices/*', '/image-variants/*']) {
+    const idx = rules.findIndex((r) => r.from === prefix && r.status === 404);
+    assert.ok(idx > 0 && idx < spaIdx, `${prefix} 404 rule before SPA fallback`);
   }
-  const toml = await readFile(join(root, 'netlify.toml'), 'utf8');
-  assert.match(toml, /from = "\/assets\/\*"\s*\n\s*to = "\/index\.html"\s*\n\s*status = 404/);
+  for (const alias of ['/ar/sitemap.xml', '/SITEMAP.XML', '/sitemap.xml/']) {
+    const idx = rules.findIndex((r) => r.from === alias && r.to === '/sitemap.xml' && r.status === 301);
+    assert.ok(idx > 0 && idx < spaIdx, `${alias} 301 rule before SPA fallback`);
+  }
+  assert.equal(rules.some((r) => r.from === '//*'), false, 'no protocol-relative //* rule');
+});
+
+test('missing /assets/*.html overwrites immutable cache and sets noindex (AUD-034)', async () => {
+  for (const status of [200, 404]) {
+    const response = await run('/assets/missing.html', shell(status));
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+    assert.match(response.headers.get('content-type'), /text\/html/);
+  }
+  const head = await run('/assets/missing.html', shell(404), 'HEAD');
+  assert.equal(head.status, 404);
+  assert.equal(head.headers.get('cache-control'), 'no-store');
+  assert.equal(head.headers.get('x-robots-tag'), 'noindex');
+  assert.equal(await head.text(), '');
+});
+
+test('multi-slash paths redirect same-origin only, never protocol-relative (AUD-023/AUD-034)', async () => {
+  for (const path of ['//projects', '///evil.com', '//evil.com/path']) {
+    const response = await run(path, shell());
+    assert.equal(response.status, 301, path);
+    const location = response.headers.get('location');
+    assert.ok(location.startsWith('https://moatazz.site/'), `${path} -> ${location}`);
+    assert.doesNotMatch(location, /^\/\//);
+  }
+});
+
+test('projectExists lookup is cached per edge instance for 30s (AUD-034)', async () => {
+  clearProjectExistsCache();
+  const prevNetlify = globalThis.Netlify;
+  const prevFetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.Netlify = {
+      env: { get: (k) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' })[k] || '' },
+    };
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const id = '11111111-1111-4111-8111-111111111111';
+    const first = await run(`/projects/${id}`, shell());
+    const second = await run(`/projects/${id}`, shell());
+    assert.equal(first.status, 404);
+    assert.equal(second.status, 404);
+    assert.equal(calls, 1, 'second lookup served from cache');
+  } finally {
+    globalThis.Netlify = prevNetlify;
+    globalThis.fetch = prevFetch;
+    clearProjectExistsCache();
+  }
+});
+
+test('not-found excludedPath and link-preview published_at / error-init.js (AUD-034)', async () => {
+  assert.ok(notFoundConfig.excludedPath.includes('/error-init.js'));
+  assert.ok(notFoundConfig.excludedPath.includes('/.netlify/functions/cv'));
+  assert.ok(!notFoundConfig.excludedPath.includes('/assets/*'));
+  assert.ok(!notFoundConfig.excludedPath.includes('/.netlify/*'));
+  const lp = await readFile(join(root, 'netlify/edge-functions/link-preview.mjs'), 'utf8');
+  assert.match(lp, /'published_at'/);
+  assert.match(lp, /'\/error-init\.js'/);
 });
 
 test('/index.html stays 200, not a 404 shell (#128/#151)', async () => {

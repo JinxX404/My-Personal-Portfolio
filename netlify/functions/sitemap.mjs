@@ -138,58 +138,65 @@ export async function loadProjectRows(options = {}) {
   return projects;
 }
 
+const BASE_SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
+const SITEMAP_HEADERS = {
+  'content-type': 'application/xml; charset=utf-8',
+  // Crawlers re-read often enough; the CDN keeps Supabase load low.
+  'cache-control': 'public, max-age=0, must-revalidate',
+  'netlify-cdn-cache-control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+  // Function responses bypass netlify.toml [[headers]], so the
+  // security headers are repeated here.
+  'x-frame-options': 'DENY',
+  'content-security-policy': "default-src 'none'; sandbox",
+  ...BASE_SECURITY_HEADERS,
+};
+const utf8Encoder = new TextEncoder();
+
+function buildSitemapResponse(entry, method) {
+  return new Response(method === 'HEAD' ? null : entry.xml, {
+    status: 200,
+    headers: {
+      ...entry.headers,
+      'content-length': String(utf8Encoder.encode(entry.xml).length),
+    },
+  });
+}
+
 let sitemapCache = null;
 export default async (request) => {
   const method = request?.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
-    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD', ...BASE_SECURITY_HEADERS } });
   }
   if (sitemapCache && Date.now() - sitemapCache.at < 5 * 60 * 1000) {
-    return headAware(sitemapCache.response.clone(), method);
+    return buildSitemapResponse(sitemapCache, method);
   }
   const [projects, settingsRows] = await Promise.all([
     loadProjectRows(),
     loadRows(SETTINGS_PATH),
   ]);
-  const response = new Response(buildSitemap(projects, {
-    origin: siteOrigin(),
-    staticLastmod: staticLastmodFor({
-      settingsUpdatedAt: settingsRows[0]?.updated_at,
-      projects,
+  const entry = {
+    xml: buildSitemap(projects, {
+      origin: siteOrigin(),
+      staticLastmod: staticLastmodFor({
+        settingsUpdatedAt: settingsRows[0]?.updated_at,
+        projects,
+      }),
     }),
-  }), {
-    status: 200,
-    headers: {
-      'content-type': 'application/xml; charset=utf-8',
-      // Crawlers re-read often enough; the CDN keeps Supabase load low.
-      'cache-control': 'public, max-age=0, must-revalidate',
-      'netlify-cdn-cache-control': 'public, s-maxage=3600, stale-while-revalidate=86400',
-      // Function responses bypass netlify.toml [[headers]], so the
-      // security headers are repeated here.
-      'x-content-type-options': 'nosniff',
-      'x-frame-options': 'DENY',
-      'referrer-policy': 'strict-origin-when-cross-origin',
-      'strict-transport-security': 'max-age=31536000; includeSubDomains',
-      'content-security-policy': "default-src 'none'; sandbox",
-    },
-  });
+    headers: SITEMAP_HEADERS,
+    at: Date.now(),
+  };
   // Never cache a degraded answer (Supabase down => static pages only)
   // in memory; the next crawler hit should retry the real query.
   if (projects.length > 0 || settingsRows.length > 0) {
-    sitemapCache = { at: Date.now(), response: response.clone() };
+    sitemapCache = entry;
   }
-  return headAware(response, method);
+  return buildSitemapResponse(entry, method);
 };
-
-// HEAD answers with the GET headers (incl. content-length) and no body,
-// instead of relying on the platform to strip it (#149).
-async function headAware(response, method) {
-  if (method !== 'HEAD') return response;
-  const body = await response.text();
-  const headers = new Headers(response.headers);
-  headers.set('content-length', String(new TextEncoder().encode(body).length));
-  return new Response(null, { status: response.status, headers });
-}
 
 // Takes precedence over public/sitemap.xml, which stays as the offline fallback.
 export const config = {

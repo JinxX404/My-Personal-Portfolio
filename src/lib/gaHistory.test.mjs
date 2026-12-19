@@ -12,7 +12,9 @@ import {
   reportRows,
   signAssertion,
   summarizeGaReports,
+  verifyAdmin,
 } from '../../netlify/functions/ga-history.mjs';
+import { createHandler as createSearchConsoleHandler } from '../../netlify/functions/search-console.mjs';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PRIVATE_PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -204,9 +206,9 @@ test('handler returns configured:false without service account env', async () =>
 
 test('handler fetches GA reports, falls back on method dimension, caches 1h', async () => {
   const { fetchImpl, calls } = makeFetch({ eventsFails: true });
-  let clock = 1700000000000;
+  let clock = Date.parse('2026-12-15T12:00:00Z');
   const handler = createHandler({
-    fetchImpl, env: envOf(), now: () => clock, cache: new Map(),
+    fetchImpl, env: envOf(), now: () => clock, cache: new Map(), authHits: new Map(),
   });
   const token = fakeJwt({ aal: 'aal2' });
   const first = await handler(request(token));
@@ -266,4 +268,125 @@ test('diagnoseServiceAccount returns reason enum only, no content', () => {
   assert.equal(bad.firstChar, 'brace');
   assert.equal(bad.lastChar, 'brace');
   assert.deepEqual(Object.keys(bad).sort(), ['firstChar', 'lastChar', 'lengthBucket', 'reason']);
+});
+
+test('AUD-026: verifyAdmin rate limits rotating invalid Bearer tokens per IP before hitting auth/v1/user', async () => {
+  let authCalls = 0;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/auth/v1/user')) {
+      authCalls += 1;
+      return jsonRes(401, {});
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  const authHits = new Map();
+  for (let i = 0; i < 20; i += 1) {
+    const r = await verifyAdmin({
+      fetchImpl,
+      supabaseUrl: 'https://proj.supabase.co',
+      anonKey: 'anon',
+      token: `invalid-token-${i}`,
+      ip: '198.51.100.42',
+      now: () => 1_700_000_000_000,
+      authHits,
+    });
+    assert.equal(r.status, 401);
+  }
+  assert.equal(authCalls, 20);
+  const blocked = await verifyAdmin({
+    fetchImpl,
+    supabaseUrl: 'https://proj.supabase.co',
+    anonKey: 'anon',
+    token: 'invalid-token-999',
+    ip: '198.51.100.42',
+    now: () => 1_700_000_000_000,
+    authHits,
+  });
+  assert.equal(blocked.status, 429);
+  assert.ok(blocked.retryAfterSeconds >= 1);
+  assert.equal(authCalls, 20, 'no extra Supabase Auth call once IP is rate-limited');
+});
+
+test('AUD-026: search-console enforces 60s refresh cooldown, inFlight dedupe, and MAX_STALE_MS cap', async () => {
+  let clock = Date.parse('2026-12-15T12:00:00Z');
+  let gscCalls = 0;
+  let shouldFail = false;
+  let releasePending;
+  const gate = new Promise((resolve) => { releasePending = resolve; });
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes('/auth/v1/user')) return jsonRes(200, { id: 'u1', factors: [] });
+    if (href.includes('/rpc/is_admin')) return jsonRes(200, true);
+    if (href.includes('oauth2.googleapis.com')) return jsonRes(200, { access_token: 'tok' });
+    if (href.includes('searchAnalytics/query')) {
+      gscCalls += 1;
+      if (gscCalls === 1) await gate;
+      if (shouldFail) throw new Error('network down');
+      return jsonRes(200, { rows: [{ keys: ['moataz'], clicks: 1, impressions: 10, ctr: 0.1, position: 2 }] });
+    }
+    throw new Error(`unexpected ${href}`);
+  };
+  const handler = createSearchConsoleHandler({
+    fetchImpl,
+    env: envOf({
+      GSC_OAUTH_CLIENT_ID: 'cid',
+      GSC_OAUTH_CLIENT_SECRET: 'sec',
+      GSC_OAUTH_REFRESH_TOKEN: 'ref',
+    }),
+    now: () => clock,
+    cache: new Map(),
+    authHits: new Map(),
+  });
+  const makeReq = (suffix = '') => new Request(`https://moatazz.site/.netlify/functions/search-console${suffix}`, {
+    headers: { Authorization: `Bearer ${fakeJwt({ aal: 'aal2' })}` },
+  });
+  const p1 = handler(makeReq(), { ip: '198.51.100.1' });
+  const p2 = handler(makeReq(), { ip: '198.51.100.2' });
+  releasePending();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(gscCalls, 1, 'concurrent callers deduplicated via inFlight');
+  assert.equal(r1.headers.get('x-content-type-options'), 'nosniff');
+
+  // Inside 60s cooldown: ?refresh=1 still serves cache.
+  clock += 30_000;
+  await handler(makeReq('?refresh=1'), { ip: '198.51.100.3' });
+  assert.equal(gscCalls, 1);
+
+  // Past 60s cooldown: ?refresh=1 refetches.
+  clock += 31_000;
+  await handler(makeReq('?refresh=1'), { ip: '198.51.100.3' });
+  assert.equal(gscCalls, 2);
+
+  // Within MAX_STALE_MS: upstream failure returns stale cache.
+  shouldFail = true;
+  clock += 7 * 60 * 60 * 1000;
+  const staleRes = await (await handler(makeReq(), { ip: '198.51.100.3' })).json();
+  assert.equal(staleRes.connected, true);
+  assert.equal(staleRes.stale, true);
+
+  // Past MAX_STALE_MS (24h): do not return stale cache.
+  clock += 20 * 60 * 60 * 1000;
+  const expiredRes = await (await handler(makeReq(), { ip: '198.51.100.3' })).json();
+  assert.equal(expiredRes.connected, false);
+  assert.equal(expiredRes.reason, 'api_error');
+});
+
+test('AUD-056/AUD-030: ga-history passes injected now() to summarizeGaReports and returns security headers', async () => {
+  const clock = Date.parse('2026-06-15T12:00:00Z');
+  const handler = createHandler({
+    fetchImpl: makeFetch().fetchImpl,
+    env: envOf(),
+    now: () => clock,
+    cache: new Map(),
+    authHits: new Map(),
+  });
+  const res = await handler(request(fakeJwt({ aal: 'aal2' })), { ip: '198.51.100.9' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.match(res.headers.get('strict-transport-security'), /includeSubDomains/);
+  const body = await res.json();
+  assert.equal(body.daily.at(-1).date, '2026-06-15');
 });

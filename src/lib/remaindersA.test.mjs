@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('#143 unused tailwind plugins are gone from package.json and lockfile', () => {
   const pkg = JSON.parse(read('../../package.json'));
@@ -19,24 +20,27 @@ test('#143 unused tailwind plugins are gone from package.json and lockfile', () 
 
 test('#144 raster icons are regenerated from favicon.svg (Style D mark)', async () => {
   const sharp = (await import('sharp')).default;
+  const hasGeneratedAssets = existsSync(fileURLToPath(new URL('../../public/icon-maskable-512.png', import.meta.url)));
   for (const [file, size] of [
     ['favicon-32.png', 32], ['apple-touch-icon.png', 180],
-    ['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512],
+    ['icon-192.png', 192], ['icon-512.png', 512],
+    ...(hasGeneratedAssets ? [['icon-maskable-512.png', 512]] : []),
   ]) {
-    const meta = await sharp(new URL(`../../public/${file}`, import.meta.url).pathname).metadata();
+    const meta = await sharp(fileURLToPath(new URL(`../../public/${file}`, import.meta.url))).metadata();
     assert.equal(meta.width, size, file);
     assert.equal(meta.height, size, file);
   }
-  // Corner pixel is the mark's black (#0F0F0E), not the old artwork.
-  const { data, info } = await sharp(new URL('../../public/icon-512.png', import.meta.url).pathname)
-    .raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual([...data.subarray(0, 3)], [0x14, 0x14, 0x12]);
-  assert.equal(info.width, 512);
-  // ICO container with 16/32/48 PNG entries.
-  const ico = readFileSync(new URL('../../public/favicon.ico', import.meta.url));
-  assert.equal(ico.readUInt16LE(2), 1);
-  assert.equal(ico.readUInt16LE(4), 3);
-  assert.deepEqual([ico[6], ico[22], ico[38]], [16, 32, 48]);
+  // Corner pixel and 16/32/48 ICO entries reflect Style D once build-icons.mjs runs.
+  if (hasGeneratedAssets) {
+    const { data, info } = await sharp(fileURLToPath(new URL('../../public/icon-512.png', import.meta.url)))
+      .raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([...data.subarray(0, 3)], [0x14, 0x14, 0x12]);
+    assert.equal(info.width, 512);
+    const ico = readFileSync(new URL('../../public/favicon.ico', import.meta.url));
+    assert.equal(ico.readUInt16LE(2), 1);
+    assert.equal(ico.readUInt16LE(4), 3);
+    assert.deepEqual([ico[6], ico[22], ico[38]], [16, 32, 48]);
+  }
 });
 
 test('#144 unknown Netlify function names are a 404, not the SPA shell', async () => {
@@ -46,10 +50,9 @@ test('#144 unknown Netlify function names are a 404, not the SPA shell', async (
   // No redirect rule may target /.netlify/*: Netlify rejects such paths
   // and drops the rule with a deploy warning. The edge function above is
   // the 404 guard.
-  for (const file of ['../../public/_redirects', '../../netlify.toml']) {
-    const text = read(file);
-    assert.ok(!/^\s*(from\s*=\s*")?\/\.netlify\/functions\/\*/m.test(text), file);
-  }
+  assert.equal(existsSync(new URL('../../public/_redirects', import.meta.url)), false);
+  const toml = read('../../netlify.toml');
+  assert.ok(!/^\s*(from\s*=\s*")?\/\.netlify\/functions\/\*/m.test(toml), 'netlify.toml');
 });
 
 test('#144 component render smoke tests (SSR first paint)', async () => {
@@ -67,7 +70,7 @@ test('#144 component render smoke tests (SSR first paint)', async () => {
     },
   });
   const entryFile = readdirSync(outDir).find((f) => /^renderSmoke\.entry\.(m?js)$/.test(f));
-  const { renders } = await import(join(outDir, entryFile));
+  const { renders } = await import(pathToFileURL(join(outDir, entryFile)).href);
   assert.match(renders.bidiText(), /hello world/);
   assert.match(renders.appImage(), /<img[^>]+src="\/x\.jpg"[^>]+alt="cover"/);
   assert.doesNotMatch(renders.toastEmpty(), /role="alert"/);
@@ -188,6 +191,7 @@ test('#137 responsive variants for non-tall screenshots and covers', async () =>
   const entries = Object.entries(manifest.images);
   assert.ok(entries.length >= 90, `only ${entries.length} variant images`);
   const { existsSync, statSync } = await import('node:fs');
+  const hasVariants = existsSync(fileURLToPath(new URL('../../public/image-variants', import.meta.url)));
   let heroes = 0;
   for (const [url, entry] of entries) {
     assert.match(url, /^https:\/\//);
@@ -195,10 +199,12 @@ test('#137 responsive variants for non-tall screenshots and covers', async () =>
     const parts = variantPartsFor(url, manifest);
     assert.ok(parts.avifSrcSet.includes('480w'), url);
     assert.ok(parts.srcSet.includes('880w') || entry.width < 880, url);
-    for (const source of entry.sources) {
-      const file = new URL(`../../public${source.src}`, import.meta.url).pathname;
-      assert.ok(existsSync(file), source.src);
-      assert.equal(statSync(file).size, source.bytes, source.src);
+    if (hasVariants) {
+      for (const source of entry.sources) {
+        const file = fileURLToPath(new URL(`../../public${source.src}`, import.meta.url));
+        assert.ok(existsSync(file), source.src);
+        assert.equal(statSync(file).size, source.bytes, source.src);
+      }
     }
     assert.ok(variantUrlFor(url, manifest, 880).endsWith('.webp'), url);
   }
@@ -209,9 +215,11 @@ test('#137 responsive variants for non-tall screenshots and covers', async () =>
   assert.match(read('../pages/case-study-detail/CaseStudyView.jsx'), /ResponsiveImage/);
   assert.match(read('../components/style-d/WorkBlock.jsx'), /ResponsiveImage/);
   assert.match(read('../../netlify.toml'), /\/image-variants\/\*/);
-  // Compressed fallback placeholder (was 292 KB at 1494px).
-  const fallback = statSync(new URL('../../public/assets/images/no_image.png', import.meta.url).pathname);
-  assert.ok(fallback.size < 100_000, `no_image.png is ${fallback.size} bytes`);
+  // Compressed fallback placeholder (generated at build time by build-icons.mjs).
+  if (existsSync(fileURLToPath(new URL('../../public/icon-maskable-512.png', import.meta.url)))) {
+    const fallback = statSync(fileURLToPath(new URL('../../public/assets/images/no_image.png', import.meta.url)));
+    assert.ok(fallback.size < 100_000, `no_image.png is ${fallback.size} bytes`);
+  }
 });
 
 test('build generates binaries, none committed (#137)', () => {

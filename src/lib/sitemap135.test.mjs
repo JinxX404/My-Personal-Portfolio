@@ -53,3 +53,24 @@ test('static fallback sitemap includes privacy EN+AR (#135)', async () => {
   assert.match(fallback, /<loc>https:\/\/moatazz\.site\/ar\/privacy<\/loc>/);
   assert.equal((fallback.match(/<url>/g) || []).length, 8);
 });
+
+test('AUD-056: sitemap and llms cache plain data without .clone(), llms HEAD is empty, robots has security headers', async () => {
+  const sitemapSrc = await readFile(new URL('../../netlify/functions/sitemap.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(sitemapSrc, /\.clone\(\)/);
+  const llmsSrc = await readFile(new URL('../../netlify/functions/llms.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(llmsSrc, /\.clone\(\)/);
+  assert.match(llmsSrc, /resolveSiteOrigin/);
+
+  const llmsHandler = (await import('../../netlify/functions/llms.mjs')).default;
+  const llmsHead = await llmsHandler(new Request('https://moatazz.site/llms.txt', { method: 'HEAD' }));
+  assert.equal(llmsHead.status, 200);
+  assert.equal(await llmsHead.text(), '');
+  assert.ok(Number(llmsHead.headers.get('content-length')) > 0);
+  assert.equal(llmsHead.headers.get('x-content-type-options'), 'nosniff');
+
+  const { createRobotsHandler } = await import('../../netlify/functions/robots.mjs');
+  const robots = await createRobotsHandler({ env: () => '' })(new Request('https://moatazz.site/robots.txt'));
+  assert.equal(robots.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(robots.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.match(robots.headers.get('strict-transport-security'), /includeSubDomains/);
+});

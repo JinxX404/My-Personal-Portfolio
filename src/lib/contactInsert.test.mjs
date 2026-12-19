@@ -46,4 +46,38 @@ test('contact-submit refuses to insert without the service role key', async () =
   }), { ip: '203.0.113.1' });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).code, 'captcha_not_configured');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.match(response.headers.get('strict-transport-security'), /includeSubDomains/);
+});
+
+test('AUD-027/AUD-056: contact-submit enforces production localhost block, cross-site check, and UTF-8 body cap', async () => {
+  const prevNetlify = globalThis.Netlify;
+  try {
+    globalThis.Netlify = {
+      env: { get: (k) => ({ CONTEXT: 'production' })[k] || '' },
+    };
+    const localProd = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://localhost:5173' },
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'Hello' }),
+    }), { ip: '203.0.113.2' });
+    assert.equal(localProd.status, 403);
+
+    const crossSite = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://moatazz.site', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'Hello' }),
+    }), { ip: '203.0.113.3' });
+    assert.equal(crossSite.status, 403);
+
+    const bigUtf8 = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' },
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'ع'.repeat(17000) }),
+    }), { ip: '203.0.113.4' });
+    assert.equal(bigUtf8.status, 413);
+  } finally {
+    globalThis.Netlify = prevNetlify;
+  }
 });
