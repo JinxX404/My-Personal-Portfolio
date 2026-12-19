@@ -74,7 +74,7 @@ export const translateTerm = (value, lang) =>
 export const PROFILE_SPEC = {
   fields: [
     'full_name', 'title', 'tagline', 'bio', 'location',
-    'intro', 'hero_bio', 'experience_label', 'experience_detail', 'training', 'contact_headline',
+    'intro', 'hero_bio', 'experience_label', 'experience_detail', 'contact_headline',
   ],
 };
 export const SITE_SPEC = { fields: ['site_title', 'site_description'] };
@@ -85,8 +85,6 @@ export const CAREER_SPEC = {
     timeline: ['year', 'title', 'company', 'description'],
   },
 };
-export const SKILL_CATEGORY_SPEC = { fields: ['title'] };
-export const SKILL_SPEC = { fields: ['name'] };
 
 /** Database columns added by migration 008 (scalar `_ar` columns only). */
 export const AR_COLUMNS = {

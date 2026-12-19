@@ -146,6 +146,7 @@ export const messages = {
     "availability.closed": "Not taking new projects",
     "project.untitled": "Untitled project",
     "project.techStack": "Tech stack",
+    "project.tags": "Tags",
     "project.liveDemo": "Live demo",
     // projects
     // caseStudy
@@ -329,6 +330,7 @@ export const messages = {
     "availability.closed": "لا أستقبل مشاريع جديدة حاليًا",
     "project.untitled": "مشروع بلا عنوان",
     "project.techStack": "التقنيات المستخدمة",
+    "project.tags": "الوسوم",
     "project.liveDemo": "عرض مباشر",
     // projects
     // caseStudy

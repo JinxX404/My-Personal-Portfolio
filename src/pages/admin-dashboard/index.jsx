@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { listMessages, MESSAGES_CHANGED_EVENT } from 'services/messagesService';
-import { useSkills } from 'context/SkillsContext';
 import { fetchAllServices } from 'services/servicesService';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
 import { formatAdminDay } from 'lib/adminTime.mjs';
@@ -23,7 +22,6 @@ const STATUS_LABELS = {
 const AdminDashboard = () => {
   const { projects, loading: projectsLoading } = useProjects();
   const { profile, careerData, settings, isReady: settingsReady } = usePortfolioSettings();
-  const { skillCategories, loading: skillsLoading } = useSkills();
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [services, setServices] = useState([]);
@@ -72,8 +70,8 @@ const AdminDashboard = () => {
   }), [projects, messages, services]);
 
   const arMissingCount = useMemo(
-    () => arabicGaps({ projects, settings, skillCategories, services }).length,
-    [projects, settings, skillCategories, services]
+    () => arabicGaps({ projects, settings, services }).length,
+    [projects, settings, services]
   );
 
   // Project edits and incoming messages in one timeline, newest first.
@@ -101,7 +99,7 @@ const AdminDashboard = () => {
   }, [projects, messages]);
 
   const loadingValue = (value, isLoading) => (isLoading ? '…' : value);
-  const arLoading = projectsLoading || servicesLoading || skillsLoading || !settingsReady;
+  const arLoading = projectsLoading || servicesLoading || !settingsReady;
 
   return (
     <div>
@@ -165,7 +163,6 @@ const AdminDashboard = () => {
           <ArabicChecklist
             projects={projects}
             settings={settings}
-            skillCategories={skillCategories}
             services={services}
           />
         </div>

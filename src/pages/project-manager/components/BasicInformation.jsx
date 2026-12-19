@@ -83,6 +83,7 @@ const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
               <option key={type} value={type}>{type}</option>
             ))}
           </select>
+          <p className="text-xs mt-2">Used by the public filters on /projects.</p>
         </div>
 
         <div className="grid grid-cols-2 gap-4">

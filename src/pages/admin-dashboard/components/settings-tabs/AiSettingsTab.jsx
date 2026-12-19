@@ -47,6 +47,9 @@ const AiSettingsTab = () => {
         skills, profile and timeline. Rebuild it after editing content so the chat
         uses the latest version. It takes under a minute.
       </p>
+      <p>
+        The chat provider, model, keys and daily limit are configured in Netlify. This tab only rebuilds the content index.
+      </p>
       <p role="status" style={{ color: freshness?.stale ? 'var(--a-warn, inherit)' : 'inherit' }}>
         {freshness ? freshness.message : 'Checking when the index was last rebuilt…'}
       </p>

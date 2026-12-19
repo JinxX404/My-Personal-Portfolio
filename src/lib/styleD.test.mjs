@@ -49,7 +49,6 @@ import {
   yearPieces,
   stackPositions,
   timelineKind,
-  trainingLabel,
 } from './styleD.mjs';
 
 test('job title casing is the same fallback in both languages', () => {
@@ -168,9 +167,8 @@ test('contact rows omit empty phone and WhatsApp and never invent a number', () 
   assert.deepEqual(side.map((row) => row.key), ['github', 'linkedin', 'email']);
 });
 
-test('project titles and training names stay on the English field', () => {
+test('localized project titles and education timeline entries', () => {
   assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }), 'Mostashar'); assert.equal(projectTitle({ title: 'Mostashar', title_ar: 'مستشار' }, 'ar'), 'مستشار');
-  assert.equal(trainingLabel({ training: 'ITI, 2026', training_ar: 'معهد' }), 'ITI, 2026');
   assert.equal(timelineKind({ title: 'Professional Web Development Track', company: 'Information Technology Institute (ITI)' }), 'education');
   assert.equal(timelineKind({ kind: 'experience', title: 'ITI' }), 'experience');
   assert.equal(splitDisplayName('Moataz Mohammed').rest, 'Mohammed');
@@ -703,4 +701,17 @@ test('AUD-040 / AUD-041 / AUD-053 WorkBlock, InfoBlocks, and CaseStudyView behav
   assert.match(view, /<BidiText text=\{caseStudy\.subtitle\} \/>/);
   assert.match(view, /<BidiText text=\{value\} \/>/);
   assert.match(view, /projectTitle\(caseStudy, lang\)/);
+});
+
+test('configured contact email and extra profiles reach both public link lists', () => {
+  const social = {
+    email: 'mailto:public@example.org', upwork: 'https://upwork.com/example',
+    bad: 'javascript:void(0)', coding: 'https://www.leetcode.com/example',
+  };
+  for (const list of [contactRows, sideLinks]) {
+    const rows = list({ email: 'fallback@example.org' }, social, { email: 'Email' });
+    assert.equal(rows.length, 2);
+    assert.equal(rows.find((row) => row.key === 'email').href, 'mailto:public@example.org');
+    assert.equal(rows.find((row) => row.key === 'social:upwork').href, social.upwork);
+  }
 });

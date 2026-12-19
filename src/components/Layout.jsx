@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
@@ -6,6 +6,7 @@ import { ContactProvider } from 'components/style-d/ContactPanel';
 import RagChat from 'components/style-d/RagChat';
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
+import { useSkills } from 'context/SkillsContext';
 import { useI18n } from 'i18n/I18nContext';
 import { stripLanguage } from 'i18n/paths.mjs';
 import {
@@ -18,6 +19,7 @@ import {
   formatPageTitle,
   matchesRoutePrefix,
   personJsonLd,
+  publicKeywords,
   isAnalyticsExcludedPath,
   resolveRouteMeta,
 } from 'lib/pageMeta';
@@ -44,6 +46,7 @@ const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 const Layout = ({ children }) => {
   const location = useLocation();
   const { siteSettings, seoSettings, profile, socialLinks, careerData, error: settingsError, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
+  const { skillCategories } = useSkills();
   const pageMeta = usePageMetaOverride();
   const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
@@ -181,7 +184,7 @@ const Layout = ({ children }) => {
           script.remove();
           // Retry on a timer with capped backoff (#147) instead of
           // waiting for the next route change; loadTag re-checks the
-          // consent/route gate, so a retry after revocation or on an
+          // settings/route gate, so a retry after the gate closes or on an
           // admin route defers instead of loading.
           const attempt = (window.__portfolioGaLoadAttempts || 0) + 1;
           window.__portfolioGaLoadAttempts = attempt;
@@ -221,7 +224,7 @@ const Layout = ({ children }) => {
       } else {
         if (typeof window.gtag === 'function'
           && gaConsentRef.current !== `granted:${gaId}`) {
-          // Re-grant after revocation: tag already loaded, just reopen it.
+          // Re-enable after a route or settings gate change.
           window.gtag('consent', 'update', { analytics_storage: 'granted' });
           gaConsentRef.current = `granted:${gaId}`;
         }
@@ -242,7 +245,7 @@ const Layout = ({ children }) => {
       }
     } else {
       // Pending view flushed by startCollector, or already confirmed
-      // before a revoke/re-grant cycle on this same route.
+      // before the gate closed and reopened on this same route.
       collectedRef.current = { route, confirmed: true };
     }
     // siteTitle is read from the route-change render; it is not a dep, or
@@ -310,11 +313,16 @@ const Layout = ({ children }) => {
   const pageUrl = canonicalUrl(location.pathname);
   const twitterHandle = seoSettings?.twitter_handle || '';
   const googleVerification = seoSettings?.google_site_verification || '';
+  const keywords = publicKeywords(siteSettings?.site_keywords);
   const noindex = Boolean(routeMeta.noindex || pageMeta?.override?.noindex);
   const alternates = noindex ? [] : alternateUrls(location.pathname);
   const isHome = stripLanguage(location.pathname) === '/';
+  const publicSkills = useMemo(
+    () => Object.values(skillCategories || {}).flatMap((category) => category?.skills || []),
+    [skillCategories],
+  );
   const structuredData = pageMeta?.override?.jsonLd
-    || (isHome ? JSON.stringify(personJsonLd(profile, socialLinks, { lang, careerData, skills: siteSettings?.stack_map?.nodes })) : '');
+    || (isHome ? JSON.stringify(personJsonLd(profile, socialLinks, { lang, careerData, skills: publicSkills })) : '');
   const isArticle = pageMeta?.override?.type === 'article';
   let articlePublishedTime = '';
   let articleAuthor = '';
@@ -337,6 +345,7 @@ const Layout = ({ children }) => {
       <Helmet>
         <title>{siteTitle}</title>
         <meta name="description" content={siteDescription} />
+        {keywords && <meta name="keywords" content={keywords} />}
         <meta property="og:title" content={siteTitle} />
         <meta property="og:description" content={siteDescription} />
         <meta property="og:type" content={pageMeta?.override?.type || 'website'} />

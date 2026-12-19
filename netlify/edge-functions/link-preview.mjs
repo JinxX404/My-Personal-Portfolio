@@ -57,8 +57,14 @@ async function cached(key, load) {
 
 const loadSettings = () =>
   cached('settings', async () => {
-    const result = await rest('portfolio_settings?select=profile,site_settings,seo_settings,social_links&order=updated_at.desc&limit=1');
+    const result = await rest('portfolio_settings?select=profile,site_settings,seo_settings,social_links,career_data&order=updated_at.desc&limit=1');
     return result.ok ? result.rows[0] || null : undefined;
+  });
+
+const loadSkills = () =>
+  cached('skills', async () => {
+    const result = await rest('skills?select=name,name_ar,order_index&order=order_index.asc');
+    return result.ok ? result.rows : undefined;
   });
 
 // Share image columns come with migration 010; before it, ask without them.
@@ -107,14 +113,15 @@ export default async (request, context) => {
     const url = new URL(request.url);
     const projectId = projectIdFromPath(url.pathname);
     const isHome = stripLanguage(url.pathname) === '/';
-    const [settings, project, projects] = await Promise.all([
+    const [settings, project, projects, skills] = await Promise.all([
       loadSettings(),
       projectId ? loadProject(projectId) : Promise.resolve(undefined),
       isHome ? loadProjects() : Promise.resolve([]),
+      isHome ? loadSkills() : Promise.resolve([]),
     ]);
 
     html = await response.text();
-    const out = injectHead(html, buildPreview({ pathname: url.pathname, settings, project, projects }));
+    const out = injectHead(html, buildPreview({ pathname: url.pathname, settings, project, projects, skills }));
     const headers = new Headers(response.headers);
     headers.delete('content-length');
     headers.delete('etag');

@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Icon from 'components/AppIcon';
-import BilingualField, { ArabicMissingBadge } from 'components/admin/BilingualField';
-import { missingArabic, SKILL_CATEGORY_SPEC } from '../../../i18n/content.mjs';
+import BilingualField from 'components/admin/BilingualField';
 import {
   AdminEmpty,
   ConfirmSheet,
@@ -480,7 +479,6 @@ const SkillsManager = () => {
         <div className="space-y-6">
           {categoryEntries.map(([key, category], catIdx) => {
             const skills = category.skills || [];
-            const missingCatAr = missingArabic(category, SKILL_CATEGORY_SPEC).length > 0;
             return (
               <section key={key} className="a-panel">
                 <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b" style={{ borderColor: 'var(--line)' }}>
@@ -493,7 +491,6 @@ const SkillsManager = () => {
                           {category.title_ar}
                         </span>
                       )}
-                      {missingCatAr && <ArabicMissingBadge />}
                     </div>
                     <p className="a-mono mt-1">
                       KEY: {key} · {skills.length} SKILL{skills.length === 1 ? '' : 'S'}
@@ -639,6 +636,9 @@ const SkillsManager = () => {
             placeholder="e.g., Frontend Development"
             placeholderAr="تطوير الواجهات الأمامية"
           />
+          <p className="text-xs mt-2" style={{ color: 'var(--mute)' }}>
+            Arabic titles are saved for admin reference. Public skill categories stay in English.
+          </p>
         </div>
       </Sheet>
 
@@ -688,6 +688,9 @@ const SkillsManager = () => {
             placeholder="e.g., React, PostgreSQL, Docker"
             placeholderAr="مثال: React (اختياري بالعربية)"
           />
+          <p className="text-xs" style={{ color: 'var(--mute)' }}>
+            Arabic names are saved for admin reference. Public technology names stay in English.
+          </p>
         </div>
       </Sheet>
 

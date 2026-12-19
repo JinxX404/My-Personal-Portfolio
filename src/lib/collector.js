@@ -1,37 +1,36 @@
 // Own analytics collector (issue #91, phase 1): every page view and every
 // click on links/buttons, batched to /.netlify/functions/track and stored
 // in Supabase analytics_events for the admin dashboard. Runs alongside GA,
-// under exactly the same gates (consent switch + excluded admin/login
-// paths, enforced by the caller in Layout.jsx).
+// under the settings-readiness gate and away from excluded admin/login
+// paths, enforced by the caller in Layout.jsx.
 //
 // No personal data: no IP is sent, mailto:/tel: hrefs are reduced to the
 // scheme, element text is trimmed and email/phone-looking values dropped
 // again server-side. Never blocks navigation; every failure is silent.
 //
-// Lifecycle (consent revocation + early queue):
+// Lifecycle (settings readiness + early queue):
 //   idle     — nothing prepared yet; direct collect* calls queue pending.
-//   pending  — prepareCollector() ran before settings/consent are known.
+//   pending  — prepareCollector() ran before settings are known.
 //              Listeners capture page views, clicks, custom events, scroll
 //              depth and engagement into an in-memory queue (cap 50).
 //              NOTHING is sent and no visitor/session id is written to
 //              storage in this state, so dropping the queue leaves no
-//              trace of the pre-consent activity.
+//              trace of the queued activity.
 //   active   — startCollector() ran (gate passed): pending events are
 //              materialised with identity and flushed, new events batch
 //              and flush on a timer / hide / pagehide.
-//   disabled — setCollectorEnabled(false)/stopCollector() (consent
-//              revoked or denied, settings unknown): both queues are
+//   disabled — setCollectorEnabled(false)/stopCollector() (settings
+//              unknown or an excluded route): both queues are
 //              dropped, listeners and collect* become no-ops. Re-enabling
 //              resumes capture for the current route without re-counting
 //              its page view; scroll/engagement accrued before the
-//              revocation is discarded, not carried over.
+//              gate was disabled is discarded, not carried over.
 //
 // JS error reporting (issue #141): window 'error' + 'unhandledrejection'
 // are recorded as custom js_error events on this same collector — no
 // third-party error service. Same gates as everything else: captured
-// into the pending queue before consent/settings are known, dropped
-// with it if the gate fails, never on admin/login paths, and cleared
-// on revocation. public/error-init.js queues errors that fire before
+// into the pending queue before settings are known, dropped if the gate
+// fails, never on admin/login paths. public/error-init.js queues errors that fire before
 // this module loads (in memory only, capped); prepareCollector drains
 // that queue through the same path. Message/stack/source are stripped
 // of emails, phone numbers, URL query strings and secret-shaped
@@ -827,8 +826,8 @@ export function endPageEngagement() {
  * it, emitting the previous page's engagement segment first. Before
  * the gate passes the view is queued pending; while disabled it is a
  * no-op. A duplicate call for the route already being tracked is a
- * no-op, so consent/settings effect re-runs cannot double-count.
- * Caller enforces consent gates; excluded paths are dropped here too
+ * no-op, so settings effect re-runs cannot double-count.
+ * Caller enforces the readiness gate; excluded paths are dropped here too
  * once prepare/start has supplied the predicate.
  */
 export function collectPageView(path, title) {
@@ -985,12 +984,12 @@ function installListeners() {
 }
 
 /**
- * Arm capture before settings/consent are known: listeners go on and
+ * Arm capture before settings are known: listeners go on and
  * events queue in memory (pending), nothing is sent and no identity is
  * stored. Layout calls this on mount, then startCollector() if the
  * gate passes or dropPendingCollector() + setCollectorEnabled(false)
  * if it does not. No-op while disabled — preparing must never undo a
- * revocation. Returns the current mode.
+ * route changes. Returns the current mode.
  */
 export function prepareCollector(isExcludedPath) {
   if (typeof window === 'undefined') return mode;
@@ -1042,7 +1041,7 @@ export function startCollector(isExcludedPath) {
 }
 
 /**
- * Consent revocation/grant switch. Disabling drops both queues,
+ * Settings/route gate switch. Disabling drops both queues,
  * discards scroll/engagement accrued so far, and makes listeners and
  * collect* no-ops; the current route is remembered so re-enabling on
  * it resumes timing without a second page view. Enabling is exactly
@@ -1051,7 +1050,7 @@ export function startCollector(isExcludedPath) {
 export function setCollectorEnabled(enabled) {
   if (enabled) return startCollector();
   collectorGeneration += 1; // invalidate in-flight batches
-  clearEarlyErrors(); // raw pre-load errors leave no trace on revocation
+  clearEarlyErrors(); // raw pre-load errors leave no trace after a gate closes
   pendingSentryQueue = [];
   if (mode === 'disabled') return mode;
   if (pageState) {
@@ -1061,7 +1060,7 @@ export function setCollectorEnabled(enabled) {
     suspendedPage = { routeKey: pageState.routeKey, path: pageState.path, viewId: pageState.viewId, maxScrollPct: pageState.maxScrollPct, firedMilestones: [...pageState.firedMilestones].filter((m) => !droppedMilestones.has(m)), lastEmittedScrollPct: pageState.lastEmittedScrollPct };
   }
   pageState = null;
-  // A flagged first view dropped unsent by revocation must not turn
+  // A flagged first view dropped unsent when the gate closes must not turn
   // this visitor into a "returning" one: restore the flag.
   if (newVisitorFlagInQueue || queue.some((e) => e.meta?.is_new_visitor) || inFlightBatches.some((b) => b.some((e) => e.meta?.is_new_visitor))) {
     newVisitorFlagPending = true;
@@ -1084,10 +1083,9 @@ export function stopCollector() {
 }
 
 /**
- * Discard events captured before the gate passed (consent denied or
- * still unchosen once settings are known, settings failed). In
+ * Discard events captured before the gate passed (settings failed). In
  * pending/idle mode the in-progress page tracking goes with them, so
- * a later grant starts the current page cleanly. Active events are
+ * a later settings read starts the current page cleanly. Active events are
  * untouched. Returns how many pending events were dropped.
  */
 export function dropPendingCollector() {
@@ -1155,7 +1153,7 @@ const isNoiseError = (message, stack, source) => (
 
 /**
  * Record one JS error as a custom js_error event (#141). Goes through
- * the same record() path as page views/clicks, so consent gating is
+ * the same record() path as page views/clicks, so settings gating is
  * identical: pending in memory before the gate passes, dropped while
  * disabled or on an excluded admin/login path (checked against the
  * path the error happened on, which the early queue preserves).
@@ -1216,10 +1214,10 @@ export function collectClientError(input = {}) {
 /**
  * Drain public/error-init.js's in-memory queue of errors that fired
  * before this module loaded. Each entry re-enters through
- * collectClientError, so consent/exclusion/rate-limit rules apply
+ * collectClientError, so settings/exclusion/rate-limit rules apply
  * exactly as for live errors. The queue is always cleared, including
  * when the gate later fails (dropPendingCollector/setCollectorEnabled
- * clear it too, so a denied visitor's early errors leave no trace).
+ * clear it too, so early errors captured before settings load leave no trace).
  */
 function drainEarlyErrors() {
   if (typeof window === 'undefined') return 0;

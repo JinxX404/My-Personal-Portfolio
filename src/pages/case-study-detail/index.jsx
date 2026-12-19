@@ -30,6 +30,7 @@ const toCaseStudy = (raw, lang) => {
     tags: Array.isArray(project.technologies)
       ? project.technologies
       : [],
+    topics: Array.isArray(project.tags) ? project.tags : [],
     // Edge JSON-LD keywords = technologies + tags; mirror it client-side.
     keywords: [...new Set([
       ...(Array.isArray(project.technologies) ? project.technologies : []),
