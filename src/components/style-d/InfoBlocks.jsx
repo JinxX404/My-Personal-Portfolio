@@ -1,20 +1,39 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
-import { usePublicServices } from 'hooks/usePublicServices';
+import { invalidatePublicServices, usePublicServices } from 'hooks/usePublicServices';
 import { prepareServices } from 'lib/services.mjs';
 import { splitTimeline, yearPieces } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 
-export const ServicesBlock = ({ num = '02' }) => {
-  const { services } = usePublicServices();
+const ServicesBlockInner = ({ num, onRetry, onEmptyChange }) => {
+  const { services, error, loaded } = usePublicServices();
   const { lang, t } = useI18n();
+  const loading = !loaded;
   const rows = useMemo(() => prepareServices(services, lang), [services, lang]);
+  const isEmpty = loaded && !error && rows.length === 0;
+
+  useEffect(() => {
+    onEmptyChange?.(isEmpty);
+  }, [isEmpty, onEmptyChange]);
+
+  if (isEmpty) return null;
+
   return (
     <section className="d-sec" id="services">
       <div className="d-sh">
         <h2 className="cond"><span className="num">{num}</span>{t('d.services')}</h2>
       </div>
+      {rows.length === 0 && (loading || error) && (
+        <>
+          <div className="d-skeleton" aria-hidden="true"><span /><span /><span /></div>
+          {error && !loading && (
+            <button type="button" className="d-retry" onClick={onRetry}>
+              {t('loadError.retry')}
+            </button>
+          )}
+        </>
+      )}
       {rows.length > 0 && (
         <div className="d-srv">
           {rows.map((service, index) => (
@@ -28,6 +47,15 @@ export const ServicesBlock = ({ num = '02' }) => {
       )}
     </section>
   );
+};
+
+export const ServicesBlock = ({ num = '02', onEmptyChange }) => {
+  const [retryKey, setRetryKey] = useState(0);
+  const handleRetry = useCallback(() => {
+    invalidatePublicServices();
+    setRetryKey((value) => value + 1);
+  }, []);
+  return <ServicesBlockInner key={retryKey} num={num} onRetry={handleRetry} onEmptyChange={onEmptyChange} />;
 };
 
 const YearText = ({ text, arabic }) => {
@@ -69,12 +97,14 @@ export const CareerBlocks = ({ experienceNum = '03', educationNum = '04' }) => {
           {experience.map(({ key, ...row }) => <Row key={key} {...row} arabic={lang === 'ar'} />)}
         </section>
       )}
-      <section className="d-sec" id="education">
-        <div className="d-sh">
-          <h2 className="cond"><span className="num">{educationNum}</span>{t('d.education')}</h2>
-        </div>
-        {education.map(({ key, ...row }) => <Row key={key} {...row} arabic={lang === 'ar'} />)}
-      </section>
+      {education.length > 0 && (
+        <section className="d-sec" id="education">
+          <div className="d-sh">
+            <h2 className="cond"><span className="num">{educationNum}</span>{t('d.education')}</h2>
+          </div>
+          {education.map(({ key, ...row }) => <Row key={key} {...row} arabic={lang === 'ar'} />)}
+        </section>
+      )}
     </>
   );
 };

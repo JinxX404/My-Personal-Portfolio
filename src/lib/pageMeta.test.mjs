@@ -2,7 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { messages } from '../i18n/messages.mjs';
-import { alternateUrls, canonicalUrl, defaultShareImage, formatPageTitle, isAnalyticsExcludedPath, personJsonLd, projectJsonLd, resolveRouteMeta } from './pageMeta.js';
+import {
+  alternateUrls,
+  canonicalUrl,
+  clipMetaDescription,
+  defaultShareImage,
+  formatPageTitle,
+  isAnalyticsExcludedPath,
+  matchesRoutePrefix,
+  personJsonLd,
+  projectJsonLd,
+  resolveRouteMeta,
+} from './pageMeta.js';
 
 test('default share image is Style D JPEG, Arabic version for /ar', () => {
   assert.equal(defaultShareImage('en'), '/og-image.jpg');
@@ -215,4 +226,66 @@ test('/index.html is home meta with root canonical; case-study uppercase uuid lo
   assert.equal(canonicalUrl('/index.html'), 'https://moatazz.site/');
   const id = 'B15D7E3B-A77B-4E2B-9A1B-1234567890AB';
   assert.equal(canonicalUrl(`/case-study-detail/${id}`), `https://moatazz.site/projects/${id.toLowerCase()}`);
+});
+
+test('matchesRoutePrefix stops at segment boundaries', () => {
+  assert.equal(matchesRoutePrefix('/admin', '/admin'), true);
+  assert.equal(matchesRoutePrefix('/admin/projects', '/admin'), true);
+  assert.equal(matchesRoutePrefix('/admin-foo', '/admin'), false);
+  assert.equal(matchesRoutePrefix('/login2', '/login'), false);
+});
+
+test('clipMetaDescription keeps short text and clips long text at word boundary', () => {
+  assert.equal(clipMetaDescription('Short description.'), 'Short description.');
+  const clipped = clipMetaDescription('word '.repeat(60));
+  assert.ok(clipped.length <= 160, String(clipped.length));
+  assert.ok(clipped.endsWith('…'));
+});
+
+test('personJsonLd localizes Arabic fields and reads dynamic alumniOf and knowsAbout', () => {
+  const data = personJsonLd(
+    {
+      full_name: 'Moataz Mohammed',
+      full_name_ar: 'معتز محمد',
+      title: 'Full-Stack .NET Developer',
+      title_ar: 'مطور ويب متكامل',
+      location: 'Assiut, Egypt',
+      location_ar: 'أسيوط، مصر',
+      intro: 'English intro',
+      intro_ar: 'مقدمة عربية',
+    },
+    {},
+    {
+      lang: 'ar',
+      skills: [{ label: 'csharp' }, { label: 'sql server' }],
+      careerData: {
+        timeline: [
+          { kind: 'education', title: 'Track', company: 'Custom Institute' },
+          { kind: 'experience', title: 'Dev', company: 'Ignore Corp' },
+        ],
+      },
+    },
+  );
+  const [person, site] = data['@graph'];
+  assert.equal(person.name, 'معتز محمد');
+  assert.equal(person.url, 'https://moatazz.site/ar');
+  assert.equal(person.jobTitle, 'مطور ويب متكامل');
+  assert.deepEqual(person.homeLocation, { '@type': 'Place', name: 'أسيوط، مصر' });
+  assert.equal(person.description, 'مقدمة عربية');
+  assert.ok(person.alternateName.includes('Moataz Mohammed'));
+  assert.deepEqual(person.knowsAbout, ['C#', 'SQL Server']);
+  assert.deepEqual(person.alumniOf, [{ '@type': 'EducationalOrganization', name: 'Custom Institute' }]);
+  assert.equal(site.url, 'https://moatazz.site/ar');
+  assert.equal(site.inLanguage, 'ar');
+});
+
+test('projectJsonLd includes optional datePublished when provided', () => {
+  const data = projectJsonLd({
+    name: 'Demo',
+    url: 'https://moatazz.site/projects/d',
+    datePublished: '2026-02-01T00:00:00Z',
+  });
+  assert.equal(data['@graph'][0].datePublished, '2026-02-01T00:00:00Z');
+  const without = projectJsonLd({ name: 'Demo', url: 'https://moatazz.site/projects/d' });
+  assert.equal('datePublished' in without['@graph'][0], false);
 });

@@ -612,3 +612,66 @@ test('canonicalPath collapses duplicate-slash and sitemap variants only', () => 
   assert.equal(canonicalPath('/'), null);
   assert.equal(canonicalPath('/ar/projects'), null);
 });
+
+test('visibleHomeSections accepts object flags and keeps boolean compatibility', () => {
+  assert.deepEqual(
+    visibleHomeSections({ services: false, experience: false, education: false }).map((s) => `${s.num} ${s.id}`),
+    ['01 work', '02 skills', '03 contact'],
+  );
+  assert.deepEqual(
+    visibleHomeSections({ services: true, experience: true, education: false }).map((s) => `${s.num} ${s.id}`),
+    ['01 work', '02 services', '03 experience', '04 skills', '05 contact'],
+  );
+  assert.deepEqual(
+    visibleHomeSections(false).map((s) => `${s.num} ${s.id}`),
+    ['01 work', '02 services', '03 education', '04 skills', '05 contact'],
+  );
+});
+
+test('AUD-008 useStyleMotion delegates [data-s], binds dynamic strips/magnets, and cancels scrollFrame', () => {
+  const src = readFileSync(new URL('../components/style-d/useStyleMotion.js', import.meta.url), 'utf8');
+  assert.match(src, /const boundMagnets = new WeakSet\(\)/);
+  assert.match(src, /const boundStrips = new WeakSet\(\)/);
+  assert.match(src, /document\.querySelectorAll\('\.d-strip'\)\.forEach\(bindStrip\)/);
+  assert.match(src, /document\.addEventListener\('click', onStripStep\)/);
+  assert.match(src, /document\.removeEventListener\('click', onStripStep\)/);
+  assert.match(src, /cancelAnimationFrame\(scrollFrame\)/);
+  assert.doesNotMatch(src, /document\.querySelectorAll\('\.d-site \[data-s\]'\)/);
+});
+
+test('AUD-011 / AUD-040 / AUD-041 CSS leading, hoisted tokens, AA contrast, and empty strip guard', () => {
+  const indexCss = readFileSync(new URL('../styles/index.css', import.meta.url), 'utf8');
+  const starRule = indexCss.match(/\*\s*\{([^}]*)\}/)?.[1] || '';
+  assert.doesNotMatch(starRule, /line-height:\s*normal/);
+
+  const css = readFileSync(new URL('../styles/style-d.css', import.meta.url), 'utf8');
+  assert.match(css, /\.d-page \.d-body\s*\{/);
+  assert.doesNotMatch(css, /\.d-about-page \.d-body\s*\{/);
+  assert.match(css, /:root\s*\{[^}]*--bg:\s*#EDEBE5;[^}]*--acc-text:\s*#BE3510;[^}]*--card:\s*#F6F5F1;/s);
+  assert.match(css, /html\.dark\s*\{[^}]*--bg:\s*#0F0F0E;[^}]*--acc:\s*#FF6A3D;[^}]*--card:\s*#171716;/s);
+  assert.match(css, /\.d-map-node\.on,[\s\S]*?color:\s*#141414;/);
+  assert.match(css, /\.d-cta-arrow\s*\{[^}]*color:\s*#141414;/);
+  assert.match(css, /\.d-form button\[type="submit"\]:hover\s*\{[^}]*color:\s*#141414;/);
+  assert.match(css, /\.d-more\.d-more-mobile-only\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(css, /\.d-more\.d-more-mobile-only\s*\{\s*display:\s*block;\s*\}/);
+});
+
+test('AUD-040 / AUD-041 / AUD-053 WorkBlock, InfoBlocks, and CaseStudyView behavior wiring', () => {
+  const work = readFileSync(new URL('../components/style-d/WorkBlock.jsx', import.meta.url), 'utf8');
+  assert.match(work, /d-more-mobile-only/);
+
+  const info = readFileSync(new URL('../components/style-d/InfoBlocks.jsx', import.meta.url), 'utf8');
+  assert.match(info, /invalidatePublicServices/);
+  assert.match(info, /if \(isEmpty\) return null;/);
+  assert.match(info, /\{education\.length > 0 && \(/);
+  assert.match(info, /className="d-retry" onClick=\{onRetry\}/);
+
+  const view = readFileSync(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  assert.match(view, /orderProjects\(projects, siteSettings\?\.work_layout\)/);
+  assert.match(view, /wasLightboxOpenRef/);
+  assert.match(view, /document\.body\.style\.overflow = 'hidden'/);
+  assert.match(view, /aria-label=\{openAlt \? `\$\{t\('d\.gallery'\)\}: \$\{openAlt\}` : t\('d\.gallery'\)\}/);
+  assert.match(view, /<BidiText text=\{caseStudy\.subtitle\} \/>/);
+  assert.match(view, /<BidiText text=\{value\} \/>/);
+  assert.match(view, /projectTitle\(caseStudy, lang\)/);
+});

@@ -2,7 +2,7 @@ import React from 'react';
 import { useI18n } from 'i18n/I18nContext';
 
 const LoadError = ({ title, message, onRetry }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const heading = title ?? t('loadError.title');
   const body = message === undefined ? t('loadError.message') : message;
 
@@ -18,9 +18,9 @@ const LoadError = ({ title, message, onRetry }) => {
     >
       <p
         className="font-mono text-xs uppercase tracking-widest mb-2"
-        style={{ color: 'var(--acc, #E4471B)' }}
+        style={{ color: 'var(--acc-text, #BE3510)' }}
       >
-        Error
+        {lang === 'ar' ? 'خطأ' : 'Error'}
       </p>
       <p className="text-lg font-semibold mb-2">{heading}</p>
       {body && (

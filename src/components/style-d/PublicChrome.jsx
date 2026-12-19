@@ -45,7 +45,7 @@ const PublicChrome = () => {
       <div className="d-prog" aria-hidden="true" />
       <header className="d-top">
         <Link to={lp('/')} data-mag>{name}</Link>
-        <div className="r">
+        <nav className="r" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Primary'}>
           <Link to={lp('/#work')} data-mag>{t('d.work')}</Link>
           <button type="button" data-mag onClick={openContact}>{t('nav.contact')}</button>
           <Link
@@ -61,7 +61,7 @@ const PublicChrome = () => {
             <span aria-hidden="true">{t('d.theme')}</span>
             <span className="sr-only">{theme === 'dark' ? t('theme.toLight') : t('theme.toDark')}</span>
           </button>
-        </div>
+        </nav>
       </header>
       <img className="d-follow" alt="" aria-hidden="true" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
       <div className="d-cur" aria-hidden="true" />

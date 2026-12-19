@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import TurnstileField, { turnstileSiteKey } from 'components/TurnstileField';
 import { useI18n } from 'i18n/I18nContext';
 import { contactPayload } from 'lib/styleD.mjs';
@@ -11,9 +11,27 @@ export function useContactPanel() {
   return useContext(ContactContext);
 }
 
+function formatContactError(rawError, lang, t) {
+  const detail = typeof rawError === 'string' ? rawError.trim() : '';
+  if (!detail) return t('contact.form.sendFailed');
+  if (lang !== 'ar') return detail;
+  if (/too many requests/i.test(detail)) return 'طلبات كثيرة جدًا. حاول مرة أخرى بعد قليل.';
+  if (/captcha/i.test(detail)) return t('contact.form.errCaptcha');
+  if (/network error/i.test(detail)) return t('loadError.message');
+  if (/failed to send|could not send/i.test(detail)) return t('contact.form.sendFailed');
+  return detail;
+}
+
 const ContactPanel = ({ open, onClose }) => {
   const { t, lang } = useI18n();
   const dialogRef = useRef(null);
+  const sentRef = useRef(null);
+  const openerRef = useRef(null);
+  const wasOpenRef = useRef(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const closedSessionRef = useRef(!open);
+  const sessionIdRef = useRef(0);
   const titleId = useId();
   const [fields, setFields] = useState({ name: '', email: '', subject: '', message: '', turnstileToken: '' });
   const [errors, setErrors] = useState({});
@@ -43,11 +61,30 @@ const ContactPanel = ({ open, onClose }) => {
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
-    if (open && !dialog.open) dialog.showModal();
-    if (open) dialog.querySelector('input[name="name"]')?.focus();
-    if (!open && dialog.open) dialog.close();
+    if (open) {
+      if (!wasOpenRef.current) {
+        openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        sessionIdRef.current += 1;
+        closedSessionRef.current = false;
+        if (!sendingRef.current) setStatus('idle');
+      }
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('input[name="name"]')?.focus();
+    } else {
+      if (dialog.open) dialog.close();
+      if (wasOpenRef.current) {
+        const opener = openerRef.current;
+        openerRef.current = null;
+        if (opener?.isConnected) opener.focus();
+      }
+    }
+    wasOpenRef.current = open;
     return undefined;
   }, [open]);
+
+  useEffect(() => {
+    if (open && status === 'sent') sentRef.current?.focus();
+  }, [open, status]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -57,9 +94,11 @@ const ContactPanel = ({ open, onClose }) => {
   }, [open]);
 
   const close = () => {
+    if (closedSessionRef.current) return;
+    closedSessionRef.current = true;
     funnelRef.current = { started: false, fields: new Set() };
-    // Closing mid-send must not reset to idle: reopening and resubmitting
-    // would double-send while the first request is still in flight.
+    // Closing mid-send must not allow reopening to show a stale sent state
+    // or double-send while the first request is still in flight.
     if (!sendingRef.current) setStatus('idle');
     setErrors({});
     setErrorText('');
@@ -84,7 +123,7 @@ const ContactPanel = ({ open, onClose }) => {
     const draft = contactPayload(fields, { subjectFallback: t('d.subjectFallback'), captchaRequired });
     setErrors(draft.errors);
     if (!draft.ok) {
-      const first = ['name', 'email', 'message'].find((key) => draft.errors[key]);
+      const first = ['name', 'email', 'subject', 'message'].find((key) => draft.errors[key]);
       if (first) dialogRef.current?.querySelector(`[name="${first}"]`)?.focus();
       trackEvent('form_validation_failed', {
         method: 'contact_form', language: lang, location: 'contact_form',
@@ -92,13 +131,14 @@ const ContactPanel = ({ open, onClose }) => {
       });
       return;
     }
+    const submitSession = sessionIdRef.current;
     setStatus('sending');
     sendingRef.current = true;
     setErrorText('');
     const result = await submitContactForm(draft.payload);
     sendingRef.current = false;
     if (result.success) {
-      setStatus('sent');
+      setStatus(openRef.current && sessionIdRef.current === submitSession ? 'sent' : 'idle');
       setFields({ name: '', email: '', subject: '', message: '', turnstileToken: '' });
       // Only after the server confirms the message was saved: a failed
       // Turnstile check or send error must not count as a lead.
@@ -111,7 +151,9 @@ const ContactPanel = ({ open, onClose }) => {
     // the widget so the retry gets a fresh token without reloading the page.
     setFields((current) => ({ ...current, turnstileToken: '' }));
     setCaptchaReset((count) => count + 1);
-    setErrorText(t('contact.form.sendFailed'));
+    if (openRef.current && sessionIdRef.current === submitSession) {
+      setErrorText(formatContactError(result.error, lang, t));
+    }
   };
 
   return (
@@ -129,7 +171,7 @@ const ContactPanel = ({ open, onClose }) => {
           <button type="button" onClick={close}>{t('d.contactClose')}</button>
         </div>
         {status === 'sent' ? (
-          <p className="d-sheet-note" role="status" tabIndex={-1} ref={(el) => el?.focus()}>{t('d.sent')}</p>
+          <p className="d-sheet-note" role="status" tabIndex={-1} ref={sentRef}>{t('d.sent')}</p>
         ) : (
           <form onSubmit={onSubmit} noValidate>
             <label>
@@ -162,7 +204,7 @@ const ContactPanel = ({ open, onClose }) => {
                   }}
                   onCaptchaInvalid={() => setErrors((current) => ({ ...current, captcha: 'contact.form.errCaptcha' }))}
                 />
-                {errors.captcha && <span className="err">{t(errors.captcha)}</span>}
+                {errors.captcha && <span className="err" role="alert">{t(errors.captcha)}</span>}
               </div>
             )}
             {errorText && <p className="err" role="alert">{errorText}</p>}
@@ -178,10 +220,12 @@ const ContactPanel = ({ open, onClose }) => {
 
 export function ContactProvider({ children }) {
   const [open, setOpen] = useState(false);
+  const openPanel = useCallback(() => setOpen(true), []);
+  const closePanel = useCallback(() => setOpen(false), []);
   return (
-    <ContactContext.Provider value={() => setOpen(true)}>
+    <ContactContext.Provider value={openPanel}>
       {children}
-      <ContactPanel open={open} onClose={() => setOpen(false)} />
+      <ContactPanel open={open} onClose={closePanel} />
     </ContactContext.Provider>
   );
 }

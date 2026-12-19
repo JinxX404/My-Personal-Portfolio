@@ -1,5 +1,7 @@
 import React from 'react';
 
+const FALLBACK_IMAGE = '/assets/images/no_image.png';
+
 function Image({
   src,
   alt = "",
@@ -7,8 +9,10 @@ function Image({
   loading = "lazy",
   width,
   height,
+  onError,
   ...props
 }) {
+  const fallbackKey = String(src || '1');
 
   return (
     <img
@@ -21,7 +25,13 @@ function Image({
       height={height}
       decoding="async"
       onError={(e) => {
-        e.currentTarget.src = "/assets/images/no_image.png"
+        const img = e.currentTarget;
+        if (img.dataset.fallbackApplied !== fallbackKey && img.getAttribute?.('src') !== FALLBACK_IMAGE) {
+          img.dataset.fallbackApplied = fallbackKey;
+          img.onerror = null;
+          img.src = FALLBACK_IMAGE;
+        }
+        onError?.(e);
       }}
     />
   );

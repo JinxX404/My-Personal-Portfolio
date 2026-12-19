@@ -11,10 +11,12 @@ import { stripLanguage } from 'i18n/paths.mjs';
 import {
   absoluteHttpsUrl,
   alternateUrls,
+  clipMetaDescription,
   clipMetaTitle,
   canonicalUrl,
   defaultShareImage,
   formatPageTitle,
+  matchesRoutePrefix,
   personJsonLd,
   isAnalyticsExcludedPath,
   resolveRouteMeta,
@@ -41,7 +43,7 @@ const GA_ID_PATTERN = /^(G|GT|AW)-[A-Z0-9]{4,}$/i;
 
 const Layout = ({ children }) => {
   const location = useLocation();
-  const { siteSettings, seoSettings, profile, socialLinks, error: settingsError, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
+  const { siteSettings, seoSettings, profile, socialLinks, careerData, error: settingsError, isReady: settingsReady, hasCachedSettings } = usePortfolioSettings();
   const pageMeta = usePageMetaOverride();
   const { t, lang } = useI18n();
   const routeMeta = resolveRouteMeta(location.pathname);
@@ -86,7 +88,39 @@ const Layout = ({ children }) => {
   const gaCountedRef = useRef('');
   const gaConsentRef = useRef('');
   const gaViewQueueRef = useRef(null);
-  if (gaViewQueueRef.current === null) gaViewQueueRef.current = createGaViewQueue();
+  if (gaViewQueueRef.current === null) {
+    const base = createGaViewQueue();
+    const entries = [];
+    gaViewQueueRef.current = {
+      note(path) {
+        if (!base.loaded && entries.length < 50) {
+          entries.push({ path, title: gateRef.current.siteTitle || '' });
+        }
+        base.note(path);
+      },
+      markLoaded() {
+        base.markLoaded();
+        const send = entries.slice(0, -1);
+        entries.length = 0;
+        return send;
+      },
+      markLoadedOnly() {
+        base.markLoadedOnly();
+      },
+      drain() {
+        base.drain();
+        const send = entries.slice();
+        entries.length = 0;
+        return send;
+      },
+      reset() {
+        base.reset();
+        entries.length = 0;
+      },
+      get loaded() { return base.loaded; },
+      get pending() { return base.pending; },
+    };
+  }
   const gateRef = useRef({});
   // Manual page_view tracker, anchored to the initial document route
   // (first render), which enhanced measurement covers. Anchoring to the
@@ -212,12 +246,12 @@ const Layout = ({ children }) => {
           }
           // Enhanced measurement covers the route current now; send
           // manual views for earlier allowed occurrences only.
-          for (const queuedRoute of gaViewQueueRef.current.markLoaded()) {
+          for (const { path: queuedRoute, title: queuedTitle } of gaViewQueueRef.current.markLoaded()) {
             const queuedPath = queuedRoute.split('?')[0];
             window.gtag('event', 'page_view', {
               page_path: queuedPath,
-              page_location: `${window.location.origin}${queuedRoute.split('?')[0]}${cleanUtmQuery(queuedRoute)}`,
-              page_title: gateRef.current.siteTitle,
+              page_location: `${window.location.origin}${queuedPath}${cleanUtmQuery(queuedRoute)}`,
+              page_title: queuedTitle || gateRef.current.siteTitle,
             });
           }
           gaCountedRef.current = gateRef.current.route;
@@ -310,11 +344,12 @@ const Layout = ({ children }) => {
     }
     if (window.__portfolioGaFlushOnPublic === gaId) {
       delete window.__portfolioGaFlushOnPublic;
-      for (const queuedRoute of gaViewQueueRef.current.drain()) {
+      for (const { path: queuedRoute, title: queuedTitle } of gaViewQueueRef.current.drain()) {
+        const queuedPath = queuedRoute.split('?')[0];
         window.gtag('event', 'page_view', {
-          page_path: queuedRoute.split('?')[0],
-          page_location: `${window.location.origin}${queuedRoute.split('?')[0]}${cleanUtmQuery(queuedRoute)}`,
-          page_title: siteTitle,
+          page_path: queuedPath,
+          page_location: `${window.location.origin}${queuedPath}${cleanUtmQuery(queuedRoute)}`,
+          page_title: queuedTitle || siteTitle,
         });
       }
     }
@@ -349,13 +384,16 @@ const Layout = ({ children }) => {
     '/services-manager'
   ];
 
-  const shouldHide = hideLayoutRoutes.some(prefix => location.pathname.startsWith(prefix));
+  const shouldHide = hideLayoutRoutes.some((prefix) => matchesRoutePrefix(location.pathname, prefix));
 
   const seoDescription = pick(seoSettings, 'meta_description', lang);
   const siteDescriptionSetting = pick(siteSettings, 'site_description', lang);
-  const siteDescription = (routeMeta.isHome ? (seoDescription || siteDescriptionSetting || pageDescription) : (pageDescription || seoDescription || siteDescriptionSetting))
-    || t('meta.fallbackDescription');
+  const siteDescription = clipMetaDescription(
+    (routeMeta.isHome ? (seoDescription || siteDescriptionSetting || pageDescription) : (pageDescription || seoDescription || siteDescriptionSetting))
+      || t('meta.fallbackDescription'),
+  );
   const ogImage = absoluteHttpsUrl(pageMeta?.override?.image || seoSettings?.og_image, defaultShareImage(lang));
+  const imageAlt = pageMeta?.override?.imageAlt || siteTitle;
   const pageUrl = canonicalUrl(location.pathname);
   const twitterHandle = seoSettings?.twitter_handle || '';
   const googleVerification = seoSettings?.google_site_verification || '';
@@ -363,7 +401,23 @@ const Layout = ({ children }) => {
   const alternates = noindex ? [] : alternateUrls(location.pathname);
   const isHome = stripLanguage(location.pathname) === '/';
   const structuredData = pageMeta?.override?.jsonLd
-    || (isHome ? JSON.stringify(personJsonLd(profile, socialLinks)) : '');
+    || (isHome ? JSON.stringify(personJsonLd(profile, socialLinks, { lang, careerData, skills: siteSettings?.stack_map?.nodes })) : '');
+  const isArticle = pageMeta?.override?.type === 'article';
+  let articlePublishedTime = '';
+  let articleAuthor = '';
+  if (isArticle && pageMeta?.override?.jsonLd) {
+    try {
+      const parsed = JSON.parse(pageMeta.override.jsonLd);
+      const node = Array.isArray(parsed?.['@graph']) ? parsed['@graph'][0] : parsed;
+      articlePublishedTime = node?.datePublished || node?.dateCreated || '';
+      articleAuthor = profile?.full_name?.trim() || node?.author?.name || '';
+    } catch {
+      articlePublishedTime = '';
+      articleAuthor = profile?.full_name?.trim() || '';
+    }
+  } else if (isArticle) {
+    articleAuthor = profile?.full_name?.trim() || '';
+  }
 
   return (
     <>
@@ -381,12 +435,14 @@ const Layout = ({ children }) => {
         <meta property="og:image" content={ogImage} />
         {pageMeta?.override?.imageIsShare && <meta property="og:image:width" content="1200" />}
         {pageMeta?.override?.imageIsShare && <meta property="og:image:height" content="630" />}
-        <meta property="og:image:alt" content={pageMeta?.override?.imageAlt || siteTitle} />
+        <meta property="og:image:alt" content={imageAlt} />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={siteTitle} />
         <meta name="twitter:description" content={siteDescription} />
         <meta name="twitter:image" content={ogImage} />
-        <meta name="twitter:image:alt" content={siteTitle} />
+        <meta name="twitter:image:alt" content={imageAlt} />
+        {isArticle && articlePublishedTime && <meta property="article:published_time" content={articlePublishedTime} />}
+        {isArticle && articleAuthor && <meta property="article:author" content={articleAuthor} />}
         {twitterHandle && <meta name="twitter:creator" content={twitterHandle} />}
         {googleVerification && <meta name="google-site-verification" content={googleVerification} />}
         {noindex ? <meta name="robots" content="noindex, nofollow" /> : <link rel="canonical" href={pageUrl} />}

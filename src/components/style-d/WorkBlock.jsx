@@ -58,7 +58,7 @@ const WorkBlock = ({ num = '01' }) => {
         })}
       </div>
       {cards.length > 0 && (
-        <div className="d-more more">
+        <div className={`d-more more${strip.length === 0 ? ' d-more-mobile-only' : ''}`}>
           <div className="d-more-h more-h">
             <span className="mono">{t('d.more')}</span>
             <div className="ctl">

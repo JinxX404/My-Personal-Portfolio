@@ -1,6 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
+import { usePublicServices } from 'hooks/usePublicServices';
+import { prepareServices } from 'lib/services.mjs';
 import { sideIntro, sideLinks, sideSlogan, splitTimeline, visibleHomeSections } from 'lib/styleD.mjs';
 import { trackContactRow } from 'lib/analytics.js';
 import AboutExcerpt from 'components/style-d/AboutExcerpt';
@@ -13,15 +15,22 @@ import ContactSection from 'components/style-d/ContactSection';
 
 const Homepage = () => {
   const { settings, socialLinks } = usePortfolioSettings();
+  const { services, error: servicesError, loaded: servicesLoaded } = usePublicServices();
   const { t, lang } = useI18n();
+  const [servicesEmpty, setServicesEmpty] = useState(false);
   const profile = settings?.profile || {};
   const intro = sideIntro(profile, lang);
   const slogan = sideSlogan(profile, lang);
   const links = sideLinks(profile, socialLinks || {}, { email: t('d.email'), cv: t('d.cv') });
+  const hasServices = !(servicesEmpty || (servicesLoaded && !servicesError && prepareServices(services, lang).length === 0));
   const sections = useMemo(() => {
-    const { experience } = splitTimeline(settings?.career_data?.timeline, lang);
-    return visibleHomeSections(experience.length > 0);
-  }, [settings, lang]);
+    const { experience, education } = splitTimeline(settings?.career_data?.timeline, lang);
+    return visibleHomeSections({
+      services: hasServices,
+      experience: experience.length > 0,
+      education: education.length > 0,
+    });
+  }, [settings, lang, hasServices]);
   const numOf = (id) => sections.find((section) => section.id === id)?.num;
 
   return (
@@ -52,11 +61,17 @@ const Homepage = () => {
               )}
               {links.length > 0 && (
                 <ul className="lk">
-                  {links.map((link) => (
-                    <li key={link.key}>
-                      <a href={link.href} onClick={() => trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })} onAuxClick={(event) => { if (event.button === 1) trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href }); }} {...((link.href.startsWith('http') || link.key === 'cv') ? { target: '_blank', rel: 'noreferrer' } : {})}>{link.label}</a>
-                    </li>
-                  ))}
+                  {links.map((link) => {
+                    const opensNewTab = link.href.startsWith('http') || link.key === 'cv';
+                    return (
+                      <li key={link.key}>
+                        <a href={link.href} onClick={() => trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href })} onAuxClick={(event) => { if (event.button === 1) trackContactRow(link.key, { location: 'sidebar', language: lang, href: link.href }); }} {...(opensNewTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                          {link.label}
+                          {opensNewTab && <span className="sr-only"> {t('common.newTab')}</span>}
+                        </a>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -64,7 +79,7 @@ const Homepage = () => {
         </aside>
         <div className="d-main">
           <WorkBlock num={numOf('work')} />
-          <ServicesBlock num={numOf('services')} />
+          <ServicesBlock num={numOf('services')} onEmptyChange={setServicesEmpty} />
           <CareerBlocks experienceNum={numOf('experience')} educationNum={numOf('education')} />
           <SkillsBlock num={numOf('skills')} />
           <ContactSection num={numOf('contact')} />

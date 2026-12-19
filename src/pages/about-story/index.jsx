@@ -17,10 +17,7 @@ const AboutStory = () => {
   const aboutLine = String(pick(profile, 'hero_bio', lang) || '').trim();
   const tagline = aboutLine || sideSlogan(profile, lang) || jobTitle(profile, lang);
   const bio = String(pick(profile, 'bio', lang) || '').trim();
-  const philosophy = settings?.career_data?.philosophy;
-  const shownPhilosophy = lang === 'ar'
-    ? (settings?.career_data?.philosophy_ar || philosophy)
-    : philosophy;
+  const shownPhilosophy = String(pick(settings?.career_data, 'philosophy', lang) || '').trim();
   const hasExperience = useMemo(() => {
     const { experience } = splitTimeline(settings?.career_data?.timeline, lang);
     return experience.length > 0;

@@ -1,7 +1,7 @@
 import React from 'react';
 import Icon from 'components/AppIcon';
 import { useToast } from 'context/ToastContext';
-import { translate } from 'i18n/I18nContext';
+import { useI18n } from 'i18n/I18nContext';
 
 const ACCENT_BY_TYPE = {
   success: '#2f6b4f',
@@ -12,13 +12,12 @@ const ACCENT_BY_TYPE = {
 
 const Toast = () => {
   const { toasts, removeToast, pauseToast, resumeToast } = useToast();
-  // Rendered outside the router (App.jsx), so the language comes from <html lang>.
-  const lang = typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar' : 'en';
+  const { t } = useI18n();
 
   const visibleToasts = toasts.slice(-5);
 
   return (
-    <div className="fixed bottom-4 end-4 z-50 flex flex-col gap-2 pointer-events-none">
+    <div className="fixed bottom-4 end-4 z-[75] flex flex-col gap-2 pointer-events-none">
       {visibleToasts.map((toast) => {
         const markColor = ACCENT_BY_TYPE[toast.type] || ACCENT_BY_TYPE.info;
         return (
@@ -55,8 +54,8 @@ const Toast = () => {
               onClick={() => removeToast(toast.id)}
               className="shrink-0 p-1 min-w-[24px] min-h-[24px] opacity-70 hover:opacity-100 transition-opacity"
               style={{ color: 'var(--mute, #5F5D58)' }}
-              aria-label={translate(lang, 'toast.dismissLabel')}
-              title={translate(lang, 'toast.dismiss')}
+              aria-label={t('toast.dismissLabel')}
+              title={t('toast.dismiss')}
             >
               <Icon name="X" size={14} />
             </button>

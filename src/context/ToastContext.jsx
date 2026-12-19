@@ -31,9 +31,19 @@ export const ToastProvider = ({ children }) => {
     };
   }, []);
 
+  const removeToast = useCallback((id) => {
+    // Clear the tracked timeout before removing
+    const timeoutId = timeoutIds.current.get(id);
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutIds.current.delete(id);
+    }
+    setToasts(prev => prev.filter(toast => toast.id !== id));
+  }, []);
+
   const addToast = useCallback((message, type = 'info', duration = 5000) => {
     const id = Date.now() + Math.random();
-    const toast = { id, message, type, ...TOAST_TYPES[type] || TOAST_TYPES.info };
+    const toast = { id, message, type, duration, ...TOAST_TYPES[type] || TOAST_TYPES.info };
     
     setToasts(prev => [...prev, toast]);
     
@@ -46,17 +56,7 @@ export const ToastProvider = ({ children }) => {
     }
     
     return id;
-  }, []);
-
-  const removeToast = useCallback((id) => {
-    // Clear the tracked timeout before removing
-    const timeoutId = timeoutIds.current.get(id);
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-      timeoutIds.current.delete(id);
-    }
-    setToasts(prev => prev.filter(toast => toast.id !== id));
-  }, []);
+  }, [removeToast]);
 
   const pauseToast = useCallback((id) => {
     const timeoutId = timeoutIds.current.get(id);
@@ -66,12 +66,19 @@ export const ToastProvider = ({ children }) => {
     }
   }, []);
 
-  const resumeToast = useCallback((id, duration = 5000) => {
-    const toast = toasts.find(t => t.id === id);
+  const resumeToast = useCallback((id, duration) => {
+    const toast = toasts.find((item) => item.id === id);
     if (!toast) return;
+    const prior = timeoutIds.current.get(id);
+    if (prior) {
+      clearTimeout(prior);
+      timeoutIds.current.delete(id);
+    }
+    const nextDuration = duration ?? toast.duration ?? 5000;
+    if (nextDuration <= 0) return;
     const timeoutId = setTimeout(() => {
       removeToast(id);
-    }, duration);
+    }, nextDuration);
     timeoutIds.current.set(id, timeoutId);
   }, [toasts, removeToast]);
 

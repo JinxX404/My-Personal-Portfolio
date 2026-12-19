@@ -63,6 +63,111 @@ export function useStyleMotion(pathname) {
       });
     };
 
+    const cleanups = [];
+    const boundMagnets = new WeakSet();
+    const moveMagnet = (event) => {
+      const el = event.currentTarget;
+      const rect = el.getBoundingClientRect();
+      const x = (event.clientX - rect.left - rect.width / 2) * 0.28;
+      const y = (event.clientY - rect.top - rect.height / 2) * 0.4;
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    };
+    const leaveMagnet = (event) => {
+      event.currentTarget.style.transform = '';
+    };
+    const bindMagnet = (el) => {
+      if (!fine || reduce || !el || boundMagnets.has(el)) return;
+      boundMagnets.add(el);
+      el.addEventListener('pointermove', moveMagnet);
+      el.addEventListener('pointerleave', leaveMagnet);
+      cleanups.push(() => {
+        el.removeEventListener('pointermove', moveMagnet);
+        el.removeEventListener('pointerleave', leaveMagnet);
+        el.style.transform = '';
+      });
+    };
+
+    const boundStrips = new WeakSet();
+    const bindStrip = (strip) => {
+      if (!strip || boundStrips.has(strip)) return;
+      boundStrips.add(strip);
+      let down = false;
+      let lastX = 0;
+      let velocity = 0;
+      let moved = 0;
+      let inertia = 0;
+      const downHandler = (event) => {
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        down = true;
+        moved = 0;
+        lastX = event.clientX;
+        velocity = 0;
+        cancelAnimationFrame(inertia);
+      };
+      const moveHandler = (event) => {
+        if (!down) return;
+        const dx = event.clientX - lastX;
+        lastX = event.clientX;
+        moved += Math.abs(dx);
+        if (moved <= 4) return;
+        strip.classList.add('drag');
+        if (!strip.hasPointerCapture?.(event.pointerId)) {
+          try {
+            strip.setPointerCapture?.(event.pointerId);
+          } catch {}
+        }
+        strip.scrollLeft -= dx;
+        velocity = dx;
+      };
+      const end = (event) => {
+        if (!down) return;
+        down = false;
+        try {
+          if (strip.hasPointerCapture?.(event.pointerId)) {
+            strip.releasePointerCapture?.(event.pointerId);
+          }
+        } catch {}
+        if (reduce) {
+          strip.classList.remove('drag');
+          return;
+        }
+        const glide = () => {
+          if (Math.abs(velocity) < 0.4) {
+            strip.classList.remove('drag');
+            return;
+          }
+          strip.scrollLeft -= velocity;
+          velocity *= 0.94;
+          inertia = requestAnimationFrame(glide);
+        };
+        glide();
+      };
+      const click = (event) => {
+        if (moved > 4) {
+          event.preventDefault();
+          event.stopPropagation();
+          moved = 0;
+        }
+      };
+      const preventDrag = (event) => event.preventDefault();
+      strip.addEventListener('pointerdown', downHandler);
+      strip.addEventListener('pointermove', moveHandler);
+      strip.addEventListener('pointerup', end);
+      strip.addEventListener('pointercancel', end);
+      strip.addEventListener('click', click, true);
+      strip.addEventListener('dragstart', preventDrag);
+      cleanups.push(() => {
+        strip.removeEventListener('pointerdown', downHandler);
+        strip.removeEventListener('pointermove', moveHandler);
+        strip.removeEventListener('pointerup', end);
+        strip.removeEventListener('pointercancel', end);
+        strip.removeEventListener('click', click, true);
+        strip.removeEventListener('dragstart', preventDrag);
+        cancelAnimationFrame(inertia);
+        strip.classList.remove('drag');
+      });
+    };
+
     const scan = () => {
       revealTargets();
       document.querySelectorAll('.d-site .d-rv, .d-site .d-sh').forEach(watch);
@@ -78,6 +183,8 @@ export function useStyleMotion(pathname) {
         watched.add(section);
         sections.observe(section);
       });
+      if (fine && !reduce) document.querySelectorAll('.d-site [data-mag]').forEach(bindMagnet);
+      document.querySelectorAll('.d-strip').forEach(bindStrip);
       revealStuck();
     };
 
@@ -221,22 +328,6 @@ export function useStyleMotion(pathname) {
     document.addEventListener('mouseout', onRowOut);
     document.addEventListener('click', onDocClick);
 
-    const magnets = fine && !reduce ? [...document.querySelectorAll('.d-site [data-mag]')] : [];
-    const moveMagnet = (event) => {
-      const el = event.currentTarget;
-      const rect = el.getBoundingClientRect();
-      const x = (event.clientX - rect.left - rect.width / 2) * 0.28;
-      const y = (event.clientY - rect.top - rect.height / 2) * 0.4;
-      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-    };
-    const leaveMagnet = (event) => {
-      event.currentTarget.style.transform = '';
-    };
-    magnets.forEach((el) => {
-      el.addEventListener('pointermove', moveMagnet);
-      el.addEventListener('pointerleave', leaveMagnet);
-    });
-
     const updateProgress = () => {
       const max = root.scrollHeight - window.innerHeight;
       if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(window.scrollY / max, 1) : 0})`;
@@ -286,98 +377,22 @@ export function useStyleMotion(pathname) {
     };
     document.addEventListener('visibilitychange', onVisibility);
 
-    const strips = [...document.querySelectorAll('.d-strip')];
-    const cleanups = [];
-    strips.forEach((strip) => {
-      let down = false;
-      let lastX = 0;
-      let velocity = 0;
-      let moved = 0;
-      let inertia = 0;
-      const downHandler = (event) => {
-        if (event.pointerType !== 'mouse' || event.button !== 0) return;
-        down = true;
-        moved = 0;
-        lastX = event.clientX;
-        velocity = 0;
-        cancelAnimationFrame(inertia);
-      };
-      const moveHandler = (event) => {
-        if (!down) return;
-        const dx = event.clientX - lastX;
-        lastX = event.clientX;
-        moved += Math.abs(dx);
-        if (moved <= 4) return;
-        strip.classList.add('drag');
-        if (!strip.hasPointerCapture?.(event.pointerId)) {
-          try {
-            strip.setPointerCapture?.(event.pointerId);
-          } catch {}
-        }
-        strip.scrollLeft -= dx;
-        velocity = dx;
-      };
-      const end = (event) => {
-        if (!down) return;
-        down = false;
-        try {
-          if (strip.hasPointerCapture?.(event.pointerId)) {
-            strip.releasePointerCapture?.(event.pointerId);
-          }
-        } catch {}
-        if (reduce) {
-          strip.classList.remove('drag');
-          return;
-        }
-        const glide = () => {
-          if (Math.abs(velocity) < 0.4) {
-            strip.classList.remove('drag');
-            return;
-          }
-          strip.scrollLeft -= velocity;
-          velocity *= 0.94;
-          inertia = requestAnimationFrame(glide);
-        };
-        glide();
-      };
-      const click = (event) => {
-        if (moved > 4) {
-          event.preventDefault();
-          event.stopPropagation();
-          moved = 0;
-        }
-      };
-      const preventDrag = (event) => event.preventDefault();
-      strip.addEventListener('pointerdown', downHandler);
-      strip.addEventListener('pointermove', moveHandler);
-      strip.addEventListener('pointerup', end);
-      strip.addEventListener('pointercancel', end);
-      strip.addEventListener('click', click, true);
-      strip.addEventListener('dragstart', preventDrag);
-      cleanups.push(() => {
-        strip.removeEventListener('pointerdown', downHandler);
-        strip.removeEventListener('pointermove', moveHandler);
-        strip.removeEventListener('pointerup', end);
-        strip.removeEventListener('pointercancel', end);
-        strip.removeEventListener('click', click, true);
-        strip.removeEventListener('dragstart', preventDrag);
-        cancelAnimationFrame(inertia);
-      });
-    });
-
-    document.querySelectorAll('.d-site [data-s]').forEach((button) => {
-      const onClick = () => {
-        const strip = button.closest('.d-more')?.querySelector('.d-strip') || document.querySelector('.d-strip');
-        if (!strip) return;
-        const dir = rtl ? -1 : 1;
-        strip.scrollBy({ left: dir * Number(button.dataset.s) * 340, behavior: reduce ? 'auto' : 'smooth' });
-      };
-      button.addEventListener('click', onClick);
-      cleanups.push(() => button.removeEventListener('click', onClick));
-    });
+    // Delegation: filmstrip buttons mount lazily inside Homepage after this effect runs.
+    const onStripStep = (event) => {
+      const button = event.target?.closest?.('.d-site [data-s]');
+      if (!button) return;
+      const strip = button.closest('.d-more')?.querySelector('.d-strip') || document.querySelector('.d-strip');
+      if (!strip) return;
+      const step = Number(button.dataset.s);
+      if (!Number.isFinite(step) || step === 0) return;
+      const stepDir = document.documentElement.dir === 'rtl' ? -1 : 1;
+      strip.scrollBy({ left: stepDir * step * 340, behavior: reduce ? 'auto' : 'smooth' });
+    };
+    document.addEventListener('click', onStripStep);
 
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(scrollFrame);
       document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(scheduled);
       mutations.disconnect();
@@ -393,10 +408,7 @@ export function useStyleMotion(pathname) {
       document.removeEventListener('mouseover', onRowOver);
       document.removeEventListener('mouseout', onRowOut);
       document.removeEventListener('click', onDocClick);
-      magnets.forEach((el) => {
-        el.removeEventListener('pointermove', moveMagnet);
-        el.removeEventListener('pointerleave', leaveMagnet);
-      });
+      document.removeEventListener('click', onStripStep);
       cleanups.forEach((fn) => fn());
       hideFollow();
       cursor?.classList.remove('big');
