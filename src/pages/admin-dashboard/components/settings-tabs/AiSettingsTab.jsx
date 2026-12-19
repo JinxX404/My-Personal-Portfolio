@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getSupabase } from 'lib/supabase';
-import { rebuildAiIndex, fetchAiIndexStatus } from 'lib/ragAdmin.mjs';
+import { rebuildAiIndex, fetchAiIndexStatus } from 'lib/ragAdmin.mjs'; import { runBackupExport } from 'lib/backupAdmin.mjs';
 import { useToast } from 'context/ToastContext';
 
 /**
@@ -27,7 +27,7 @@ const AiSettingsTab = () => {
 
   useEffect(() => { loadFreshness(); }, [loadFreshness]);
 
-  const handleRebuild = async () => {
+  const [backingUp, setBackingUp] = useState(false);   const handleBackup = async () => {     if (backingUp) return;     setBackingUp(true);     try {       const result = await runBackupExport({ accessToken: await getToken() });       const message = `Backup exported: ${result.object} (${result.size_bytes} bytes).`;       setResult({ ok: true, message });       toast.success(message);     } catch (error) {       const message = error?.message || 'Backup export failed.';       setResult({ ok: false, message });       toast.error(message);     } finally { setBackingUp(false); }   };   const handleRebuild = async () => {
     if (busy) return;
     setBusy(true);
     setResult(null);
@@ -55,7 +55,7 @@ const AiSettingsTab = () => {
       </p>
       <button
         type="button"
-        onClick={handleRebuild}
+        onClick={handleBackup} disabled={backingUp} aria-busy={backingUp}>{backingUp ? 'Exporting backup…' : 'Export backup now'}</button><button type="button" onClick={handleRebuild}
         disabled={busy}
         aria-busy={busy}
         className="a-btn a-btn-primary"
