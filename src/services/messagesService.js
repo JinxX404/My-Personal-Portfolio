@@ -104,7 +104,7 @@ export async function sendReply(messageId, subject, body) {
     };
   }
   notifyChanged();
-  return { success: true, reply: data.reply };
+  return { success: true, reply: data.reply, statusUpdated: data.statusUpdated !== false };
 }
 
 export async function saveInternalNote(id, note) {

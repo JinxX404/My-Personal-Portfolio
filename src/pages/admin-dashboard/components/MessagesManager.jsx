@@ -208,7 +208,6 @@ const MessagesManager = () => {
       if (result.sent) {
         try { localStorage.removeItem(`reply-draft-${target.id}`); } catch {}
         if (latestMessageRef.current === target.id) setReplyBody('');
-        updateLocal(target.id, { status: 'replied' });
         addToast(`${result.error} Avoid resending to prevent duplicate emails.`, 'warning', 7000);
       } else {
         addToast(result.error, 'error', 5000);
@@ -217,6 +216,10 @@ const MessagesManager = () => {
     }
     try { localStorage.removeItem(`reply-draft-${target.id}`); } catch {}
     if (latestMessageRef.current === target.id) setReplyBody('');
+    if (!result.statusUpdated) {
+      addToast('Reply sent and saved. Mark the message as replied manually.', 'warning', 7000);
+      return;
+    }
     updateLocal(target.id, { status: 'replied' });
     addToast('Reply sent.', 'success', 3000);
   };

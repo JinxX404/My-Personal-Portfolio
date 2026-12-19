@@ -15,7 +15,7 @@ function mockFetch(calls, { aal='aal2', resendOk=true }={}) {
     if (url.includes('/rpc/is_admin')) return j(true);
     if (url.includes('api.resend.com')) return resendOk ? j({id:'re_1'}) : j({}, false, 422);
     if (url.includes('/rest/v1/contact_replies')) return j([{ id:'r1', status: JSON.parse(opts.body).status }], true, 201);
-    if (opts.method === 'PATCH') return j([]);
+    if (opts.method === 'PATCH') return j([{ id: '11111111-1111-1111-1111-111111111111' }]);
     if (url.includes('/rest/v1/contact_submissions')) return j([{ id:'11111111-1111-1111-1111-111111111111', name:'<Sara>', email:'sara@example.com', subject:'Hi', message:'Hello <b>', created_at:'2026-12-14' }]);
     return j({});
   };
@@ -33,6 +33,7 @@ test('AAL1 blocked, AAL2 sends + stores + marks replied', async () => {
   const calls=[]; const h=createHandler({fetchImpl:mockFetch(calls), env});
   assert.equal((await h(req('aal1'), {ip:'1'})).status, 403);
   const res = await h(req(), {ip:'2'}); assert.equal(res.status, 201);
+  assert.notEqual((await res.json()).statusUpdated, false);
   assert.ok(calls.some(c=>c.url.includes('api.resend.com')));
   assert.ok(calls.some(c=>c.opts.method==='PATCH' && c.opts.body.includes('replied')));
 });
@@ -61,4 +62,17 @@ test('AUD-042: reply timeout, race guards, whatsapp normalization, and restore s
   assert.match(ui, /Could not load reply history/);
   assert.match(ui, /hasSentReply \? 'replied' : 'read'/);
   assert.match(ui, /savingNote/);
+});
+
+test('a zero-row status update keeps the sent reply and warns the inbox', async () => {
+  const calls = [];
+  const send = mockFetch(calls);
+  const handle = createHandler({ env, fetchImpl: (url, opts) =>
+    opts.method === 'PATCH' ? Response.json([]) : send(url, opts) });
+  const res = await handle(req(), { ip: '5' });
+  const result = await res.json();
+  assert.equal(res.status, 201);
+  assert.equal(result.reply.status, 'sent');
+  assert.equal(result.statusUpdated, false);
+  assert.equal(calls.filter(c => c.url.includes('api.resend.com')).length, 1);
 });

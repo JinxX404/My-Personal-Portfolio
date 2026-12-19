@@ -17,6 +17,7 @@
 // per-IP-hash in-memory rate limit silently drops floods with the same
 // 204, so limits are never surfaced to (or probed by) clients.
 
+import { readJson } from '../lib/readJson.mjs';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { isRequestOriginAllowed } from '../lib/originGuard.mjs';
 
@@ -887,39 +888,8 @@ export default async (req, context) => {
   if (!rateLimiter.allowRequest(bucketKey)) {
     return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
-  const declaredLength = Number(req.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-    return new Response(null, { status: 413, headers: SECURITY_HEADERS });
-  }
-  let payload;
-  try {
-    let text = '';
-    if (req.body && typeof req.body.getReader === 'function') {
-      const reader = req.body.getReader();
-      const decoder = new TextDecoder();
-      let bytes = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > MAX_BODY_BYTES) {
-          try { await reader.cancel(); } catch { /* ignore */ }
-          return new Response(null, { status: 413, headers: SECURITY_HEADERS });
-        }
-        text += decoder.decode(value, { stream: true });
-      }
-      text += decoder.decode();
-    } else {
-      text = await req.text();
-      if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
-        return new Response(null, { status: 413, headers: SECURITY_HEADERS });
-      }
-    }
-    payload = JSON.parse(text);
-  } catch {
-    return new Response(null, { status: 400, headers: SECURITY_HEADERS });
-  }
-
+  const { status, data: payload } = await readJson(req, MAX_BODY_BYTES);
+  if (status) return new Response(null, { status, headers: SECURITY_HEADERS });
   if (isBotUserAgent(req.headers.get('user-agent') || '')) {
     return new Response(null, { status: 204, headers: SECURITY_HEADERS }); // known bots are not visitors (#147)
   }

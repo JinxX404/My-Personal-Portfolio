@@ -13,6 +13,7 @@
 //   answers 503 not_configured instead of inserting with the anon key:
 //   an anon insert would bypass Turnstile/rate-limit/alert and, after
 //   migration 018, is rejected by RLS anyway.
+import { readJson } from '../lib/readJson.mjs';
 import { sendContactAlert } from '../lib/contactAlert.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { isAllowedHost, isRequestOriginAllowed } from '../lib/originGuard.mjs';
@@ -85,21 +86,8 @@ export default async (req, context) => {
     return json({ ok: false, error: 'Too many requests. Please try again shortly.' }, 429,
       { 'Retry-After': String(rate.retryAfterSeconds) });
   }
-  const declaredLength = Number(req.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-    return json({ ok: false, error: 'Invalid request' }, 413);
-  }
-  let body;
-  try {
-    const text = await req.text();
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
-      return json({ ok: false, error: 'Invalid request' }, 413);
-    }
-    body = JSON.parse(text);
-  } catch {
-    return json({ ok: false, error: 'Invalid request' }, 400);
-  }
-
+  const { status, data: body } = await readJson(req, MAX_BODY_BYTES);
+  if (status) return json({ ok: false, error: 'Invalid request' }, status);
   const name = clean(body?.name, 200);
   const email = clean(body?.email, 320);
   const subject = clean(body?.subject, 200) || 'Website message';

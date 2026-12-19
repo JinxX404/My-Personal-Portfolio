@@ -1,6 +1,7 @@
 // Admin reply to a contact message, sent via Resend from the verified
 // ALERT_EMAIL_FROM sender, Reply-To the owner inbox (ALERT_EMAIL_TO).
 // Gate: verifyAdmin (AAL2 when TOTP enrolled), same as ga-history.
+import { readJson } from '../lib/readJson.mjs';
 import { clientIpFrom, readEnv, verifyAdmin } from './ga-history.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { alertConfig } from '../lib/contactAlert.mjs';
@@ -79,16 +80,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     const rate = checkRateLimit(hits, ip, { limit: 30, windowMs: 3600000, nowMs: now() });
     if (!rate.allowed) return json(429, { error: 'Reply limit reached. Try again later.' }, { 'Retry-After': String(rate.retryAfterSeconds) });
 
-    const declaredLength = Number(req.headers.get('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-      return json(413, { error: 'Reply too large.' });
-    }
-    let payload;
-    try {
-      const text = await req.text();
-      if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return json(413, { error: 'Reply too large.' });
-      payload = JSON.parse(text);
-    } catch { return json(400, { error: 'Invalid request.' }); }
+    const { status, data: payload } = await readJson(req, MAX_BODY_BYTES);
+    if (status) return json(status, { error: status === 413 ? 'Reply too large.' : 'Invalid request.' });
     const messageId = clean(payload?.messageId, 64);
     const subject = clean(payload?.subject, 200);
     const body = clean(payload?.body, 10000);
@@ -152,10 +145,11 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     let statusUpdated = true;
     if (remainingMs() >= 250) {
       try {
-        const patchRes = await fetchImpl(`${supabaseUrl}/rest/v1/contact_submissions?id=eq.${messageId}`, {
-          method: 'PATCH', headers: svc, body: JSON.stringify({ status: 'replied' }), signal: stepSignal(2000),
+        const patchRes = await fetchImpl(`${supabaseUrl}/rest/v1/contact_submissions?id=eq.${messageId}&select=id`, {
+          method: 'PATCH', headers: { ...svc, Prefer: 'return=representation' }, body: JSON.stringify({ status: 'replied' }), signal: stepSignal(2000),
         });
-        if (!patchRes.ok) {
+        const updated = patchRes.ok ? await patchRes.json() : [];
+        if (!updated?.[0]?.id) {
           statusUpdated = false;
           console.error('contact-reply status_patch_failed', patchRes.status);
         }

@@ -2,7 +2,7 @@
 // -> grounded answer (Gemini Flash). Keys stay server-side in Netlify env:
 // GEMINI_API_KEY, SUPABASE_SERVICE_ROLE_KEY. Optional: GEMINI_MODEL,
 // GEMINI_EMBED_MODEL, ALLOWED_ORIGINS / SITE_ORIGIN (extra allowed hosts),
-// ALLOW_PREVIEW_ORIGINS=1 (allow *.netlify.app), RAG_DAILY_QUESTION_CAP
+// ALLOW_PREVIEW_ORIGINS=1 (allow Netlify previews for this site), RAG_DAILY_QUESTION_CAP
 // (global daily ceiling, default 500, 0 disables).
 // Abuse layers (no Turnstile friction for visitors): application/json
 // only, Origin/Sec-Fetch-Site allowlist (same pattern as contact-submit
@@ -10,6 +10,7 @@
 // from rag_questions so distributed callers cannot drain the free
 // Gemini quota. Direct scripted callers can forge Origin; the cap is
 // the hard ceiling for them.
+import { readJson } from '../lib/readJson.mjs';
 import { readEnv } from './ga-history.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { isRequestOriginAllowed } from '../lib/originGuard.mjs';
@@ -118,14 +119,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         { 'Retry-After': String(rate.retryAfterSeconds) });
     }
 
-    const declaredLength = Number(req.headers.get('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
-      return json(413, { error: 'Question too long.' });
-    }
-    let payload;
-    const raw = await req.text().catch(() => '');
-    if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) return json(413, { error: 'Question too long.' });
-    try { payload = JSON.parse(raw); } catch { return json(400, { error: 'Invalid request.' }); }
+    const { status, data: payload } = await readJson(req, MAX_BODY_BYTES);
+    if (status) return json(status, { error: status === 413 ? 'Question too long.' : 'Invalid request.' });
     const question = cleanQuestion(payload?.question);
     if (!question) return json(400, { error: 'Ask a question first.' });
     const history = cleanHistory(payload?.history);

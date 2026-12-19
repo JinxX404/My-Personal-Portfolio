@@ -293,3 +293,25 @@ test('AUD-056/AUD-030: alertConfig comma-only rejected, keepalive text() error s
   assert.equal((await reindexHandler(new Request('https://moatazz.site/.netlify/functions/rag-reindex', { headers: { Authorization: 'Bearer bad-999' } }), { ip: '7.7.7.9' })).status, 429);
   assert.equal(reindexAuthCalls, 20);
 });
+
+test('the body limit stops chunked requests and preserves split UTF-8 text', async () => {
+  const { readJson } = await import('../../netlify/lib/readJson.mjs');
+  const bytes = new TextEncoder().encode(JSON.stringify('\u0645\u0631\u062d\u0628\u0627'));
+  let cancelled = false;
+  function request() {
+    let offset = 0;
+    return new Request('https://example.com', {
+      method: 'POST', duplex: 'half',
+      body: new ReadableStream({
+        pull(controller) {
+          if (offset === bytes.length) return controller.close();
+          controller.enqueue(bytes.slice(offset, ++offset));
+        },
+        cancel() { cancelled = true; },
+      }),
+    });
+  }
+  assert.deepEqual(await readJson(request(), bytes.length), { data: '\u0645\u0631\u062d\u0628\u0627' });
+  assert.deepEqual(await readJson(request(), 3), { status: 413 });
+  assert.equal(cancelled, true);
+});
