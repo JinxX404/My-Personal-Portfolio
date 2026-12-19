@@ -12,6 +12,8 @@ import SecuritySettingsTab from './settings-tabs/SecuritySettingsTab';
 import AiSettingsTab from './settings-tabs/AiSettingsTab';
 import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC } from '../../../i18n/content.mjs';
 import { syncSettingsSlices } from '../../../lib/adminSave.mjs';
+import { profileMediaUrls } from '../../../lib/mediaLifecycle.mjs';
+import { cleanupProfileMediaUrls, cleanupUploadedMedia } from '../../../services/storageService';
 import { arabicCareerGaps } from '../../../lib/styleD.mjs';
 import { shouldGuardNavigation } from '../../../lib/unsavedGuard.mjs';
 
@@ -47,12 +49,26 @@ const SettingsManager = () => {
   const [langMode, setLangMode] = useState('both');
   const [isSaving, setIsSaving] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [mediaResetVersion, setMediaResetVersion] = useState(0);
 
   const [profileSettings, setProfileSettings] = useState(settings.profile);
   const [socialLinks, setSocialLinks] = useState(settings.social_links);
   const [siteSettings, setSiteSettings] = useState(settings.site_settings);
   const [seoSettings, setSeoSettings] = useState(settings.seo_settings);
   const [careerData, setCareerData] = useState(settings.career_data || { timeline: [] });
+  const stagedProfileUploadsRef = useRef([]);
+  const saveInFlightRef = useRef(false);
+  const unmountedRef = useRef(false);
+
+  const recordProfileUpload = useCallback((upload) => {
+    stagedProfileUploadsRef.current.push(upload);
+    if (unmountedRef.current) void cleanupUploadedMedia([upload]);
+  }, []);
+
+  const cleanupStagedProfileUploads = useCallback(async () => {
+    const abandoned = stagedProfileUploadsRef.current.splice(0);
+    await cleanupUploadedMedia(abandoned.filter((item) => !item.submitted));
+  }, []);
 
   useEffect(() => {
     if (location.state?.tab) {
@@ -194,6 +210,14 @@ const SettingsManager = () => {
     };
   }, [isDirty, isSaving, navigate]);
 
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (!saveInFlightRef.current) void cleanupStagedProfileUploads();
+    };
+  }, [cleanupStagedProfileUploads]);
+
   const missingByTab = {
     profile: missingArabic(profileSettings, PROFILE_SPEC).length,
     site: missingArabic(siteSettings, SITE_SPEC).length,
@@ -204,7 +228,9 @@ const SettingsManager = () => {
   const activeMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
 
   const handleSaveSection = async () => {
+    if (saveInFlightRef.current) return;
     setIsSaving(true);
+    saveInFlightRef.current = true;
     try {
       const payloadByTab = {
         profile: { profile: profileSettings },
@@ -217,12 +243,25 @@ const SettingsManager = () => {
       // Only the active tab's slice is written; the other slices keep
       // whatever is newest in the database (and their unsaved local edits).
       const patch = payloadByTab[activeTab] || {};
+      const previousProfile = syncedRef.current.profile;
+      const staged = [...stagedProfileUploadsRef.current];
+      const submitted = new Set(profileMediaUrls(patch.profile));
+      for (const upload of staged) {
+        if (submitted.has(upload.data)) upload.submitted = true;
+      }
       const result = await updateSettings(patch);
-
+      // Keep the form and its files intact for retry on a lost response.
       if (!result.success) throw new Error(result.error);
 
       syncedRef.current = { ...syncedRef.current, ...patch };
       setSyncVersion((v) => v + 1);
+
+      if (activeTab === 'profile') {
+        stagedProfileUploadsRef.current = stagedProfileUploadsRef.current.filter((item) => !staged.includes(item));
+        const oldMedia = [...profileMediaUrls(previousProfile), ...staged.map((item) => item.data)];
+        // The server scan also covers references in other content or tabs.
+        await cleanupProfileMediaUrls(oldMedia.filter((url) => !submitted.has(url)));
+      }
 
       const tabMissing = missingByTab[activeTab] || 0;
       if (tabMissing > 0) {
@@ -234,11 +273,15 @@ const SettingsManager = () => {
       console.error('Error saving settings:', error);
       toast.error(error.message || 'Failed to save settings.');
     } finally {
+      saveInFlightRef.current = false;
+      if (unmountedRef.current) await cleanupStagedProfileUploads();
       setIsSaving(false);
     }
   };
 
   const handleConfirmReset = () => {
+    void cleanupStagedProfileUploads();
+    setMediaResetVersion((version) => version + 1);
     syncedRef.current = {
       profile: settings.profile,
       social_links: settings.social_links,
@@ -330,7 +373,13 @@ const SettingsManager = () => {
       </div>
 
       {activeTab === 'profile' && (
-        <ProfileSettingsTab settings={profileSettings} onChange={setProfileSettings} langMode={langMode} />
+        <ProfileSettingsTab
+          settings={profileSettings}
+          onChange={setProfileSettings}
+          onMediaUploaded={recordProfileUpload}
+          mediaResetVersion={mediaResetVersion}
+          langMode={langMode}
+        />
       )}
       {activeTab === 'social' && (
         <SocialLinksTabDynamic settings={socialLinks} onChange={setSocialLinks} />

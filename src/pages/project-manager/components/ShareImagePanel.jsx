@@ -5,7 +5,7 @@ import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { getSupabase } from 'lib/supabase';
 import { firstImageUrl } from 'lib/projectMedia';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
-import { bucketPathFromUrl, deleteImage, uploadBlob } from 'services/storageService';
+import { cleanupProjectMediaUrls, cleanupUploadedMedia, uploadBlob } from 'services/storageService';
 import { StatusMark } from 'components/admin/AdminPrimitives';
 
 const pick = (en, ar, lang) => (lang === 'ar' && typeof ar === 'string' && ar.trim() ? ar : en) || '';
@@ -34,6 +34,8 @@ const ShareImagePanel = ({ projectId, formData, setFormData, onSaved }) => {
   const cover = coverOf(formData.heroImages) || coverOf(formData.screenshots) || firstImageUrl(formData.heroImages);
 
   const redrawSeqRef = useRef(0);
+  const stagedShareUploadsRef = useRef(new Map());
+  const saveInFlightRef = useRef(false);
   const redraw = useCallback(async () => {
     const seq = ++redrawSeqRef.current;
     setDrawing(true);
@@ -79,34 +81,63 @@ const ShareImagePanel = ({ projectId, formData, setFormData, onSaved }) => {
   }, [redraw]);
 
   const save = async () => {
-    if (!projectId) return;
+    if (!projectId || saveInFlightRef.current) return;
     setSaving(true);
+    saveInFlightRef.current = true;
+    const revision = redrawSeqRef.current;
+    const cleanupStaged = async () => {
+      const uploads = [...stagedShareUploadsRef.current.values()].filter((item) => !item.submitted);
+      const results = await cleanupUploadedMedia(uploads);
+      results.forEach((result) => {
+        if (!result.deleted) return;
+        for (const [key, upload] of stagedShareUploadsRef.current) {
+          if (upload.path === result.path && upload.bucket === result.bucket) stagedShareUploadsRef.current.delete(key);
+        }
+      });
+      return results;
+    };
     try {
-      const stamp = Date.now();
       const urls = {};
       for (const lang of ['en', 'ar']) {
-        const blob = await canvasToBlob(canvases[lang].current);
-        const result = await uploadBlob(blob, `share/${projectId}/${lang}-${stamp}.${SHARE_IMAGE_EXT}`, SHARE_IMAGE_MIME);
-        if (!result.success) throw new Error(result.error || 'Upload failed');
+        const cacheKey = `${projectId}:${revision}:${lang}`;
+        let result = stagedShareUploadsRef.current.get(cacheKey);
+        if (!result) {
+          const blob = await canvasToBlob(canvases[lang].current);
+          const suffix = Math.random().toString(36).slice(2) || '0';
+          result = await uploadBlob(blob, `share/${projectId}/${lang}-${Date.now()}-${suffix}.${SHARE_IMAGE_EXT}`, SHARE_IMAGE_MIME);
+          if (!result.success) throw new Error(result.error || 'Upload failed');
+          stagedShareUploadsRef.current.set(cacheKey, result);
+        }
         urls[lang] = result.data;
       }
       const supabase = await getSupabase();
-      const { error } = await supabase
+      const selected = ['en', 'ar'].map((lang) => stagedShareUploadsRef.current.get(`${projectId}:${revision}:${lang}`));
+      selected.forEach((item) => { item.submitted = true; });
+      const { data, error, status } = await supabase
         .from('projects')
         .update({ share_image: urls.en, share_image_ar: urls.ar })
-        .eq('id', projectId);
+        .eq('id', projectId)
+        .select('id')
+        .maybeSingle();
+      if ((status >= 400 && status < 500) || (!error && !data)) {
+        selected.forEach((item) => { item.submitted = false; });
+      }
       if (error) {
         if (isMissingShareColumn(error)) {
           setNeedsMigration(true);
+          await cleanupStaged();
           warning('Images uploaded, but the database needs migration 010 before they can be used.', 8000);
           return;
         }
         throw error;
       }
-      const old = [formData.shareImage, formData.shareImageAr]
-        .map(bucketPathFromUrl)
-        .filter((path) => path.startsWith(`share/${projectId}/`));
-      old.forEach((path) => deleteImage(path));
+      if (!data?.id) throw new Error('Share images were not saved because the project row was not updated.');
+      for (const [key, upload] of stagedShareUploadsRef.current) {
+        if (selected.includes(upload)) stagedShareUploadsRef.current.delete(key);
+        else upload.submitted = false;
+      }
+      await cleanupProjectMediaUrls([formData.shareImage, formData.shareImageAr], projectId);
+      await cleanupStaged();
       if (onSaved) {
         onSaved({ shareImage: urls.en, shareImageAr: urls.ar });
       } else {
@@ -114,8 +145,10 @@ const ShareImagePanel = ({ projectId, formData, setFormData, onSaved }) => {
       }
       success('Share preview images saved.');
     } catch (err) {
+      await cleanupStaged();
       showError(`Could not save share images: ${err.message}`);
     } finally {
+      saveInFlightRef.current = false;
       setSaving(false);
     }
   };
