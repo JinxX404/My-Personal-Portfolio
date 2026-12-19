@@ -34,13 +34,34 @@ test('exportBackup fails loudly on HTTP error, never silently partial', async ()
 
 test('uptime check: all 200 ok, any failure flips ok, no /cv or rag paths', async () => {
   assert.ok(!UPTIME_PATHS.some((p) => p.includes('cv') || p.includes('rag')));
-  const good = await checkUptime({ fetchImpl: async () => ({ status: 200 }) });
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/sitemap.xml')) return new Response(
+      '<?xml version="1.0"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.org/</loc></url></urlset>',
+      { headers: { 'content-type': 'application/xml; charset=utf-8' } },
+    );
+    if (url.endsWith('/llms.txt')) return new Response('# Portfolio');
+    return new Response('<html></html>', { headers: { 'content-type': 'text/html' } });
+  };
+  const good = await checkUptime({ fetchImpl });
   assert.equal(good.ok, true);
   const bad = await checkUptime({
-    fetchImpl: async (url) => ({ status: url.endsWith('/ar') ? 500 : 200 }),
+    fetchImpl: async (url) => url.endsWith('/ar') ? new Response(null, { status: 500 }) : fetchImpl(url),
   });
   assert.equal(bad.ok, false);
   assert.equal(bad.results.find((r) => r.path === '/ar').status, 500);
+  for (const [path, type, text] of [
+    ['/sitemap.xml', 'text/html', '<html></html>'],
+    ['/sitemap.xml', 'application/xml', '<html></html>'],
+    ['/sitemap.xml', 'application/xml', '<urlset></urlset>'],
+    ['/llms.txt', 'text/plain', '<html></html>'],
+    ['/ar', 'text/plain', 'unavailable'],
+  ]) {
+    const result = await checkUptime({ paths: [path], fetchImpl: async () =>
+      new Response(text, { headers: { 'content-type': type } }) });
+    assert.equal(result.ok, false);
+    assert.equal(result.results[0].status, 200);
+    assert.ok(result.results[0].error);
+  }
 });
 
 test('docs inventory: README + env example name migrations 027 and env inventory', async () => {

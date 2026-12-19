@@ -3,10 +3,10 @@
 // doc/test/migration commits burn zero build minutes. Fail-safe: any
 // doubt (no refs, git error, empty diff, first build) builds.
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 const IGNORABLE = [
-  /\.md$/i,
+  /^[^/]+\.md$/i,
   /^docs\//,
   /^\.github\//,
   /(^|\/)__tests__\//,
@@ -47,4 +47,4 @@ function main() {
   process.exit(1);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main();
