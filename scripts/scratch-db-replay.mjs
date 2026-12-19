@@ -13,12 +13,14 @@
 // Dev-only, not an app dependency:
 //   npm install --no-save embedded-postgres pg
 //   node scripts/scratch-db-replay.mjs [max-migration-number]
-// or point PG_BIN at a directory containing initdb/pg_ctl/postgres
+// or point PG_BIN at a pgvector-enabled Postgres bin directory
 // (pg is still needed). Never run against the live project: this
-// creates and destroys a throwaway database under /tmp.
+// creates and destroys a throwaway database in the operating-system temp dir.
 
 import { spawnSync, execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, mkdirSync, rmSync, chownSync, cpSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdirSync, rmSync, chownSync, cpSync, existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 let pg;
@@ -34,33 +36,34 @@ const migrationsDir = join(repoRoot, 'supabase/migrations');
 const scratchDir = join(repoRoot, 'supabase/scratch');
 const maxMigration = Number(process.argv[2] || 999);
 
-// Server binaries: PG_BIN, else the embedded-postgres package staged
-// under /tmp (some mounts are not executable by the uid postgres must
-// run as; postgres refuses to run as root).
+// Server binaries: PG_BIN, else the embedded-postgres package for this
+// platform. The bundled package currently provides Linux x64 binaries;
+// other platforms can point PG_BIN to a local pgvector build.
 let bin = process.env.PG_BIN;
 if (!bin) {
-  const nativeSrc = join(
-    repoRoot, 'node_modules/@embedded-postgres/linux-x64/native');
+  const nativeSrc = join(repoRoot, 'node_modules', `@embedded-postgres/${process.platform}-${process.arch}/native`);
   if (!existsSync(join(nativeSrc, 'bin/initdb'))) {
-    console.error('Missing dev dependency: npm install --no-save embedded-postgres pg');
+    console.error('Postgres binaries not found. Set PG_BIN to a pgvector-enabled Postgres bin directory.');
     process.exit(2);
   }
-  if (!existsSync('/tmp/pg-native/bin/initdb')) {
-    cpSync(nativeSrc, '/tmp/pg-native', { recursive: true });
-    execFileSync('chmod', ['-R', 'a+rX', '/tmp/pg-native']);
+  const stagedRoot = join(tmpdir(), 'pg-native');
+  if (!existsSync(join(stagedRoot, 'bin', 'initdb'))) {
+    cpSync(nativeSrc, stagedRoot, { recursive: true });
+    if (process.platform !== 'win32') execFileSync('chmod', ['-R', 'a+rX', stagedRoot]);
   }
-  bin = '/tmp/pg-native/bin';
+  bin = join(stagedRoot, 'bin');
 }
-const dataDir = '/tmp/pg-scratch-replay';
-const port = 55432;
+const dataDir = mkdtempSync(join(tmpdir(), 'pg-scratch-replay-'));
 const NOBODY = 65534;
-const asPostgresUser = process.getuid && process.getuid() === 0
+const asPostgresUser = process.platform !== 'win32' && process.getuid && process.getuid() === 0
   ? { uid: NOBODY, gid: NOBODY }
   : {};
+const binary = (name) => join(bin, process.platform === 'win32' ? `${name}.exe` : name);
+let scratchPort;
 
 const lines = [];
 const log = (s = '') => { lines.push(s); console.log(s); };
-const results = { pass1: [], smoke: null, pass2: [] };
+const results = { pass1: [], smoke: null, upgrade: null, pass2: [] };
 
 const runAsNobody = (cmd, args) => {
   const r = spawnSync(cmd, args, { ...asPostgresUser, encoding: 'utf8' });
@@ -94,32 +97,46 @@ async function runFile(client, name, sql) {
 
 async function freshClient(database) {
   const client = new pg.Client({
-    host: '/tmp', port, user: 'postgres', database,
+    host: '127.0.0.1', port: scratchPort, user: 'postgres', database,
   });
   await client.connect();
   return client;
 }
 
+async function findAvailablePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      server.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
 async function main() {
-  log('# Scratch Postgres replay');
-  log(`migrations: ${migrationsDir}`);
-  log(execFileSync(join(bin, 'postgres'), ['--version'], { encoding: 'utf8' }).trim());
-
-  rmSync(dataDir, { recursive: true, force: true });
-  mkdirSync(dataDir, { recursive: true });
-  if (asPostgresUser.uid) chownSync(dataDir, NOBODY, NOBODY);
-  runAsNobody(join(bin, 'initdb'), [
-    '-D', dataDir, '-U', 'postgres', '--auth=trust',
-    '-E', 'UTF8', '--no-locale',
-  ]);
-  runAsNobody(join(bin, 'pg_ctl'), [
-    '-D', dataDir, '-l', `${dataDir}/server.log`, '-w', 'start',
-    '-o', `-k /tmp -p ${port} -c listen_addresses= -c fsync=off`,
-  ]);
-
+  let serverStarted = false;
   try {
+    scratchPort = await findAvailablePort();
+    log('# Scratch Postgres replay');
+    log(`migrations: ${migrationsDir}`);
+    log(execFileSync(binary('postgres'), ['--version'], { encoding: 'utf8' }).trim());
+
+    mkdirSync(dataDir, { recursive: true });
+    if (asPostgresUser.uid) chownSync(dataDir, NOBODY, NOBODY);
+    runAsNobody(binary('initdb'), [
+      '-D', dataDir, '-U', 'postgres', '--auth=trust',
+      '-E', 'UTF8', '--no-locale',
+    ]);
+    runAsNobody(binary('pg_ctl'), [
+      '-D', dataDir, '-l', join(dataDir, 'server.log'), '-w', 'start',
+      '-o', `-p ${scratchPort} -c listen_addresses=127.0.0.1 -c fsync=off`,
+    ]);
+    serverStarted = true;
+
     let client = await freshClient('postgres');
     await client.query('create database scratch');
+    await client.query('alter database scratch set search_path = public, extensions');
     await client.end();
     client = await freshClient('scratch');
     const version = await client.query('select version() as v');
@@ -129,6 +146,22 @@ async function main() {
     const stubResult = await runFile(client, 'supabase-stub.sql', stub);
     log(`stub: ${stubResult.ok ? 'OK' : 'FAIL ' + stubResult.error}`);
     results.stub = stubResult;
+    if (!stubResult.ok) {
+      await client.end().catch(() => {});
+      throw new Error(`supabase-stub.sql failed: ${stubResult.error}`);
+    }
+
+    const extensionResult = await runFile(
+      client,
+      'pgvector-extension.sql',
+      'create extension if not exists vector with schema extensions;',
+    );
+    log(`pgvector in extensions: ${extensionResult.ok ? 'OK' : 'FAIL ' + extensionResult.error}`);
+    results.extension = extensionResult;
+    if (!extensionResult.ok) {
+      await client.end().catch(() => {});
+      throw new Error('pgvector is required. Use a Postgres build with pgvector installed and set PG_BIN to its bin directory.');
+    }
     await client.end();
 
     const files = readdirSync(migrationsDir)
@@ -169,6 +202,17 @@ async function main() {
     }
     await sc.end().catch(() => {});
 
+    const latestMigration = files.at(-1);
+    if (latestMigration && Number(latestMigration.slice(0, 3)) >= 28) {
+      log(`\n## Forward migration idempotency (${latestMigration})`);
+      const sql = readFileSync(join(migrationsDir, latestMigration), 'utf8');
+      const c = await freshClient('scratch');
+      results.upgrade = await runFile(c, latestMigration, sql);
+      await c.end().catch(() => {});
+      log(`${results.upgrade.ok ? 'OK  ' : 'FAIL'} ${latestMigration}` +
+        (results.upgrade.ok ? '' : ` -- line ${results.upgrade.line}: ${results.upgrade.error}`));
+    }
+
     log('\n## Pass 2: re-run same migrations (idempotency catalog)');
     for (const name of files) {
       const sql = readFileSync(join(migrationsDir, name), 'utf8');
@@ -182,9 +226,12 @@ async function main() {
     const failed2 = results.pass2.filter((r) => !r.ok);
     log(`pass2: ${results.pass2.length - failed2.length}/${results.pass2.length} ok`);
   } finally {
-    spawnSync(join(bin, 'pg_ctl'), ['-D', dataDir, '-m', 'immediate', 'stop'],
-      { ...asPostgresUser, encoding: 'utf8' });
-    if (results.pass1.some((r) => !r.ok) || !results.smoke?.ok) {
+    if (serverStarted) {
+      spawnSync(binary('pg_ctl'), ['-D', dataDir, '-m', 'immediate', 'stop'],
+        { ...asPostgresUser, encoding: 'utf8' });
+    }
+    rmSync(dataDir, { recursive: true, force: true });
+    if (results.pass1.some((r) => !r.ok) || !results.smoke?.ok || results.upgrade?.ok === false) {
       process.exitCode = 1;
     }
   }

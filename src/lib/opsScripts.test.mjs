@@ -1,20 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { BACKUP_TABLES, backupFilename, exportBackup, fetchTable } from '../../scripts/backup-export.mjs';
+import { BACKUP_ORDER_BY, BACKUP_TABLES, backupFilename, exportBackup, fetchTable } from '../../scripts/backup-export.mjs';
+import { deleteFiles, findUnreferenced } from '../../scripts/storage-audit.mjs';
 import { UPTIME_PATHS, checkUptime } from '../../scripts/uptime-check.mjs';
 
 test('backup tables cover content, messages, analytics and RAG', () => {
   for (const t of ['projects', 'portfolio_settings', 'contact_submissions', 'analytics_events', 'rag_chunks']) {
     assert.ok(BACKUP_TABLES.includes(t), t);
   }
+  assert.ok(BACKUP_TABLES.indexOf('skill_categories') < BACKUP_TABLES.indexOf('skills'));
+  assert.equal(BACKUP_ORDER_BY.admin_users, 'user_id.asc');
   assert.match(backupFilename(new Date('2026-12-17T10:00:00Z')), /^backup-2026-12-17T10-00-00-000Z\.json$/);
 });
 
 test('fetchTable pages past the row cap with Range headers', async () => {
   const ranges = [];
+  const urls = [];
   const fetchImpl = async (url, opts) => {
+    urls.push(url);
     ranges.push(opts.headers.Range);
+    assert.ok(opts.signal instanceof AbortSignal);
     const from = Number(opts.headers.Range.split('-')[0]);
     const rows = from === 0 ? Array.from({ length: 2 }, (_, i) => ({ id: i })) : [{ id: 2 }];
     return { ok: true, json: async () => rows };
@@ -22,6 +28,56 @@ test('fetchTable pages past the row cap with Range headers', async () => {
   const rows = await fetchTable(fetchImpl, 'https://x.supabase.co', 'k', 'projects', 2);
   assert.equal(rows.length, 3);
   assert.deepEqual(ranges, ['0-1', '2-3']);
+  assert.ok(urls.every((url) => url.includes('?select=*&order=id.asc')));
+});
+
+test('backup paging treats an exact page-boundary 416 as clean EOF', async () => {
+  const ranges = [];
+  const fetchImpl = async (_url, options) => {
+    ranges.push(options.headers.Range);
+    if (options.headers.Range === '0-1') {
+      return { ok: true, status: 200, json: async () => [{ id: 1 }, { id: 2 }] };
+    }
+    return { ok: false, status: 416 };
+  };
+  const rows = await fetchTable(fetchImpl, 'https://x.supabase.co', 'secret', 'projects', 2);
+  assert.deepEqual(rows, [{ id: 1 }, { id: 2 }]);
+  assert.deepEqual(ranges, ['0-1', '2-3']);
+});
+
+test('backup paging retries transient 5xx and fails a first-page 416', async () => {
+  let attempts = 0;
+  const rows = await fetchTable(async () => {
+    attempts += 1;
+    if (attempts === 1) return { ok: false, status: 503 };
+    return { ok: true, status: 200, json: async () => [{ id: 1 }] };
+  }, 'https://x.supabase.co', 'secret', 'projects', 2, { retryDelayMs: 0 });
+  assert.deepEqual(rows, [{ id: 1 }]);
+  assert.equal(attempts, 2);
+  await assert.rejects(
+    fetchTable(async () => ({ ok: false, status: 416 }), 'https://x.supabase.co', 'secret', 'projects', 2),
+    /projects: HTTP 416/,
+  );
+});
+
+test('storage audit matches URL-encoded and decoded paths without hiding unrelated files', () => {
+  const files = [
+    { bucket: 'project-images', path: 'case studies/Prøject 20%/cover image.png', name: 'cover image.png' },
+    { bucket: 'project-images', path: 'old/unused.png', name: 'unused.png' },
+  ];
+  const texts = [JSON.stringify({ image: 'https://cdn.example/case%20studies/Pr%C3%B8ject%2020%25/cover%20image.png' })];
+  assert.deepEqual(findUnreferenced(files, texts), [files[1]]);
+});
+
+test('storage deletes are sent in batches of at most 100 paths', async () => {
+  const sizes = [];
+  await deleteFiles('https://x.supabase.co', 'secret', 'project-images', Array.from({ length: 205 }, (_, i) => `f-${i}`), {
+    fetchImpl: async (_url, options) => {
+      sizes.push(JSON.parse(options.body).prefixes.length);
+      return { ok: true, json: async () => [] };
+    },
+  });
+  assert.deepEqual(sizes, [100, 100, 5]);
 });
 
 test('exportBackup fails loudly on HTTP error, never silently partial', async () => {
@@ -78,4 +134,16 @@ test('docs inventory: README + env example name migrations 027 and env inventory
   }
   assert.match(runbook, /backup:export/);
   assert.match(runbook, /2027-06-09/);
+});
+
+test('backup follows a smaller server cap and rejects incomplete ranges', async () => {
+  const paged = async (_url, { headers }) => {
+    const from = Number(headers.Range.split('-')[0]);
+    assert.ok(from < 3);
+    return Response.json([{ id: from }], { status: 206, headers: { 'content-range': `${from}-${from}/3` } });
+  };
+  assert.deepEqual(await fetchTable(paged, 'https://x', 'k', 'projects'), [{ id: 0 }, { id: 1 }, { id: 2 }]);
+  await assert.rejects(fetchTable(async () => Response.json([], {
+    headers: { 'content-range': '*/3' },
+  }), 'https://x', 'k', 'skills'), /inconsistent export/);
 });

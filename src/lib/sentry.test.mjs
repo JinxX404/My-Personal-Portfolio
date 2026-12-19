@@ -201,9 +201,25 @@ test('backup upload posts to private backups bucket', async () => {
   let seen;
   const out = await uploadBackup({
     base: 'https://x.supabase.co', key: 'k', filename: 'backup-1.json', body: '{}',
-    fetchImpl: async (url, opts) => { seen = { url, opts }; return { ok: true }; },
+    fetchImpl: async (url, opts) => {
+      if (url.endsWith('/bucket/backups')) return Response.json({ id: 'backups', public: false });
+      seen = { url, opts };
+      return { ok: true };
+    },
   });
   assert.equal(out, 'backups/backup-1.json');
   assert.match(seen.url, /\/storage\/v1\/object\/backups\/backup-1\.json$/);
   assert.equal(seen.opts.method, 'POST');
+});
+
+test('a public or unverifiable backup bucket receives no data', async () => {
+  for (const info of [{ id: 'backups', public: true }, {}]) {
+    await assert.rejects(uploadBackup({
+      base: 'https://x.supabase.co', key: 'k', filename: 'backup-1.json', body: '{}',
+      fetchImpl: async (_url, opts) => {
+        assert.equal(opts.body, undefined);
+        return Response.json(info);
+      },
+    }), /private backup bucket/);
+  }
 });
