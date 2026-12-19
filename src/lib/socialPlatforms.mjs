@@ -58,5 +58,3 @@ export function detectPlatform(url, key = '', lang = 'en') {
   const platform = byHost || PLATFORMS.find((p) => p.key === normalizedKey) || WEBSITE;
   return { ...platform, label: lang === 'ar' && platform.nameAr ? platform.nameAr : platform.name };
 }
-
-export const PLATFORM_KEYS = PLATFORMS.map((p) => p.key);

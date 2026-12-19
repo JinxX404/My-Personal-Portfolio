@@ -76,7 +76,7 @@ html[lang="ar"] .d-site {
 .d-site ::selection { background: var(--ink); color: var(--bg); } /* AA in both themes (#148) */
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-.d-site h2, .d-site h3, .d-site .side p { text-wrap: pretty; }
+.d-site h2, .d-site h3, .d-site .d-side p { text-wrap: pretty; }
 
 .d-site::before {
   content: "";
@@ -723,20 +723,6 @@ html[dir="rtl"] .d-clinks a::after { content: "\2196"; }
 .d-clinks a:hover { color: var(--acc-text, var(--acc)); }
 .d-clinks a:hover::after { color: var(--acc-text, var(--acc)); transform: translate(3px, -3px); }
 html[dir="rtl"] .d-clinks a:hover::after { transform: translate(-3px, -3px); }
-.d-send {
-  margin-top: 18px;
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.38em;
-  text-decoration-skip-ink: auto;
-  cursor: pointer;
-}
-.d-send:hover { color: var(--acc-text, var(--acc)); }
 /* CTA hierarchy — chosen design 3 on mobile and desktop alike:
    paper outline bar, label at start, orange arrow circle at end;
    quiet underlined secondary under it, aligned to the end.
@@ -1187,7 +1173,7 @@ html[lang="ar"] .d-chapter p,
 html[lang="ar"] .d-chapter-list li { font-size: 16.5px; line-height: 1.95; }
 html[lang="ar"] .d-chapter-list { gap: 12px; }
 html[lang="ar"] .d-chapter .lead { font-size: 19.5px; line-height: 1.85; }
-.d-chapter .prose { color: var(--mute); font-size: 15px; white-space: pre-wrap; }
+
 .d-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .d-gallery figure { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--card); margin: 0; min-width: 0; }
 .d-gallery figure.wide { grid-column: 1 / -1; }
@@ -1242,28 +1228,6 @@ html[lang="ar"] .d-about-page > .d-tagline {
   padding-block: clamp(20px, 2.6vw, 30px);
 }
 .d-about-page > .d-sec .d-erow > div { min-width: 0; }
-.d-form { display: grid; gap: 14px; max-width: 640px; margin-top: 28px; }
-.d-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
-.d-form input, .d-form textarea, .d-form select {
-  width: 100%;
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px 14px;
-  font: inherit;
-}
-.d-form button[type="submit"] {
-  justify-self: start;
-  background: var(--ink);
-  color: var(--bg);
-  border: 0;
-  border-radius: 999px;
-  padding: 12px 22px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.d-form button[type="submit"]:hover { background: var(--acc); color: #141414; }
 .d-note { color: var(--mute); margin-top: 12px; }
 
 @media (max-width: 900px) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
-import { createPageViewTracker, fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
+import { createGaViewQueue, fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
 import { alertConfig, buildAlertEmail, sendContactAlert } from '../../netlify/lib/contactAlert.mjs';
 import cvHandler, { cvDownloadPayload, cvTargetFromProfile, pingCvDownload } from '../../netlify/functions/cv.mjs';
@@ -108,36 +108,28 @@ test('page_view counts once per full load and once per SPA navigation', async ()
   // effect must skip exactly that route or every full load counts twice.
   assert.ok(layout.includes("send_page_view: false"), 'config sends no page view');
   assert.ok(layout.includes('createGaViewQueue('), 'manual views queue until tag load');
-  assert.ok(layout.includes('gaViewQueueRef.current.note(route)'), 'manual effect queues pre-load routes');
+  assert.ok(layout.includes('gaViewQueueRef.current.note({ path: route, title: siteTitle })'), 'manual effect queues pre-load routes');
   assert.ok(layout.includes('page_path: location.pathname'), 'SPA views keep page_path without query variants');
   assert.ok(layout.includes('page_title: siteTitle'), 'SPA views carry this route title, not the previous page title');
 
-  // Normal public start: initial route skipped once, SPA nav sends,
-  // returning to the initial route later sends again.
-  const normal = createPageViewTracker('/');
-  assert.equal(normal.shouldSend('/'), false, 'initial route is enhanced-measurement covered');
-  assert.equal(normal.shouldSend('/projects/p-1'), true, 'SPA navigation sends');
-  assert.equal(normal.shouldSend('/'), true, 'returning to the initial route sends');
+  const queue = createGaViewQueue();
+  const home = { path: '/', title: 'Home' };
+  const projects = { path: '/projects', title: 'Projects' };
+  queue.note(home);
+  queue.note(projects);
+  assert.deepEqual(queue.markLoaded(), [home], 'the tag covers the route current at load');
+  queue.note(home);
+  assert.equal(queue.pending, 0, 'later navigations use the live tag');
 
-  // Slow settings/tag: visitor SPA-navigates before gtag exists, so the
-  // first shouldSend call is for the case-study route. It must send —
-  // anchoring coverage to the route at tag init skipped exactly this
-  // view (observed live 2026-12-12).
-  const slowTag = createPageViewTracker('/');
-  assert.equal(slowTag.shouldSend('/projects/p-1'), true, 'early SPA navigation still sends');
-  assert.equal(slowTag.shouldSend('/'), true, 'and home sends when reached again');
-
-  // Consent-required: no shouldSend calls until accept; accepting on the
-  // initial route still skips it once, next SPA navigation sends.
-  const consent = createPageViewTracker('/ar');
-  assert.equal(consent.shouldSend('/ar'), false, 'initial route covered after consent');
-  assert.equal(consent.shouldSend('/ar/projects'), true, 'post-consent SPA navigation sends');
-
-  // Excluded start (admin/login): first public page is an SPA navigation
-  // enhanced measurement does not cover, so manual sends it.
-  const adminStart = createPageViewTracker('/admin', { startedExcluded: true });
-  assert.equal(adminStart.shouldSend('/'), true, 'first public view after admin start sends');
-  assert.equal(adminStart.shouldSend('/projects'), true, 'later SPA navigation sends');
+  queue.reset();
+  queue.note(projects);
+  queue.markLoadedOnly();
+  assert.deepEqual(queue.drain(), [projects], 'a tag loaded in admin preserves public page titles');
+  assert.deepEqual(queue.drain(), [], 'only flush once');
+  queue.reset();
+  queue.note(home);
+  queue.reset();
+  assert.equal(queue.pending, 0, 'disabling analytics drops queued views');
 });
 
 test('project id from path', () => {

@@ -3,64 +3,14 @@
 // Layout.jsx. Events are no-ops on excluded paths (login, admin), so
 // admin pages and logged-out previews stay clean.
 //
-// Early queue + revocation: before settings/consent are known, gtag may
-// not exist yet, so events queue in memory (cap 50) instead of being
-// lost. Layout flushes them once the tag stub is created and the gate
-// has passed, or drops them and disables GA (setGaEnabled(false)) when
-// consent is denied/revoked, settings fail, or no Measurement ID is
-// configured. While disabled, trackEvent sends and queues nothing to
-// GA — the own collector has its own identical gate and is unaffected
-// by the GA switch (e.g. collector-only when no GA ID is set).
+// Hold up to 50 events while settings load. Layout drops the queue if
+// analytics is disabled or the site has no measurement ID.
 //
 // Never pass personal data (name, email, message text, phone) in params:
 // values that look like an email address or a phone number are dropped.
 
 import { isAnalyticsExcludedPath } from './pageMeta.js';
 import { collectCustomEvent, parseUtm, stripPhones } from './collector.js';
-
-/**
- * Decides which routes the manual page_view effect in Layout.jsx sends.
- *
- * GA enhanced measurement "Page loads" (always on) sends one page_view
- * for the initial document, so the manual effect must skip exactly that
- * route and send every SPA route change. The covered route is anchored
- * to the INITIAL document route, captured on first render — not the
- * route current when gtag initialises. Settings (and therefore the
- * Measurement ID) load async and the tag itself loads at idle, so init
- * can happen after the visitor has already navigated SPA-style to
- * another route; marking that later route covered would skip its manual
- * view while enhanced measurement's view belongs to the initial
- * document, losing the SPA view entirely (observed 2026-12-12: home
- * full load +1, case-study SPA navigation +0).
- *
- * shouldSend(route) is called only once gtag exists and the consent
- * gate has passed, so views before the tag/consent arrives do not
- * consume the one-shot skip. Returning to the initial route later in
- * the session sends normally.
- *
- * startedExcluded: the visit began on login/admin, where the tag never
- * loads. The first public page is reached by SPA navigation, which
- * enhanced measurement does not cover, so nothing is skipped.
- */
-export function createPageViewTracker(initialRoute, { startedExcluded = false } = {}) {
-  let coveredRoute = startedExcluded ? null : initialRoute;
-  return {
-    // A navigation away from the initial route before the gate/tag
-    // arrives means returning to it later is an SPA view enhanced
-    // measurement never covered: the one-shot skip no longer applies.
-    noteRoute(route) {
-      if (coveredRoute !== null && route !== coveredRoute) coveredRoute = null;
-    },
-    shouldSend(route) {
-      if (coveredRoute !== null) {
-        const covered = coveredRoute;
-        coveredRoute = null;
-        if (route === covered) return false;
-      }
-      return true;
-    },
-  };
-}
 
 const looksLikeEmail = (value) => /@/.test(value);
 // A whole value made only of digits, spaces and phone punctuation.
@@ -250,7 +200,11 @@ export function createGaViewQueue() {
   let loaded = false;
   let queued = [];
   return {
-    note(route) { if (!loaded && queued.length < 50) queued.push(route); },
+    note(view) {
+      if (loaded) return;
+      if (queued.length === 50) queued.shift();
+      queued.push(view);
+    },
     markLoaded() {
       loaded = true;
       const send = queued.slice(0, -1);

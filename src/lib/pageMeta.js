@@ -98,9 +98,7 @@ export const ANALYTICS_EXCLUDED_PREFIXES = [
 
 export function isAnalyticsExcludedPath(pathname = '/') {
   let raw = String(pathname || '/').split(/[?#]/)[0] || '/';
-  // React Router matches case-insensitively and the browser keeps
-  // percent-encoding in pathname, so /ADMIN, /%61dmin and //admin all
-  // render the admin UI: normalise before matching or they leak.
+  // Exclude admin and auth variants even if the router shows a 404.
   try { raw = decodeURIComponent(raw); } catch { /* keep raw */ }
   raw = raw.replace(/\/{2,}/g, '/').toLowerCase();
   let path = stripLanguage(raw);
