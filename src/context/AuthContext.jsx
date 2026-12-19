@@ -46,7 +46,7 @@ export function resolveAdminSyncState({ adminCheck, status, keepVerifiedGrant, u
     : null;
 
   if (adminCheck?.error) {
-    if (keepVerifiedGrant && pending) {
+    if (pending) {
       return {
         preserveGrant: false,
         verifiedUser: { id: userId, isAdmin: false },
