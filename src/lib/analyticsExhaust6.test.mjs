@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { aggregateEvents, projectPathLabel } from './analyticsAggregate.mjs';
 import { sanitizeHref, deviceInfo, parseUtm } from './collector.js';
-import { createPageViewTracker } from './analytics.js';
+import { createGaViewQueue } from './analytics.js';
 import { sanitizeEvents, cleanHref, deviceFromUserAgent } from '../../netlify/functions/track.mjs';
 import { summarizeGaReports } from '../../netlify/functions/ga-history.mjs';
 import { cvUtm } from '../../netlify/functions/cv.mjs';
@@ -68,12 +68,15 @@ test('R2 href schemes, whatsapp host, GA tracker return-before-init', () => {
   assert.equal(sanitizeHref('TEL:+2010'), 'tel:');
   assert.equal(sanitizeHref('https://notwhatsapp.com/send?phone=1'), 'https://notwhatsapp.com');
   assert.equal(sanitizeHref('https://chat.whatsapp.com/abc'), 'https://chat.whatsapp.com');
-  const tracker = createPageViewTracker('/');
-  tracker.noteRoute('/projects');
-  assert.equal(tracker.shouldSend('/'), true, 'SPA return is not the enhanced-measurement view');
-  const fresh = createPageViewTracker('/');
-  assert.equal(fresh.shouldSend('/'), false);
-  assert.equal(fresh.shouldSend('/'), true);
+  const queue = createGaViewQueue();
+  queue.note('/');
+  queue.note('/projects');
+  queue.note('/');
+  assert.deepEqual(queue.markLoaded(), ['/', '/projects']);
+  queue.reset();
+  for (let i = 0; i <= 50; i++) queue.note(i);
+  assert.equal(queue.pending, 50);
+  assert.deepEqual(queue.markLoaded(), Array.from({ length: 49 }, (_, i) => i + 1));
 });
 
 test('R3 UA matrix additions agree client and server', () => {

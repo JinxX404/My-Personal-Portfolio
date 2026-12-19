@@ -50,97 +50,26 @@ const Layout = ({ children }) => {
   const pageName = pageMeta?.override?.page || (routeMeta.isHome ? null : t(routeMeta.page));
   const pageDescription = pageMeta?.override?.description || t(routeMeta.description);
 
-  // Google Analytics: load gtag once per ID. Page views are split between
-  // GA enhanced measurement and this layout: enhanced measurement's
-  // "Page loads" view (always on, cannot be disabled) owns every full page
-  // load, and the manual effect below owns SPA route changes only. Sending
-  // a manual view for the initial route as well counted every full load
-  // twice (verified in Realtime 2026-12-12: +2 per load, +1 per SPA nav).
-  // Login and admin never load the script and never send a hit, including
-  // when the visitor arrives there from a public page. Config does not send
-  // page views. When the owner requires consent (SEO settings), gtag loads
-  // only after the visitor accepts the banner; until then no analytics
-  // request is made, and the enhanced-measurement view fires when the tag
-  // finally loads, so the initial route is still covered exactly once.
-  // Before settings are known, GA custom events and own-collector events
-  // queue in memory only and flush or drop with the gate decision.
-  // Consent revoked mid-session (another tab) disables both again.
+  // Only public routes with usable settings can start analytics.
   const gaId = GA_ID_PATTERN.test(seoSettings?.google_analytics_id || '') ? seoSettings.google_analytics_id : '';
   const analyticsOff = isAnalyticsExcludedPath(location.pathname) || /^\/(homepage|portfolio-gallery|case-study-detail(\/|$))/i.test(location.pathname);
-  // Settings are "known" once real (cached or fresh) settings are on
-  // screen. A failed fetch with no cache leaves the consent switch
-  // unknown (defaults say off): that is settled-unknown, so pending
-  // events are dropped rather than held or guessed at. With cached
-  // settings the switch is known even if the fresh fetch fails.
   const settingsKnown = settingsReady && !(settingsError && !hasCachedSettings);
   const settingsSettledUnknown = settingsReady && Boolean(settingsError) && !hasCachedSettings;
-  // Revocation only bites while the owner requires consent: with the
-  // owner switch off analytics is always on, whatever is stored.
   const analyticsAllowed = settingsKnown && !internalTrafficNow(); // analytics always on (owner removed consent UI); webdriver/internal-flag browsers excluded
   const route = location.pathname + location.search;
-  // Last route the own collector counted. `confirmed` distinguishes a
-  // view already sent/queued active from one still pending pre-settings:
-  // dropping pending clears an unconfirmed route so a later grant
-  // collects it, while revoke + re-grant on a confirmed route must not
-  // count it twice. Any intervening route change clears the guard, so
-  // returning to a route is a new view.
+  // A route queued before settings load is confirmed when the collector starts.
   const collectedRef = useRef({ route: '', confirmed: false });
   const gaCountedRef = useRef('');
   const gaConsentRef = useRef('');
   const gaViewQueueRef = useRef(null);
-  if (gaViewQueueRef.current === null) {
-    const base = createGaViewQueue();
-    const entries = [];
-    gaViewQueueRef.current = {
-      note(path) {
-        if (!base.loaded && entries.length < 50) {
-          entries.push({ path, title: gateRef.current.siteTitle || '' });
-        }
-        base.note(path);
-      },
-      markLoaded() {
-        base.markLoaded();
-        const send = entries.slice(0, -1);
-        entries.length = 0;
-        return send;
-      },
-      markLoadedOnly() {
-        base.markLoadedOnly();
-      },
-      drain() {
-        base.drain();
-        const send = entries.slice();
-        entries.length = 0;
-        return send;
-      },
-      reset() {
-        base.reset();
-        entries.length = 0;
-      },
-      get loaded() { return base.loaded; },
-      get pending() { return base.pending; },
-    };
-  }
+  if (gaViewQueueRef.current === null) gaViewQueueRef.current = createGaViewQueue();
   const gateRef = useRef({});
-  // Manual page_view tracker, anchored to the initial document route
-  // (first render), which enhanced measurement covers. Anchoring to the
-  // route current at gtag init instead lost SPA views when settings/tag
-  // arrived after an early navigation. See createPageViewTracker.
   const seoTitle = pick(seoSettings, 'meta_title', lang);
   const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
   const siteTitle = routeMeta.isHome && seoTitle
     ? clipMetaTitle(seoTitle)
     : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
   gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
-
-  // Consent granted/revoked in another tab: the storage event fires
-  // here (never in the tab that made the change), and updating state
-  // re-runs the gate effect below, which stops or resumes GA and the
-  // own collector mid-session. The banner itself only asks when no
-  // choice is stored; this is the revocation path.
-  // Mirror the choice to a cookie so the server-side /cv counter can
-  // honour it; also covers choices stored before the cookie existed and
-  // revocations arriving from another tab.
 
   // Keep the install manifest in the page language on SPA navigation too
   // (the edge function already serves the right one in the initial HTML).
@@ -156,17 +85,7 @@ const Layout = ({ children }) => {
   useEffect(() => {
     prepareCollector(isAnalyticsExcludedPath);
   }, []);
-  // One gate for GA + own collector, re-run on route, settings and
-  // consent changes so mid-session grant/revocation takes effect:
-  //  - settings still loading: capture into the in-memory pending
-  //    queues only; nothing is sent and no identity is stored.
-  //  - settled but not allowed (consent required and unchosen/denied,
-  //    or settings failed with no cache): drop pending, disable the
-  //    collector (queues dropped, listeners no-op) and disable GA
-  //    (consent update denied + ga-disable flag).
-  //  - allowed: enable GA, load the tag once, flush pending GA events,
-  //    start the collector (flushes its pending queue) and count the
-  //    current view once.
+  // Hold events until settings resolve. Drop them if settings fail without a cache.
   // Excluded admin/login routes never load, start or flush anything;
   // entering one finishes the previous page's engagement segment.
   // Pending events captured on public pages are held while on an
@@ -330,13 +249,7 @@ const Layout = ({ children }) => {
     // a settings load changing the title would re-send the same view.
   }, [settingsKnown, settingsSettledUnknown, analyticsAllowed, analyticsOff, gaId, route]);
 
-  // Manual GA page views, declared after the gate effect so the tag
-  // stub exists before this runs on the commit that grants consent or
-  // delivers settings. Gated on analyticsAllowed so a revocation stops
-  // SPA views too, and gaCountedRef stops revoke/re-grant or settings
-  // re-renders from re-counting a route already counted (or already
-  // covered by enhanced measurement). A route reached while denied is
-  // not marked counted, so granting there sends it exactly once.
+  // Run after the gate so the tag stub exists before queueing a view.
   useEffect(() => {
     if (analyticsOff || !analyticsAllowed || !gaId) {
       if (gaCountedRef.current !== route) gaCountedRef.current = '';
@@ -357,7 +270,7 @@ const Layout = ({ children }) => {
     if (!gaViewQueueRef.current.loaded) {
       // Hold manual views until gtag.js loads: enhanced measurement
       // will cover the route current at load (see createGaViewQueue).
-      gaViewQueueRef.current.note(route);
+      gaViewQueueRef.current.note({ path: route, title: siteTitle });
       gaCountedRef.current = route;
       return;
     }

@@ -21,24 +21,6 @@ export const adminLoaders = {
 
 const started = new Set();
 
-const loaderForPath = (path = '') => {
-  const clean = path.split(/[?#]/)[0];
-  if (clean === '/' || clean === '/homepage') return 'home';
-  if (clean === '/projects' || clean === '/portfolio-gallery') return 'projects';
-  if (/^\/projects\/[^/]+/.test(clean)) return 'project';
-  if (clean.startsWith('/about-story')) return 'about';
-  if (clean === '/privacy') return 'privacy';
-  return null;
-};
-
-/** Start downloading a page's code before the click lands (hover, focus, touch). */
-export function prefetchPath(path) {
-  const key = loaderForPath(path);
-  if (!key || started.has(key)) return;
-  started.add(key);
-  pageLoaders[key]().catch(() => started.delete(key));
-}
-
 function prefetchGroup(loaders, prefix = '') {
   if (typeof window === 'undefined') return;
   const conn = navigator.connection;

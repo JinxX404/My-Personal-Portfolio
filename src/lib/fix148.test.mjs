@@ -26,5 +26,6 @@ test('AUD-009 / AUD-052 / AUD-054 case study title localization and Layout parit
  assert.match(layout,/name="twitter:image:alt" content=\{imageAlt\}/);
  assert.match(layout,/property="article:published_time"/);
  assert.match(layout,/property="article:author"/);
- assert.match(layout,/entries\.push\(\{ path, title: gateRef\.current\.siteTitle \|\| '' \}\)/);
+ assert.match(layout,/gaViewQueueRef\.current\.note\(\{ path: route, title: siteTitle \}\)/);
+ assert.match(layout,/page_title: queuedTitle \|\|/);
 });

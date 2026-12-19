@@ -272,24 +272,6 @@
   }
 }
 
-@layer components {
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 bg-accent-fill hover:bg-accent-fill-hover text-white font-semibold py-3 px-6 rounded-xl shadow-md transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-200 dark:focus-visible:ring-accent-text/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background transform hover:-translate-y-0.5;
-  }
-
-  .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 bg-transparent border border-border text-text-primary hover:text-text-primary/80 hover:bg-surface/80 dark:border-border-strong dark:text-text-secondary dark:hover:text-text-primary dark:hover:bg-surface/60 font-semibold py-3 px-6 rounded-xl transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-200 focus-visible:ring-offset-2 focus-visible:ring-offset-background;
-  }
-
-  .card {
-    @apply bg-surface text-text-primary rounded-2xl shadow-md border border-border p-6 transition-all duration-300 ease-out hover:shadow-lg hover:-translate-y-0.5 dark:border-border-strong/70;
-  }
-
-  .glass-panel {
-    @apply bg-surface/70 dark:bg-background/60 border border-border/50 dark:border-border-strong/40 backdrop-blur-xl rounded-2xl shadow-md transition-colors duration-300;
-  }
-}
-
 @layer utilities {
   .animation-delay-200 {
     animation-delay: 0.2s;
@@ -311,71 +293,6 @@
     scroll-behavior: smooth;
   }
 
-  @keyframes gallery-shimmer {
-    0% {
-      background-position: 160% 0;
-    }
-    100% {
-      background-position: -60% 0;
-    }
-  }
-
-  .gallery-shimmer,
-  .gallery-shimmer-light {
-    background-repeat: no-repeat;
-    background-size: 220% 100%;
-    animation: gallery-shimmer 1.5s ease-in-out infinite;
-  }
-
-  .gallery-shimmer {
-    background-color: rgba(255, 255, 255, 0.05);
-    background-image: linear-gradient(
-      105deg,
-      rgba(255, 255, 255, 0) 0%,
-      rgba(255, 255, 255, 0) 36%,
-      rgba(255, 255, 255, 0.16) 50%,
-      rgba(255, 255, 255, 0) 64%,
-      rgba(255, 255, 255, 0) 100%
-    );
-  }
-
-  .gallery-shimmer-light {
-    background-color: #e7e1d8;
-    background-image: linear-gradient(
-      105deg,
-      rgba(255, 255, 255, 0) 0%,
-      rgba(255, 255, 255, 0) 36%,
-      rgba(255, 255, 255, 0.72) 50%,
-      rgba(255, 255, 255, 0) 64%,
-      rgba(255, 255, 255, 0) 100%
-    );
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .project-tilt {
-      transform: none !important;
-      transition: none !important;
-    }
-
-    .gallery-shimmer,
-    .gallery-shimmer-light {
-      animation: none;
-    }
-  }
-
-  .backdrop-blur-glass {
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    background-color: rgba(var(--color-background) / 0.7);
-  }
-
-  .bg-overlay-light {
-    background-color: rgba(var(--color-overlay) / 0.3);
-  }
-
-  .dark .bg-overlay-light {
-    background-color: rgba(var(--color-overlay) / 0.6);
-  }
 }
 
 /* Toast entrance. Reduced-motion users get the toast without movement. */

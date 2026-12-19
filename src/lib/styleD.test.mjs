@@ -680,7 +680,7 @@ test('AUD-011 / AUD-040 / AUD-041 CSS leading, hoisted tokens, AA contrast, and 
   assert.match(css, /html\.dark\s*\{[^}]*--bg:\s*#0F0F0E;[^}]*--acc:\s*#FF6A3D;[^}]*--card:\s*#171716;/s);
   assert.match(css, /\.d-map-node\.on,[\s\S]*?color:\s*#141414;/);
   assert.match(css, /\.d-cta-arrow\s*\{[^}]*color:\s*#141414;/);
-  assert.match(css, /\.d-form button\[type="submit"\]:hover\s*\{[^}]*color:\s*#141414;/);
+  assert.match(css, /\.d-sheet \.go\s*\{[^}]*color:\s*#141414;/);
   assert.match(css, /\.d-more\.d-more-mobile-only\s*\{\s*display:\s*none;\s*\}/);
   assert.match(css, /\.d-more\.d-more-mobile-only\s*\{\s*display:\s*block;\s*\}/);
 });

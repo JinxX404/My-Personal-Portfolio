@@ -24,9 +24,3 @@ export function safeHref(value) {
 
   return url.href;
 }
-
-export function isHttpHref(value) {
-  const href = safeHref(value);
-  if (!href) return false;
-  return href.startsWith('http://') || href.startsWith('https://');
-}
