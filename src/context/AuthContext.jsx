@@ -6,19 +6,124 @@ import { createSyncDeduper, syncKeyFor, withDeadline } from '../lib/authSync.mjs
 
 const AuthContext = createContext();
 
-async function userIsAdmin(currentUser) {
-  if (!currentUser) return false;
-  if (currentUser.app_metadata?.is_admin === true) return true;
+export async function checkUserIsAdmin(currentUser, loadClient = getSupabase) {
+  if (!currentUser) return { isAdmin: false, error: null };
+  if (currentUser.app_metadata?.is_admin === true) return { isAdmin: true, error: null };
 
-  const supabase = await getSupabase();
+  const supabase = await loadClient();
   const { data, error } = await supabase
     .from('admin_users')
     .select('user_id')
     .eq('user_id', currentUser.id)
     .maybeSingle();
 
-  if (error) return false;
-  return Boolean(data?.user_id);
+  if (error) {
+    return {
+      isAdmin: false,
+      error: error.message || 'Could not verify admin access.',
+    };
+  }
+  return { isAdmin: Boolean(data?.user_id), error: null };
+}
+
+async function userIsAdmin(currentUser) {
+  return checkUserIsAdmin(currentUser, getSupabase);
+}
+
+export function resolveAdminSyncState({ adminCheck, status, keepVerifiedGrant, userId }) {
+  // Admin access needs AAL2 when a TOTP factor is enrolled. A session
+  // that is still AAL1 with a verified factor has not finished signing
+  // in yet, so it stays out of /admin until the code is verified.
+  const pending = needsMfaChallenge(status.factor, { currentLevel: status.currentLevel });
+  const mfaPayload = pending
+    ? {
+        factorId: status.factor.id,
+        factors: (status.factors?.length ? status.factors : [status.factor]).map((x) => ({
+          id: x.id,
+          friendly_name: x.friendly_name || '',
+        })),
+      }
+    : null;
+
+  if (adminCheck?.error) {
+    if (keepVerifiedGrant && pending) {
+      return {
+        preserveGrant: false,
+        verifiedUser: { id: userId, isAdmin: false },
+        isAdmin: false,
+        mfaPending: mfaPayload,
+        authError: null,
+      };
+    }
+    if (!keepVerifiedGrant) {
+      return {
+        preserveGrant: false,
+        verifiedUser: { id: null, isAdmin: false },
+        isAdmin: false,
+        mfaPending: null,
+        authError: 'Could not verify admin access for this session. Check your connection and try again.',
+      };
+    }
+    return { preserveGrant: true };
+  }
+
+  if (!adminCheck?.isAdmin) {
+    return {
+      preserveGrant: false,
+      verifiedUser: { id: userId, isAdmin: false },
+      isAdmin: false,
+      mfaPending: null,
+      authError: null,
+    };
+  }
+
+  if (pending) {
+    return {
+      preserveGrant: false,
+      verifiedUser: { id: userId, isAdmin: false },
+      isAdmin: false,
+      mfaPending: mfaPayload,
+      authError: null,
+    };
+  }
+
+  if (status.error && !keepVerifiedGrant) {
+    // Factor state unknown: do not grant on a guess (#129).
+    return {
+      preserveGrant: false,
+      verifiedUser: { id: null, isAdmin: false },
+      isAdmin: false,
+      mfaPending: null,
+      authError: 'Could not verify the MFA status of this session. Check your connection and sign in again.',
+    };
+  }
+
+  return {
+    preserveGrant: false,
+    verifiedUser: { id: userId, isAdmin: true },
+    isAdmin: true,
+    mfaPending: null,
+    authError: null,
+  };
+}
+
+export async function performSignOut(supabase, scope = 'global') {
+  const { error } = await supabase.auth
+    .signOut({ scope: scope === 'global' ? 'global' : 'local' })
+    .catch((err) => ({ error: err }));
+
+  if (error) {
+    if (scope === 'global') {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      return {
+        success: true,
+        warning: error?.message || 'Signed out locally; server session revocation failed.',
+      };
+    }
+    return { success: false, error: error?.message || 'Could not sign out.' };
+  }
+
+  return { success: true };
 }
 
 export const useAuth = () => {
@@ -48,6 +153,17 @@ export const AuthProvider = ({ children }) => {
   const syncDeduperRef = useRef(null);
   if (syncDeduperRef.current === null) syncDeduperRef.current = createSyncDeduper();
   const sessionRef = useRef(null);
+
+  const clearLocalAuthState = useCallback(() => {
+    adminRequest.current += 1;
+    verifiedUserRef.current = { id: null, isAdmin: false };
+    sessionRef.current = null;
+    setUser(null);
+    setSession(null);
+    setIsAdmin(false);
+    setMfaPending(null);
+    setAuthError(null);
+  }, []);
 
   const syncAdmin = useCallback((currentUser, { silent = false, session: currentSession = null } = {}) => {
     if (!currentUser) {
@@ -84,39 +200,22 @@ export const AuthProvider = ({ children }) => {
         // parallel under one 8s deadline instead of sequentially under
         // two 30s per-fetch timeouts. Deadline expiry fails closed
         // below; a late result is discarded by the race, never granted.
-        const [admin, status] = await withDeadline(Promise.all([
+        const [adminCheck, status] = await withDeadline(Promise.all([
           userIsAdmin(currentUser),
           getSupabase().then((supabase) => mfaStatus(supabase)),
         ]));
         if (requestId !== adminRequest.current) return;
-        if (!admin) {
-          verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
-          setIsAdmin(false);
-          setMfaPending(null);
-          setAuthError(null);
-          setLoading(false);
-          return;
-        }
-        // Admin access needs AAL2 when a TOTP factor is enrolled. A session
-        // that is still AAL1 with a verified factor has not finished signing
-        // in yet, so it stays out of /admin until the code is verified.
-        const pending = needsMfaChallenge(status.factor, { currentLevel: status.currentLevel });
-        if (pending) {
-          verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
-          setIsAdmin(false);
-          setMfaPending({ factorId: status.factor.id, factors: (status.factors?.length ? status.factors : [status.factor]).map((x) => ({ id: x.id, friendly_name: x.friendly_name || '' })) });
-          setAuthError(null);
-        } else if (status.error && !keepVerifiedGrant) {
-          // Factor state unknown: do not grant on a guess (#129).
-          verifiedUserRef.current = { id: currentUser.id, isAdmin: false };
-          setIsAdmin(false);
-          setMfaPending(null);
-          setAuthError('Could not verify the MFA status of this session. Check your connection and sign in again.');
-        } else {
-          verifiedUserRef.current = { id: currentUser.id, isAdmin: true };
-          setIsAdmin(true);
-          setMfaPending(null);
-          setAuthError(null);
+        const outcome = resolveAdminSyncState({
+          adminCheck,
+          status,
+          keepVerifiedGrant,
+          userId: currentUser.id,
+        });
+        if (!outcome.preserveGrant) {
+          verifiedUserRef.current = outcome.verifiedUser;
+          setIsAdmin(outcome.isAdmin);
+          setMfaPending(outcome.mfaPending);
+          setAuthError(outcome.authError);
         }
         setLoading(false);
       } catch (error) {
@@ -126,6 +225,7 @@ export const AuthProvider = ({ children }) => {
         // (#129). RequireAuth offers a retry from this state.
         if (requestId !== adminRequest.current) return;
         if (!keepVerifiedGrant) {
+          verifiedUserRef.current = { id: null, isAdmin: false };
           setIsAdmin(false);
           setMfaPending(null);
           setAuthError(error?.code === 'auth_sync_timeout'
@@ -251,24 +351,46 @@ export const AuthProvider = ({ children }) => {
         await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         return { success: false, error: 'Could not verify MFA status. Check your connection and try again.' };
       }
-      setMfaPending(null);
-      return { success: true, user: data.user };
+      if (data?.session) {
+        sessionRef.current = data.session;
+        setSession(data.session);
+      }
+      if (data?.user) {
+        setUser(data.user);
+        await syncAdmin(data.user, { silent: true, session: data.session ?? null });
+      } else {
+        setMfaPending(null);
+      }
+      return { success: true, user: data.user, isAdmin: verifiedUserRef.current.isAdmin };
     } catch (error) {
       return { success: false, error: error.message };
     }
-  }, [isConfigured]);
+  }, [isConfigured, syncAdmin]);
 
   // Verify the 6-digit code after the password step. On success Supabase
-  // promotes the session to AAL2 and the auth listener re-runs syncAdmin,
-  // which then grants admin access.
+  // promotes the session to AAL2; wait for syncAdmin to confirm admin access
+  // before clearing mfaPending so /login never flashes a non-admin warning.
   const verifyMfaCode = useCallback(async (factorId, code) => {
     if (!isConfigured) {
       return { success: false, error: 'Supabase not configured' };
     }
-    const result = await verifyTotpCode(await getSupabase(), factorId, code);
-    if (result.success) setMfaPending(null);
-    return result;
-  }, [isConfigured]);
+    const supabase = await getSupabase();
+    const result = await verifyTotpCode(supabase, factorId, code);
+    if (!result.success) return result;
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    const activeSession = data?.session || sessionRef.current;
+    if (activeSession?.user) {
+      sessionRef.current = activeSession;
+      setSession(activeSession);
+      setUser(activeSession.user);
+      if (!(verifiedUserRef.current.id === activeSession.user.id && verifiedUserRef.current.isAdmin)) {
+        await syncAdmin(activeSession.user, { silent: true, session: activeSession });
+      }
+    } else {
+      setMfaPending(null);
+    }
+    return { ...result, isAdmin: verifiedUserRef.current.isAdmin };
+  }, [isConfigured, syncAdmin]);
 
   // Global scope by default (fix5): a user-initiated sign-out revokes the
   // session on every device, so a stolen session elsewhere does not
@@ -283,23 +405,24 @@ export const AuthProvider = ({ children }) => {
 
     try {
       const supabase = await getSupabase();
-      const { error } = await supabase.auth.signOut({ scope: scope === 'global' ? 'global' : 'local' });
-
-      if (error) {
-        return { success: false, error: error.message };
+      const result = await performSignOut(supabase, scope);
+      if (!result.success) {
+        return result;
       }
 
-      sessionRef.current = null;
-      setUser(null);
-      setSession(null);
-      setIsAdmin(false);
-      setMfaPending(null);
-      setAuthError(null);
-      return { success: true };
+      clearLocalAuthState();
+      return result;
     } catch (error) {
+      if (scope === 'global') {
+        clearLocalAuthState();
+        return {
+          success: true,
+          warning: error?.message || 'Signed out locally; server session revocation failed.',
+        };
+      }
       return { success: false, error: error.message };
     }
-  }, [isConfigured]);
+  }, [isConfigured, clearLocalAuthState]);
 
   const value = useMemo(() => ({
     user,

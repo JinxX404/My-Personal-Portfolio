@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import 'styles/admin-d.css';
 import Icon from 'components/AppIcon';
@@ -9,6 +9,18 @@ import { useToast } from 'context/ToastContext';
 import { loginSchema, validate } from 'lib/validation';
 import { SectionHeader } from 'components/admin/AdminPrimitives';
 import { normalizeTotpInput } from 'lib/mfa.mjs';
+
+export function resolveRedirectTarget(fromLocation) {
+  if (!fromLocation) return '/admin';
+  if (typeof fromLocation === 'string') {
+    return fromLocation.startsWith('/') && !fromLocation.startsWith('//') ? fromLocation : '/admin';
+  }
+  const pathname = typeof fromLocation.pathname === 'string' ? fromLocation.pathname : '';
+  if (!pathname.startsWith('/') || pathname.startsWith('//')) return '/admin';
+  const search = typeof fromLocation.search === 'string' ? fromLocation.search : '';
+  const hash = typeof fromLocation.hash === 'string' ? fromLocation.hash : '';
+  return `${pathname}${search}${hash}`;
+}
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -25,16 +37,28 @@ const Login = () => {
   const { t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
   const toast = useToast();
+  const { success: toastSuccess, error: toastError } = toast;
+  const pendingSignInToastRef = useRef('');
   const navigate = useNavigate();
   const location = useLocation();
 
-  const from = location.state?.from?.pathname || '/admin';
+  const from = resolveRedirectTarget(location.state?.from);
 
   useEffect(() => {
     if (!authLoading && isAdmin) {
+      if (pendingSignInToastRef.current) {
+        toastSuccess(pendingSignInToastRef.current);
+        pendingSignInToastRef.current = '';
+      }
       navigate(from, { replace: true });
     }
-  }, [authLoading, isAdmin, navigate, from]);
+  }, [authLoading, isAdmin, navigate, from, toastSuccess]);
+
+  useEffect(() => {
+    if (!mfaPending || (selectedFactor && !(mfaPending.factors || []).some((f) => f.id === selectedFactor))) {
+      setSelectedFactor('');
+    }
+  }, [mfaPending, selectedFactor]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -44,23 +68,27 @@ const Login = () => {
     if (!validation.success) {
       setErrors(validation.errors);
       const firstError = Object.values(validation.errors)[0];
-      toast.error(firstError);
+      toastError(firstError);
       return;
     }
 
+    setSelectedFactor('');
+    pendingSignInToastRef.current = 'Signed in.';
     setIsLoading(true);
     const result = await signIn(email, password);
     if (result.success) {
       if (result.mfaRequired) {
         // Password is right; the code step shows (mfaPending is set).
+        pendingSignInToastRef.current = '';
+        setSelectedFactor('');
         setCode('');
         setCodeError('');
-      } else {
-        toast.success('Signed in.');
-        navigate(from, { replace: true });
+      } else if (result.isAdmin === false) {
+        pendingSignInToastRef.current = '';
       }
     } else {
-      toast.error(result.error || 'Invalid credentials');
+      pendingSignInToastRef.current = '';
+      toastError(result.error || 'Invalid credentials');
     }
     setIsLoading(false);
   };
@@ -73,14 +101,18 @@ const Login = () => {
       return;
     }
     setCodeError('');
+    pendingSignInToastRef.current = t('mfa.verified');
     setVerifying(true);
     const result = await verifyMfaCode(selectedFactor || mfaPending.factorId, clean);
     if (result.success) {
-      toast.success(t('mfa.verified'));
-      navigate(from, { replace: true });
+      if (result.isAdmin === false) {
+        pendingSignInToastRef.current = '';
+      }
     } else if (result.error === 'invalid_code') {
+      pendingSignInToastRef.current = '';
       setCodeError(t('mfa.invalid'));
     } else {
+      pendingSignInToastRef.current = '';
       setCodeError(t('mfa.wrong'));
     }
     setVerifying(false);
@@ -91,6 +123,8 @@ const Login = () => {
     // owed) sign-in on this browser only. It must not revoke the
     // account's fully signed-in sessions on other devices.
     await signOut({ scope: 'local' });
+    pendingSignInToastRef.current = '';
+    setSelectedFactor('');
     setCode('');
     setCodeError('');
     setEmail('');

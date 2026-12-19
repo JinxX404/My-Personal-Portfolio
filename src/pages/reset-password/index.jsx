@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import 'styles/admin-d.css';
 import { getSupabase } from 'lib/supabase';
 import { mfaStatus, normalizeTotpInput, verifyTotpCode } from 'lib/mfa.mjs';
-import { captureResetHash, isRecoveryEvent, resetMfaGate } from 'lib/passwordReset.mjs';
+import { captureResetHash, isRecoveryEvent, matchesRecoverySession, resetMfaGate } from 'lib/passwordReset.mjs';
 import { useI18n } from 'i18n/I18nContext';
 import { useTheme } from 'context/ThemeContext';
 import { useToast } from 'context/ToastContext';
@@ -39,12 +39,13 @@ const ResetPassword = () => {
   const { success, error: showError } = useToast();
   const navigate = useNavigate();
 
-  // Capture the hash on first render, before the effect loads the
-  // supabase client and supabase-js consumes/clears it. This also covers
-  // the race where PASSWORD_RECOVERY fires before our listener attaches:
-  // the captured recovery link + the session getSession() then returns
-  // (it waits for client initialization) still proves recovery.
-  const [captured] = useState(() => captureResetHash(window.location.hash));
+  // Capture the hash and query string on first render, before the effect
+  // loads the supabase client and supabase-js consumes/clears them. This
+  // also covers the race where PASSWORD_RECOVERY fires before our listener
+  // attaches: matching the exact recovery token against the session
+  // getSession() returns still proves recovery without trusting a
+  // pre-existing session preserved after a failed URL token.
+  const [captured] = useState(() => captureResetHash(window.location.hash, window.location.search));
 
   useEffect(() => {
     let subscription = null;
@@ -72,10 +73,11 @@ const ResetPassword = () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (cancelled) return;
-        // getSession() alone never unlocks: it must be paired with the
-        // captured recovery link. A signed-in session without one stays
-        // on the link-invalid state.
-        setState((prev) => (prev === 'ready' || (captured.isRecoveryLink && session) ? 'ready' : 'no-session'));
+        // getSession() alone never unlocks: it must match the exact
+        // implicit recovery token captured from the hash. PKCE links
+        // unlock strictly through PASSWORD_RECOVERY. A signed-in session
+        // preserved after a forged/failed URL stays on the link-invalid state.
+        setState((prev) => (prev === 'ready' || matchesRecoverySession(captured, session) ? 'ready' : 'no-session'));
       } catch {
         if (!cancelled) setState((prev) => (prev === 'ready' ? prev : 'no-session'));
       }
