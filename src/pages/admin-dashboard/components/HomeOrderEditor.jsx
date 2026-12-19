@@ -1,10 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useProjects } from 'context/ProjectsContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useToast } from 'context/ToastContext';
 import { isListedProject } from 'lib/styleD.mjs';
+import { shouldGuardNavigation } from 'lib/unsavedGuard.mjs';
 import Icon from 'components/AppIcon';
 import { PlacementLink, AdminEmpty } from 'components/admin/AdminPrimitives';
+
+const HOME_ORDER_LEAVE_MESSAGE = 'You have unsaved homepage order changes. Leave without saving?';
 
 const move = (ids, index, delta) => {
   const next = ids.slice();
@@ -81,6 +85,7 @@ const Column = ({ group, label, hint, ids, titleOf, onMove, onTransfer }) => (
 const HomeOrderEditor = () => {
   const { projects, editProject } = useProjects();
   const { siteSettings, updateSettings } = usePortfolioSettings();
+  const navigate = useNavigate();
   const toast = useToast();
 
   const published = useMemo(() => (projects || []).filter(isListedProject), [projects]);
@@ -112,6 +117,86 @@ const HomeOrderEditor = () => {
   // Follow server changes only while there is no unsaved rearrangement to lose.
   useEffect(() => { if (!dirty) setGroups(initial); }, [initial, dirty]);
   const [saving, setSaving] = useState(false);
+  const guardPushedRef = useRef(false);
+  const leavingRef = useRef(false);
+
+  useEffect(() => {
+    if (!dirty || saving) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, saving]);
+
+  useEffect(() => {
+    if (!dirty) {
+      if (!saving && !leavingRef.current && guardPushedRef.current && window.history.state?.unsavedGuard) {
+        guardPushedRef.current = false;
+        window.history.back();
+      }
+      return undefined;
+    }
+    if (saving) return undefined;
+    leavingRef.current = false;
+    if (!guardPushedRef.current) {
+      guardPushedRef.current = true;
+      if (!window.history.state?.unsavedGuard) {
+        window.history.pushState(
+          { ...(window.history.state || {}), unsavedGuard: true },
+          '',
+          window.location.href,
+        );
+      }
+    }
+    const onClick = (event) => {
+      const leaveEl = event.target.closest?.('[data-leave-guard]');
+      const anchor = event.target.closest?.('a[href]');
+      const leaves = leaveEl || (anchor && shouldGuardNavigation({
+        href: anchor.getAttribute('href'),
+        currentUrl: window.location.href,
+        target: anchor.getAttribute('target') || '',
+        button: event.button,
+        modifierKey: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+      }));
+      if (!leaves) return;
+      if (!window.confirm(HOME_ORDER_LEAVE_MESSAGE)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const hadSentinel = guardPushedRef.current || Boolean(window.history.state?.unsavedGuard);
+      guardPushedRef.current = false;
+      leavingRef.current = true;
+      if (anchor && !leaveEl && hadSentinel) {
+        const dest = new URL(anchor.getAttribute('href'), window.location.href);
+        if (dest.origin === window.location.origin) {
+          event.preventDefault();
+          event.stopPropagation();
+          navigate(dest.pathname + dest.search + dest.hash, { replace: true });
+        }
+      }
+    };
+    const onPopState = () => {
+      if (window.confirm(HOME_ORDER_LEAVE_MESSAGE)) {
+        guardPushedRef.current = false;
+        leavingRef.current = true;
+        window.removeEventListener('popstate', onPopState);
+        window.history.back();
+      } else {
+        guardPushedRef.current = true;
+        window.history.pushState(
+          { ...(window.history.state || {}), unsavedGuard: true },
+          '',
+          window.location.href,
+        );
+      }
+    };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [dirty, saving, navigate]);
 
   const handleMove = (group, index, delta) => {
     setDirty(true);

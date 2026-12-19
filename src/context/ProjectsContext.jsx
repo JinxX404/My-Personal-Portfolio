@@ -61,6 +61,14 @@ export const ProjectsProvider = ({ children, enabled = true }) => {
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
 
+  const updateProjectsState = useCallback((updater) => {
+    setProjects((prev) => {
+      const next = updater(prev);
+      writeCache(next);
+      return next;
+    });
+  }, []);
+
   const loadProjects = useCallback(async (filters = {}) => {
     if (!useSupabase) {
       setLoading(false);
@@ -117,42 +125,47 @@ export const ProjectsProvider = ({ children, enabled = true }) => {
   const addProject = useCallback(async (projectData) => {
     if (!useSupabase) return notConfigured;
     const result = await createProject(projectData);
-    if (result.success) setProjects(prev => [result.data, ...prev]);
+    if (result.success) updateProjectsState((prev) => [result.data, ...prev]);
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useSupabase]);
+  }, [useSupabase, updateProjectsState]);
 
   const editProject = useCallback(async (projectId, updates) => {
     if (!useSupabase) return notConfigured;
     const result = await updateProject(projectId, updates);
-    if (result.success) setProjects(prev => prev.map(p => p.id === projectId ? result.data : p));
+    if (result.success) updateProjectsState((prev) => prev.map((p) => (p.id === projectId ? result.data : p)));
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useSupabase]);
+  }, [useSupabase, updateProjectsState]);
 
   const removeProject = useCallback(async (projectId) => {
     if (!useSupabase) return notConfigured;
     const result = await deleteProject(projectId);
-    if (result.success) setProjects(prev => prev.filter(p => p.id !== projectId));
+    if (result.success) updateProjectsState((prev) => prev.filter((p) => p.id !== projectId));
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useSupabase]);
+  }, [useSupabase, updateProjectsState]);
 
   const togglePublish = useCallback(async (projectId, publish = true) => {
     if (!useSupabase) return notConfigured;
     const result = publish ? await publishProject(projectId) : await unpublishProject(projectId);
-    if (result.success) setProjects(prev => prev.map(p => p.id === projectId ? result.data : p));
+    if (result.success) updateProjectsState((prev) => prev.map((p) => (p.id === projectId ? result.data : p)));
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useSupabase]);
+  }, [useSupabase, updateProjectsState]);
 
   const toggleFeatured = useCallback(async (projectId, featured) => {
     if (!useSupabase) return notConfigured;
     const result = await toggleFeaturedProject(projectId, featured);
-    if (result.success) setProjects(prev => prev.map(p => p.id === projectId ? result.data : p));
+    if (result.success) updateProjectsState((prev) => prev.map((p) => (p.id === projectId ? result.data : p)));
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useSupabase]);
+  }, [useSupabase, updateProjectsState]);
+
+  const syncProject = useCallback((projectId, patch) => {
+    if (!projectId || !patch) return;
+    updateProjectsState((prev) => prev.map((p) => (p.id === projectId ? { ...p, ...patch } : p)));
+  }, [updateProjectsState]);
 
   // The callbacks above are stable, so this value only changes when the data does.
   // Pages that depend on getProjectById no longer refetch each time the list updates.
@@ -170,7 +183,8 @@ export const ProjectsProvider = ({ children, enabled = true }) => {
     removeProject,
     togglePublish,
     toggleFeatured,
-  }), [projects, loading, error, useSupabase, loadProjects, getPublishedProjects, getFeaturedProjects, getProjectById, addProject, editProject, removeProject, togglePublish, toggleFeatured]);
+    syncProject,
+  }), [projects, loading, error, useSupabase, loadProjects, getPublishedProjects, getFeaturedProjects, getProjectById, addProject, editProject, removeProject, togglePublish, toggleFeatured, syncProject]);
 
   return (
     <ProjectsContext.Provider value={value}>

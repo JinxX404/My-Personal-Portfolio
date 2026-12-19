@@ -118,7 +118,7 @@ const Delta = ({ current, previous, invert = false, suffix = '% vs previous', po
   // bogus percentage-point drop against the previous period.
   if (!Number.isFinite(current) || !Number.isFinite(previous)) return null;
   if (previous === 0 && current === 0) return <p className="an-delta an-delta-flat">— vs previous</p>;
-  if (previous === 0 && !points) return <p className="an-delta an-delta-good">▲ new vs previous</p>;
+  if (previous === 0 && !points) return <p className={`an-delta ${invert ? 'an-delta-bad' : 'an-delta-good'}`}>▲ new vs previous</p>;
   // points: percentage-point / second difference, not percent change.
   const rawDelta = points ? current - previous : ((current - previous) / previous) * 100;
   const delta = Math.abs(rawDelta) < 1 && rawDelta !== 0 ? Math.round(rawDelta * 10) / 10 : Math.round(rawDelta);
@@ -547,6 +547,7 @@ const GaHistorySection = ({ titlesById }) => {
       const token = sessionData?.session?.access_token;
       const response = await fetch(`/.netlify/functions/ga-history${refresh ? '?refresh=1' : ''}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20_000) : undefined,
       });
       const body = await response.json().catch(() => ({}));
       if (seq !== loadSeqRef.current) return;
@@ -586,6 +587,7 @@ const GaHistorySection = ({ titlesById }) => {
   return (
     <div style={{ marginTop: 10 }}>
       <SectionHeader
+        as="h2"
         title="Google Analytics history"
         right={(
           <button type="button" className="a-btn a-btn-secondary" onClick={() => load(true)}>Refresh GA</button>
@@ -655,6 +657,7 @@ const SearchConsoleSection = ({ titlesById }) => {
       const token = sessionData?.session?.access_token;
       const response = await fetch(`/.netlify/functions/search-console${refresh ? '?refresh=1' : ''}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20_000) : undefined,
       });
       const body = await response.json().catch(() => ({}));
       if (seq !== loadSeqRef.current) return;
@@ -680,12 +683,14 @@ const SearchConsoleSection = ({ titlesById }) => {
   return (
     <div style={{ marginTop: 10 }}>
       <SectionHeader
+        as="h2"
         title="Search Console queries"
         right={(
           <button type="button" className="a-btn a-btn-secondary" onClick={() => load(true)}>Refresh</button>
         )}
       />
       {state.status === 'loading' && !data ? <p className="a-mono" role="status">Loading Search Console…</p> : null}
+      {state.error && data ? <p className="an-tile-hint" role="alert">Refresh failed: {state.error} Showing previous data.</p> : null}
       {state.status === 'error' ? (
         <AdminEmpty title="Search Console unavailable" description={state.error} />
       ) : null}
@@ -892,7 +897,8 @@ const AnalyticsManager = () => {
       const fetchEvents = (applyFilters) => fetchPagedRows((from, to) => {
         let query = supabase
           .from('analytics_events').select(select)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false });
         query = applyFilters(query);
         return query.range(from, to);
       }, { maxRows: MAX_ROWS });
@@ -935,7 +941,11 @@ const AnalyticsManager = () => {
 
   useEffect(() => { load(); }, [load]);
 
-  const loadedDays = RANGES.find((r) => r.id === rangeLoaded)?.days ?? activeRange.days;
+  const effectiveRangeId = rangeLoaded || range;
+  const loadedRange = RANGES.find((r) => r.id === effectiveRangeId) || activeRange;
+  const loadedDays = loadedRange.days;
+  const rangeLabel = loadedDays === 1 ? 'Today'
+    : loadedDays > 0 ? `Last ${loadedDays} days` : 'All time';
   const stats = useMemo(
     () => aggregateEvents(rows, { days: loadedDays }),
     [rows, loadedDays],
@@ -965,7 +975,7 @@ const AnalyticsManager = () => {
   );
   const downloadCsv = useCallback(() => {
     const csv = buildAnalyticsCsv(stats, {
-      rangeLabel: activeRange.days === 1 ? 'Today' : activeRange.days > 0 ? `Last ${activeRange.days} days` : 'All time',
+      rangeLabel,
       generatedAt: new Date().toISOString(),
       scrub: (text) => scrubProjectIds(text, titlesById),
       projectLabel: (id) => projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, ''),
@@ -975,19 +985,21 @@ const AnalyticsManager = () => {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = analyticsCsvFilename(range);
+    link.download = analyticsCsvFilename(effectiveRangeId);
     link.click();
-    URL.revokeObjectURL(url);
-  }, [stats, activeRange.days, range, titlesById, truncated]);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [stats, rangeLabel, effectiveRangeId, titlesById, truncated]);
   const scroll50 = stats.scrollDepth.find((s) => s.threshold === 50);
   const prevScroll50 = prev?.scrollDepth.find((s) => s.threshold === 50);
-  const rangeLabel = activeRange.days === 1 ? 'Today'
-    : activeRange.days > 0 ? `Last ${activeRange.days} days` : 'All time';
+  const totalLangViews = stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other;
+  const prevLangViews = prev ? prev.langSplit.en + prev.langSplit.ar + prev.langSplit.other : 0;
+  const enSharePct = totalLangViews > 0 ? Math.round((stats.langSplit.en / totalLangViews) * 100) : null;
+  const prevEnSharePct = prevLangViews > 0 ? Math.round((prev.langSplit.en / prevLangViews) * 100) : null;
 
   return (
     <div className="an-wrap">
       <div className="an-head">
-        <h2 className="an-title">Analytics</h2>
+        <h1 className="an-title">Analytics</h1>
         <div className="an-pills" role="group" aria-label="Date range">
           {RANGES.map((r) => (
             <button
@@ -1042,7 +1054,7 @@ const AnalyticsManager = () => {
 
           <DayChart perDay={stats.perDay} title={`Daily views — ${rangeLabel.toLowerCase()}`} />
 
-          <div className="an-bento">
+          <div className={`an-bento${prev ? ' an-bento-6' : ''}`}>
             <Tile
               label="Bounce" value={stats.bounceRate == null ? '—' : `${stats.bounceRate}%`} hint="sessions not engaged"
               delta={prev && prev.sessions > 0 && stats.bounceRate != null && prev.bounceRate != null ? <Delta current={stats.bounceRate} previous={prev.bounceRate} invert suffix="pp vs previous" points /> : null}
@@ -1068,13 +1080,13 @@ const AnalyticsManager = () => {
             {prev ? (
               <Tile
                 label="EN share change"
-                value={`${stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other > 0 ? Math.round((stats.langSplit.en / (stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other)) * 100) : 0}%`}
+                value={enSharePct == null ? '—' : `${enSharePct}%`}
                 hint="English share of views"
-                delta={prev.langSplit.en + prev.langSplit.ar + prev.langSplit.other > 0 ? (
+                delta={enSharePct != null && prevEnSharePct != null ? (
                   <Delta
                     points suffix="pp vs previous"
-                    current={Math.round((stats.langSplit.en / Math.max(1, stats.langSplit.en + stats.langSplit.ar + stats.langSplit.other)) * 100)}
-                    previous={Math.round((prev.langSplit.en / (prev.langSplit.en + prev.langSplit.ar + prev.langSplit.other)) * 100)}
+                    current={enSharePct}
+                    previous={prevEnSharePct}
                   />
                 ) : null}
               />
@@ -1160,12 +1172,12 @@ const AnalyticsManager = () => {
             <BarList
               resetKey={range}
               title="Project link clicks"
-              items={stats.projectLinks.map((item) => {
+              items={withListTotal(stats.projectLinks, stats.projectLinks.map((item) => {
                 const [kind, id] = item.label.split(' · ');
                 return id
                   ? { ...item, label: `${scrubProjectIds(kind, titlesById)} · ${projectPathLabel(`/projects/${id}`, titlesById).label.replace(/^Project: /, '')}` }
                   : { ...item, label: scrubProjectIds(item.label, titlesById) };
-              })}
+              }))}
               empty="No demo/repo clicks yet"
             />
             <BarList resetKey={range} title="UTM terms (sessions)" items={labelClicks(stats.utmTerms)} empty="No campaign visits yet" />

@@ -11,7 +11,7 @@ import {
   SITE_SPEC,
   SKILL_CATEGORY_SPEC,
 } from '../../../i18n/content.mjs';
-import { arabicCareerGaps, arabicProjectGaps } from '../../../lib/styleD.mjs';
+import { arabicCareerGaps, arabicProjectGaps, isListedProject } from '../../../lib/styleD.mjs';
 
 /** Everything with English text but no Arabic, grouped by where to fix it. */
 export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {}, services = [] }) => {
@@ -27,7 +27,7 @@ export const arabicGaps = ({ projects = [], settings = {}, skillCategories = {},
     if (missing.length) items.push({ key: `settings-${tab}`, kind: 'settings', label, missing, to: '/admin/settings', state: { tab } });
   });
   projects
-    .filter((project) => project.publishing_status !== 'draft')
+    .filter(isListedProject)
     .forEach((project) => {
       const missing = arabicProjectGaps(project);
       if (missing.length) items.push({ key: `project-${project.id}`, kind: 'project', label: project.title || 'Untitled project', missing, to: `/admin/projects/${project.id}` });

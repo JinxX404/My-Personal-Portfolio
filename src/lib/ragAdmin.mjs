@@ -10,8 +10,12 @@ export async function rebuildAiIndex({ fetchImpl = fetch, getToken } = {}) {
     res = await fetchImpl('/.netlify/functions/rag-reindex', {
       method: 'POST',
       headers: { authorization: `Bearer ${token}` },
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(60_000) : undefined,
     });
-  } catch {
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return { ok: false, message: 'Rebuild request timed out. Check index status in a minute before retrying.' };
+    }
     return { ok: false, message: 'Could not reach the server. Check your connection and retry.' };
   }
   let body = null;
@@ -62,6 +66,7 @@ export async function fetchAiIndexStatus({ fetchImpl = fetch, getToken, now = Da
     res = await fetchImpl('/.netlify/functions/rag-reindex', {
       method: 'GET',
       headers: { authorization: `Bearer ${token}` },
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15_000) : undefined,
     });
   } catch {
     return { ok: false, ...indexFreshness({}, now) };

@@ -4,7 +4,7 @@ import { useToast } from 'context/ToastContext';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { getSupabase } from 'lib/supabase';
 import { firstImageUrl } from 'lib/projectMedia';
-import { SHARE_IMAGE_EXT, canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
+import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, canvasToBlob, drawShareImage, loadImage, loadShareFonts } from 'lib/shareImage';
 import { bucketPathFromUrl, deleteImage, uploadBlob } from 'services/storageService';
 import { StatusMark } from 'components/admin/AdminPrimitives';
 
@@ -14,7 +14,7 @@ const pick = (en, ar, lang) => (lang === 'ar' && typeof ar === 'string' && ar.tr
 export const isMissingShareColumn = (error) =>
   /PGRST204|column/i.test(`${error?.code || ''} ${error?.message || ''}`) && /share_image/.test(error?.message || '');
 
-const ShareImagePanel = ({ projectId, formData, setFormData }) => {
+const ShareImagePanel = ({ projectId, formData, setFormData, onSaved }) => {
   const { success, error: showError, warning } = useToast();
   const profile = usePortfolioSettings().profile || {};
   const canvases = { en: useRef(null), ar: useRef(null) };
@@ -86,7 +86,7 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
       const urls = {};
       for (const lang of ['en', 'ar']) {
         const blob = await canvasToBlob(canvases[lang].current);
-        const result = await uploadBlob(blob, `share/${projectId}/${lang}-${stamp}.${SHARE_IMAGE_EXT}`);
+        const result = await uploadBlob(blob, `share/${projectId}/${lang}-${stamp}.${SHARE_IMAGE_EXT}`, SHARE_IMAGE_MIME);
         if (!result.success) throw new Error(result.error || 'Upload failed');
         urls[lang] = result.data;
       }
@@ -107,7 +107,11 @@ const ShareImagePanel = ({ projectId, formData, setFormData }) => {
         .map(bucketPathFromUrl)
         .filter((path) => path.startsWith(`share/${projectId}/`));
       old.forEach((path) => deleteImage(path));
-      setFormData((prev) => ({ ...prev, shareImage: urls.en, shareImageAr: urls.ar }));
+      if (onSaved) {
+        onSaved({ shareImage: urls.en, shareImageAr: urls.ar });
+      } else {
+        setFormData((prev) => ({ ...prev, shareImage: urls.en, shareImageAr: urls.ar }));
+      }
       success('Share preview images saved.');
     } catch (err) {
       showError(`Could not save share images: ${err.message}`);

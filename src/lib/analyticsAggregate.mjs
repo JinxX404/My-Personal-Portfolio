@@ -617,7 +617,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     // view_id is one page-view instance; session+path merges repeat
     // visits to the same page into one sample (old rows only).
     const viewKey = row.meta?.view_id
-      ? `view:${row.visitor_id || row.session_id || `row${list.indexOf(row)}`}:${row.meta.view_id}`
+      ? `view:${row.visitor_id || row.session_id || `row${index}`}:${row.meta.view_id}`
       : row.session_id || row.visitor_id
         ? `${row.session_id || row.visitor_id}|${row.path || ''}`
         : `row-${index}`;
@@ -645,7 +645,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     if (pct === null) return;
     const clamped = Math.min(100, Math.max(0, pct));
     const viewKey = row.meta?.view_id
-      ? `view:${row.visitor_id || row.session_id || `row${list.indexOf(row)}`}:${row.meta.view_id}`
+      ? `view:${row.visitor_id || row.session_id || `row${index}`}:${row.meta.view_id}`
       : row.session_id || row.visitor_id
         ? `${row.session_id || row.visitor_id}|${row.path || ''}`
         : `row-${index}`;

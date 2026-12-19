@@ -6,9 +6,10 @@
 
 const cell = (value) => {
   let text = value == null ? '' : String(value);
-  // Spreadsheet formula injection: a label starting with = + - @ (or a
-  // tab/CR before one) would execute when opened. Prefix with '.
-  if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+  // Spreadsheet formula injection: a label starting with = + - @ | (or a
+  // tab/CR/LF before one, or starting with a control whitespace) would execute
+  // when opened. Prefix with '.
+  if (/^(?:[\t\r\n ]*[=+\-@|]|[\t\r\n])/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 

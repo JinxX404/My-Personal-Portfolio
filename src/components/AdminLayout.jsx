@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import 'styles/admin-d.css';
 import Sidebar from 'pages/admin-dashboard/components/Sidebar';
@@ -9,10 +9,38 @@ import { prefetchAdminPagesWhenIdle } from 'lib/routeChunks';
 const AdminLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { isDark, toggleTheme } = useTheme();
+  const menuBtnRef = useRef(null);
+  const drawerRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     prefetchAdminPagesWhenIdle();
   }, []);
+
+  useEffect(() => {
+    if (!sidebarOpen) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        if (menuBtnRef.current?.isConnected) menuBtnRef.current.focus();
+      }
+      return undefined;
+    }
+    wasOpenRef.current = true;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusables = () => [...(drawerRef.current?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) || [])].filter((el) => el.offsetParent !== null || el === document.activeElement);
+    focusables()[0]?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sidebarOpen]);
 
   return (
     <div className="a-site">
@@ -25,11 +53,12 @@ const AdminLayout = ({ children }) => {
           />
         )}
 
-        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} drawerRef={drawerRef} />
 
         <div className="a-content-col">
           <div className="a-topbar lg:hidden">
             <button
+              ref={menuBtnRef}
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="a-btn a-btn-ghost !px-2"

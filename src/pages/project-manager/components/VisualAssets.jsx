@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import Icon from 'components/AppIcon';
 import { useToast } from 'context/ToastContext';
 import { MAX_SCREENSHOTS } from 'lib/screenshotLayout.mjs';
@@ -27,10 +27,20 @@ const assetLabel = (item, idx) => {
   return `Image ${idx + 1}`;
 };
 
-const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, setFormData, reorderable = false }) => {
+const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, setFormData, reorderable = false, onBlobCreated, onBlobRevoked }) => {
   const toast = useToast();
   const [dragActive, setDragActive] = useState(false);
+  const createdBlobsRef = useRef(new Set());
   const images = formData?.[zone] || [];
+
+  useEffect(() => {
+    const blobs = createdBlobsRef.current;
+    return () => {
+      if (onBlobCreated) return;
+      blobs.forEach((url) => URL.revokeObjectURL(url));
+      blobs.clear();
+    };
+  }, [onBlobCreated]);
 
   const handleFiles = useCallback((files) => {
     const fileArray = Array.from(files);
@@ -58,20 +68,25 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
     }
 
     const validFiles = imageFiles.slice(0, remainingSlots);
-    const newImages = validFiles.map((file) => ({
-      id: Date.now() + Math.random(),
-      name: file.name,
-      size: file.size,
-      preview: URL.createObjectURL(file),
-      file,
-      uploadedAt: new Date().toISOString(),
-    }));
+    const newImages = validFiles.map((file) => {
+      const preview = URL.createObjectURL(file);
+      createdBlobsRef.current.add(preview);
+      onBlobCreated?.(preview);
+      return {
+        id: Date.now() + Math.random(),
+        name: file.name,
+        size: file.size,
+        preview,
+        file,
+        uploadedAt: new Date().toISOString(),
+      };
+    });
 
     setFormData((prev) => ({
       ...prev,
       [zone]: [...(prev?.[zone] || []), ...newImages],
     }));
-  }, [zone, images.length, maxFiles, title, accept, setFormData, toast]);
+  }, [zone, images.length, maxFiles, title, accept, setFormData, toast, onBlobCreated]);
 
   const handleInputChange = useCallback((e) => {
     const files = e.target.files;
@@ -93,10 +108,14 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
     setFormData((prev) => {
       const imgs = prev?.[zone] || [];
       const img = imgs[index];
-      if (img?.preview?.startsWith('blob:')) URL.revokeObjectURL(img.preview);
+      if (img?.preview?.startsWith('blob:')) {
+        URL.revokeObjectURL(img.preview);
+        createdBlobsRef.current.delete(img.preview);
+        onBlobRevoked?.(img.preview);
+      }
       return { ...prev, [zone]: imgs.filter((_, i) => i !== index) };
     });
-  }, [zone, setFormData]);
+  }, [zone, setFormData, onBlobRevoked]);
 
   // Per-screenshot caption / alt text (screenshots zone only). Stored with
   // the screenshot entry on save; blank values are dropped.
@@ -193,7 +212,7 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
                     e.stopPropagation();
                     removeImage(idx);
                   }}
-                  className="absolute top-2 end-2 z-10 w-7 h-7 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                  className="a-asset-remove absolute top-2 end-2 z-10 w-7 h-7 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                   style={{ background: 'var(--ink)', color: 'var(--bg)' }}
                   aria-label={`Remove ${label}`}
                 >
@@ -304,7 +323,7 @@ const DropZone = ({ zone, title, description, accept, maxFiles = 5, formData, se
   );
 };
 
-const VisualAssets = ({ formData, setFormData }) => (
+const VisualAssets = ({ formData, setFormData, onBlobCreated, onBlobRevoked }) => (
   <div className="a-panel">
     <div className="flex items-baseline justify-between gap-3 pb-3 border-b mb-6" style={{ borderColor: 'var(--line)' }}>
       <h2 className="a-cond text-lg">Media</h2>
@@ -319,6 +338,8 @@ const VisualAssets = ({ formData, setFormData }) => (
       formData={formData}
       setFormData={setFormData}
       reorderable
+      onBlobCreated={onBlobCreated}
+      onBlobRevoked={onBlobRevoked}
     />
     <DropZone
       zone="screenshots"
@@ -329,6 +350,8 @@ const VisualAssets = ({ formData, setFormData }) => (
       formData={formData}
       setFormData={setFormData}
       reorderable
+      onBlobCreated={onBlobCreated}
+      onBlobRevoked={onBlobRevoked}
     />
   </div>
 );

@@ -162,6 +162,7 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
               <input
                 id="home-order"
                 type="number"
+                step="1"
                 value={formData?.homeOrder ?? ''}
                 onChange={(e) => setFormData((prev) => ({ ...prev, homeOrder: e.target.value }))}
                 placeholder="1, 2, 3…"
@@ -212,7 +213,7 @@ const PublishingOptions = ({ formData, setFormData, langMode = 'both' }) => {
             onChangeAr={(value) => setFormData((prev) => ({ ...prev, meta_title_ar: value }))}
             placeholder="Title shown in search results"
             placeholderAr="عنوان مخصص لمحركات البحث"
-            maxLength={60}
+            maxLength={70}
           />
           <BilingualField
             mode={langMode}

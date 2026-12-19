@@ -9,7 +9,7 @@ import {
   deleteSkill as deleteSkillService,
 } from '../services/skillsService';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { parseSkillCategories, safeGetItem, safeRemoveItem, safeSetItem } from '../lib/safeStorage.mjs';
+import { parseSkillCategories, safeGetItem, safeSetItem } from '../lib/safeStorage.mjs';
 
 const SkillsContext = createContext();
 
@@ -34,18 +34,20 @@ export const SkillsProvider = ({ children, enabled = true }) => {
     parseSkillCategories(safeGetItem('skillCategories'))
   );
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Object.keys(skillCategories).length === 0);
   const [error, setError] = useState(null);
   const [useSupabase] = useState(isSupabaseConfigured());
+  const categoriesRef = useRef(skillCategories);
+  categoriesRef.current = skillCategories;
 
   // Load data from Supabase
   const loadData = useCallback(async () => {
     if (!useSupabase) {
       setLoading(false);
-      return;
+      return { ok: false, error: 'Supabase not configured' };
     }
 
-    setLoading(true);
+    if (Object.keys(categoriesRef.current || {}).length === 0) setLoading(true);
     try {
       const result = await fetchAllSkillsData();
       if (result.success) {
@@ -59,23 +61,30 @@ export const SkillsProvider = ({ children, enabled = true }) => {
             title_ar: cat.title_ar || '',
             icon: cat.icon,
             color: cat.color,
+            order_index: cat.order_index ?? 0,
             skills: cat.skills.map(skill => ({
               id: skill.id,
               name: skill.name,
               name_ar: skill.name_ar || '',
               level: skill.level,
               icon: skill.icon,
+              order_index: skill.order_index ?? 0,
             })),
           };
         });
-        
+
         setSkillCategories(categoriesObj);
         setError(null);
-      } else {
-        setError(result.error);
+        safeSetItem('skillCategories', JSON.stringify(categoriesObj));
+        return { ok: true };
       }
+      const msg = result.error || 'Could not load skills from Supabase.';
+      setError(msg);
+      return { ok: false, error: msg };
     } catch (err) {
-      setError(err.message);
+      const msg = err?.message || 'Could not load skills from Supabase.';
+      setError(msg);
+      return { ok: false, error: msg };
     } finally {
       setLoading(false);
     }
@@ -98,8 +107,9 @@ export const SkillsProvider = ({ children, enabled = true }) => {
   }, [skillCategories, loading]);
 
   // Category CRUD operations
-  const addCategory = async (categoryKey, categoryData) => {
+  const addCategory = useCallback(async (categoryKey, categoryData) => {
     let createdId = categoryData.id;
+    let orderIndex = categoryData.order_index;
     if (useSupabase) {
       const result = await createSkillCategory({
         key: categoryKey,
@@ -113,21 +123,23 @@ export const SkillsProvider = ({ children, enabled = true }) => {
       }
       createdId = result.data?.id; // keep DB id or later writes silently go local-only (#150)
       if (!createdId) return { success: false, error: 'Category was created without an id; reload and try again.' };
+      orderIndex = result.data?.order_index;
     }
     setSkillCategories(prev => ({
       ...prev,
       [categoryKey]: {
         ...categoryData,
         id: createdId,
+        order_index: orderIndex ?? Object.keys(prev).length,
         skills: categoryData.skills || []
       }
     }));
     return { success: true };
-  };
+  }, [useSupabase]);
 
-  const updateCategory = async (categoryKey, updates) => {
+  const updateCategory = useCallback(async (categoryKey, updates) => {
     if (useSupabase) {
-      const category = skillCategories[categoryKey];
+      const category = categoriesRef.current[categoryKey];
       if (!category?.id) return { success: false, error: 'Category has no database id; reload and try again.' };
       {
         const result = await updateSkillCategory(category.id, updates);
@@ -136,7 +148,7 @@ export const SkillsProvider = ({ children, enabled = true }) => {
         }
       }
     }
-    
+
     setSkillCategories(prev => ({
       ...prev,
       [categoryKey]: {
@@ -145,11 +157,11 @@ export const SkillsProvider = ({ children, enabled = true }) => {
       }
     }));
     return { success: true };
-  };
+  }, [useSupabase]);
 
-  const deleteCategory = async (categoryKey) => {
+  const deleteCategory = useCallback(async (categoryKey) => {
     if (useSupabase) {
-      const category = skillCategories[categoryKey];
+      const category = categoriesRef.current[categoryKey];
       if (!category?.id) return { success: false, error: 'Category has no database id; reload and try again.' };
       {
         const result = await deleteSkillCategory(category.id);
@@ -158,21 +170,22 @@ export const SkillsProvider = ({ children, enabled = true }) => {
         }
       }
     }
-    
+
     setSkillCategories(prev => {
       const newCategories = { ...prev };
       delete newCategories[categoryKey];
       return newCategories;
     });
     return { success: true };
-  };
+  }, [useSupabase]);
 
   // Skill CRUD operations within a category
-  const addSkill = async (categoryKey, skill) => {
+  const addSkill = useCallback(async (categoryKey, skill) => {
     let newSkillId = Date.now().toString();
-    
+    let orderIndex = skill.order_index;
+
     if (useSupabase) {
-      const category = skillCategories[categoryKey];
+      const category = categoriesRef.current[categoryKey];
       if (!category?.id) return { success: false, error: 'Category has no database id; reload and try again.' };
       {
         const result = await createSkill({
@@ -184,6 +197,7 @@ export const SkillsProvider = ({ children, enabled = true }) => {
         });
         if (result.success && result.data?.id) {
           newSkillId = result.data.id;
+          orderIndex = result.data?.order_index;
         } else if (result.success) {
           return { success: false, error: 'Skill was created without an id; reload and try again.' };
         } else {
@@ -191,25 +205,32 @@ export const SkillsProvider = ({ children, enabled = true }) => {
         }
       }
     }
-    
+
     setSkillCategories(prev => ({
       ...prev,
       [categoryKey]: {
         ...prev[categoryKey],
-        skills: [...(prev[categoryKey]?.skills || []), { ...skill, id: newSkillId }]
+        skills: [
+          ...(prev[categoryKey]?.skills || []),
+          {
+            ...skill,
+            id: newSkillId,
+            order_index: orderIndex ?? (prev[categoryKey]?.skills?.length || 0),
+          },
+        ]
       }
     }));
     return { success: true };
-  };
+  }, [useSupabase]);
 
-  const updateSkill = async (categoryKey, skillId, updates) => {
+  const updateSkill = useCallback(async (categoryKey, skillId, updates) => {
     if (useSupabase) {
       const result = await updateSkillService(skillId, updates);
       if (!result.success) {
         return result;
       }
     }
-    
+
     setSkillCategories(prev => ({
       ...prev,
       [categoryKey]: {
@@ -220,16 +241,16 @@ export const SkillsProvider = ({ children, enabled = true }) => {
       }
     }));
     return { success: true };
-  };
+  }, [useSupabase]);
 
-  const deleteSkill = async (categoryKey, skillId) => {
+  const deleteSkill = useCallback(async (categoryKey, skillId) => {
     if (useSupabase) {
       const result = await deleteSkillService(skillId);
       if (!result.success) {
         return result;
       }
     }
-    
+
     setSkillCategories(prev => ({
       ...prev,
       [categoryKey]: {
@@ -238,13 +259,10 @@ export const SkillsProvider = ({ children, enabled = true }) => {
       }
     }));
     return { success: true };
-  };
+  }, [useSupabase]);
 
-  // Resync from database
-  const resyncFromDatabase = async () => {
-    safeRemoveItem('skillCategories');
-    await loadData();
-  };
+  // Resync from database without wiping the cached copy if the refresh fails.
+  const resyncFromDatabase = useCallback(async () => loadData(), [loadData]);
 
   const value = useMemo(() => ({
     skillCategories,

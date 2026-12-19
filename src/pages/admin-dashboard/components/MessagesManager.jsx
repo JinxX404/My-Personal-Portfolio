@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from 'components/AppIcon';
 import LoadError from 'components/ui/LoadError';
 import {
@@ -9,6 +9,7 @@ import {
 } from 'components/admin/AdminPrimitives';
 import { useToast } from 'context/ToastContext';
 import { formatAdminWhen } from 'lib/adminTime.mjs';
+import { whatsappNumber } from 'lib/whatsapp.mjs';
 import {
   deleteMessage,
   listMessages,
@@ -53,11 +54,21 @@ const MessagesManager = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [replies, setReplies] = useState([]);
+  const [repliesLoading, setRepliesLoading] = useState(false);
+  const [repliesError, setRepliesError] = useState(null);
   const [replySubject, setReplySubject] = useState('');
   const [replyBody, setReplyBody] = useState('');
   const [sending, setSending] = useState(false);
   const [preview, setPreview] = useState(false);
   const [note, setNote] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const latestMessageRef = useRef(null);
+  const openSeqRef = useRef(0);
+
+  const selectId = (id) => {
+    latestMessageRef.current = id;
+    setSelectedId(id);
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,8 +120,31 @@ const MessagesManager = () => {
     if (successText) addToast(successText, 'success', 2500);
   };
 
+  const loadRepliesFor = async (messageId, seq) => {
+    setReplies([]);
+    setRepliesError(null);
+    setRepliesLoading(true);
+    try {
+      const thread = await listReplies(messageId);
+      if (openSeqRef.current !== seq || latestMessageRef.current !== messageId) return;
+      if (thread.success) {
+        setReplies(thread.data);
+      } else {
+        setRepliesError(thread.error || 'Could not load previous replies.');
+      }
+    } catch (err) {
+      if (openSeqRef.current !== seq || latestMessageRef.current !== messageId) return;
+      setRepliesError(err?.message || 'Could not load previous replies.');
+    } finally {
+      if (openSeqRef.current === seq && latestMessageRef.current === messageId) {
+        setRepliesLoading(false);
+      }
+    }
+  };
+
   const openMessage = async (message) => {
-    setSelectedId(message.id);
+    const seq = ++openSeqRef.current;
+    selectId(message.id);
     setPreview(false);
     setNote(message.internal_note || '');
     try {
@@ -118,11 +152,11 @@ const MessagesManager = () => {
       setReplySubject(draft?.subject || (message.subject ? `Re: ${message.subject}` : 'Re: your message'));
       setReplyBody(draft?.body || '');
     } catch { setReplySubject(message.subject ? `Re: ${message.subject}` : 'Re: your message'); setReplyBody(''); }
-    const thread = await listReplies(message.id);
-    setReplies(thread.success ? thread.data : []);
+    const repliesPromise = loadRepliesFor(message.id, seq);
     if ((message.status || 'new') === 'new') {
       changeStatus(message, 'read');
     }
+    await repliesPromise;
   };
 
   const confirmDelete = async () => {
@@ -135,7 +169,13 @@ const MessagesManager = () => {
       return;
     }
     setMessages((prev) => prev.filter((m) => m.id !== deleteTarget.id));
-    if (selectedId === deleteTarget.id) setSelectedId(null);
+    if (selectedId === deleteTarget.id) {
+      openSeqRef.current += 1;
+      selectId(null);
+      setReplies([]);
+      setRepliesError(null);
+      setRepliesLoading(false);
+    }
     setDeleteTarget(null);
     addToast('Message deleted.', 'success', 2500);
   };
@@ -154,18 +194,53 @@ const MessagesManager = () => {
     try { localStorage.setItem(`reply-draft-${selected.id}`, JSON.stringify({ subject, body })); } catch {}
   };
   const submitReply = async () => {
-    if (!selected || sending) return;
+    if (!selected || sending || !replyBody.trim() || !replySubject.trim()) return;
+    const target = selected;
+    const subject = replySubject;
+    const body = replyBody;
     setSending(true);
-    const result = await sendReply(selected.id, replySubject, replyBody);
+    const result = await sendReply(target.id, subject, body);
     setSending(false);
-    if (result.reply) setReplies((prev) => [...prev, result.reply]);
-    if (!result.success) { addToast(result.error, 'error', 5000); return; }
-    try { localStorage.removeItem(`reply-draft-${selected.id}`); } catch {}
-    setReplyBody('');
-    updateLocal(selected.id, { status: 'replied' });
+    if (result.reply && latestMessageRef.current === target.id) {
+      setReplies((prev) => [...prev, result.reply]);
+    }
+    if (!result.success) {
+      if (result.sent) {
+        try { localStorage.removeItem(`reply-draft-${target.id}`); } catch {}
+        if (latestMessageRef.current === target.id) setReplyBody('');
+        updateLocal(target.id, { status: 'replied' });
+        addToast(`${result.error} Avoid resending to prevent duplicate emails.`, 'warning', 7000);
+      } else {
+        addToast(result.error, 'error', 5000);
+      }
+      return;
+    }
+    try { localStorage.removeItem(`reply-draft-${target.id}`); } catch {}
+    if (latestMessageRef.current === target.id) setReplyBody('');
+    updateLocal(target.id, { status: 'replied' });
     addToast('Reply sent.', 'success', 3000);
   };
-  const whatsappHref = selected?.phone ? `https://wa.me/${selected.phone.replace(/[^0-9]/g, '')}` : null;
+
+  const saveNote = async () => {
+    if (!selected || savingNote) return;
+    const targetId = selected.id;
+    const noteValue = note;
+    setSavingNote(true);
+    try {
+      const r = await saveInternalNote(targetId, noteValue);
+      if (r.success) {
+        updateLocal(targetId, { internal_note: noteValue });
+        addToast('Note saved.', 'success', 2000);
+      } else {
+        addToast(`Note failed: ${r.error}`, 'error');
+      }
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const waDigits = selected?.phone ? whatsappNumber(selected.phone) : '';
+  const whatsappHref = waDigits ? `https://wa.me/${waDigits}` : null;
 
   return (
     <div>
@@ -288,7 +363,13 @@ const MessagesManager = () => {
               <article className="a-panel">
                 <button
                   type="button"
-                  onClick={() => setSelectedId(null)}
+                  onClick={() => {
+                    openSeqRef.current += 1;
+                    selectId(null);
+                    setReplies([]);
+                    setRepliesError(null);
+                    setRepliesLoading(false);
+                  }}
                   className="lg:hidden a-btn a-btn-ghost !px-0 mb-4"
                 >
                   ← Back to messages
@@ -318,7 +399,11 @@ const MessagesManager = () => {
                     {selected.status === 'archived' ? (
                       <button
                         type="button"
-                        onClick={() => changeStatus(selected, 'read', 'Moved back to inbox.')}
+                        disabled={repliesLoading}
+                        onClick={() => {
+                          const hasSentReply = replies.some((r) => r.status !== 'failed');
+                          changeStatus(selected, hasSentReply ? 'replied' : 'read', 'Moved back to inbox.');
+                        }}
                         className="a-btn a-btn-secondary"
                       >
                         Restore
@@ -389,6 +474,23 @@ const MessagesManager = () => {
                   {selected.message}
                 </div>
 
+                {repliesLoading && (
+                  <p className="a-mono mt-6" role="status">Loading replies…</p>
+                )}
+
+                {repliesError && (
+                  <div className="mt-6 p-3 border text-sm flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--a-bad)', color: 'var(--a-bad)' }} role="alert">
+                    <span>Could not load reply history: {repliesError}</span>
+                    <button
+                      type="button"
+                      className="a-btn a-btn-ghost !py-1 !px-2 text-xs"
+                      onClick={() => loadRepliesFor(selected.id, ++openSeqRef.current)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
                 {replies.length > 0 && (
                   <div className="mt-6 space-y-3">
                     <p className="a-mono">THREAD · {replies.length} {replies.length === 1 ? 'REPLY' : 'REPLIES'}</p>
@@ -444,11 +546,14 @@ const MessagesManager = () => {
                   <p className="a-mono mb-2">INTERNAL NOTE (ONLY YOU)</p>
                   <textarea aria-label="Internal note" dir="auto" rows={2} value={note} maxLength={2000} className="w-full"
                     onChange={(e) => setNote(e.target.value)} placeholder="Private note about this lead…" />
-                  <button type="button" className="a-btn a-btn-secondary mt-2" onClick={async () => {
-                    const r = await saveInternalNote(selected.id, note);
-                    if (r.success) { updateLocal(selected.id, { internal_note: note }); addToast('Note saved.', 'success', 2000); }
-                    else addToast(`Note failed: ${r.error}`, 'error');
-                  }}>Save note</button>
+                  <button
+                    type="button"
+                    className="a-btn a-btn-secondary mt-2"
+                    disabled={savingNote}
+                    onClick={saveNote}
+                  >
+                    {savingNote ? 'Saving…' : 'Save note'}
+                  </button>
                 </div>
               </article>
             ) : (

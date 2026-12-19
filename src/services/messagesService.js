@@ -86,10 +86,23 @@ export async function sendReply(messageId, subject, body) {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ messageId, subject, body }),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15_000) : undefined,
     });
-  } catch { return { success: false, error: 'Network error. Draft kept.' }; }
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return { success: false, error: 'Request timed out. Draft kept.' };
+    }
+    return { success: false, error: 'Network error. Draft kept.' };
+  }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) return { success: false, error: data.error || 'Reply could not be sent.', reply: data.reply || null };
+  if (!response.ok) {
+    return {
+      success: false,
+      error: data.error || 'Reply could not be sent.',
+      reply: data.reply || null,
+      sent: Boolean(data.sent),
+    };
+  }
   notifyChanged();
   return { success: true, reply: data.reply };
 }
