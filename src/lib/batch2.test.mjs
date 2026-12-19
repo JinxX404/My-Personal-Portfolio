@@ -136,7 +136,7 @@ test('RAG refusal: Arabic لا يتضمن/لا يذكر lead clauses are refusal
 test('RAG ingestion: numeric + scalar profile facts reach identity chunk EN/AR', async () => {
   const fetchImpl = async (url) => {
     if (url.includes('/rest/v1/projects')) return Response.json([]);
-    if (url.includes('/rest/v1/skills')) return Response.json([]);
+    if (/\/rest\/v1\/(skills|skill_categories|services)\?/.test(url)) return Response.json([]);
     if (url.includes('/rest/v1/portfolio_settings')) return Response.json([{
       profile: {
         full_name: 'Moataz Mohammed', full_name_ar: 'معتز محمد',

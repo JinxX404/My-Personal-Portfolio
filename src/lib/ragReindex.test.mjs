@@ -21,6 +21,7 @@ function mockFetch({ stale = true } = {}) {
     }
     if (url.includes('/rest/v1/projects')) return Response.json([
       { id: 'p1', title: 'Blog', title_ar: 'مدونة', description: 'A blog', description_ar: 'مدونة شخصية', technologies: ['React'] }]);
+    if (url.includes('/rest/v1/services') || url.includes('/rest/v1/skill_categories')) return Response.json([]);
     if (url.includes('/rest/v1/skills')) return Response.json([{ name: 'C#' }, { name: 'Angular' }]);
     if (url.includes('/rest/v1/portfolio_settings')) return Response.json([
       { profile: { full_name: 'Moataz Mohammed', full_name_ar: 'معتز محمد', title: 'Full-Stack .NET Developer', title_ar: 'مطوّر Full-Stack .NET', bio: 'Bio', bio_ar: 'سيرة', location: 'Assiut, Egypt' },
@@ -72,6 +73,54 @@ test('reindexRag embeds, upserts, deletes stale, returns counts', async () => {
   assert.equal(embed.headers['x-goog-api-key'], 'gem-test');
 });
 
+test('partial reads stop before spending quota or changing the active index', async () => {
+  for (const table of ['projects', 'services', 'skills', 'skill_categories', 'portfolio_settings']) {
+    const { calls, fetchImpl } = mockFetch();
+    const failOne = async (url, opts) => url.includes('/' + table + '?')
+      ? new Response('private upstream details', { status: 503 }) : fetchImpl(url, opts);
+    await assert.rejects(reindexRag({ fetchImpl: failOne, supabaseUrl: 'https://x', serviceKey: 'k' }),
+      { message: table + ' 503' });
+    assert.ok(calls.every(c => c.method === 'GET' && !c.url.includes('/rag_chunks')));
+  }
+});
+
+test('source paging follows the server cap and bounds the project overview in both languages', async () => {
+  const { fetchImpl } = mockFetch();
+  const ranges = [];
+  const paged = async (url, opts) => {
+    if (!url.includes('/projects?')) return fetchImpl(url, opts);
+    assert.match(url, /order=id\.asc/);
+    ranges.push(opts.headers.Range);
+    const start = Number(opts.headers.Range.split('-')[0]);
+    assert.ok(start < 20);
+    return Response.json(Array.from({ length: 10 }, (_, i) => ({
+      id: start + i, title: 'Portfolio project with a lengthy display title ' + (start + i),
+    })), { status: 206, headers: { 'Content-Range': `${start}-${start + 9}/20` } });
+  };
+  const chunks = await collectChunks({ fetchImpl: paged, supabaseUrl: 'https://x', serviceKey: 'k' });
+  assert.deepEqual(ranges, ['0-999', '10-1009']);
+  for (const lang of ['en', 'ar']) {
+    const overview = chunks.filter(c => c.lang === lang && c.source_id.startsWith('overview'));
+    assert.ok(overview.length >= 2);
+    assert.match(overview.at(-1).content, /title 19/);
+    assert.ok(overview.every(c => c.content.length <= 800));
+  }
+});
+
+test('refuse malformed source data and changed page totals', async () => {
+  const { fetchImpl } = mockFetch();
+  for (const invalid of [true, false]) {
+    const broken = async (url, opts) => {
+      if (!url.includes('/skills?')) return fetchImpl(url, opts);
+      if (invalid) return Response.json({ message: 'not a row array' });
+      const range = opts.headers.Range === '0-999' ? '0-0/2' : '1-1/3';
+      return Response.json([{ name: 'C#' }], { headers: { 'Content-Range': range } });
+    };
+    await assert.rejects(collectChunks({ fetchImpl: broken, supabaseUrl: 'https://x', serviceKey: 'k' }),
+      invalid ? /skills invalid response/ : /skills changed during rebuild/);
+  }
+});
+
 test('embedChunks rejects bad shape and upstream failure without body leak', async () => {
   await assert.rejects(() => embedChunks([{ content: 'x' }], {
     geminiKey: 'k', fetchImpl: async () => Response.json({ embeddings: [{ values: [1, 2] }] }),
@@ -88,6 +137,18 @@ test('handler: service-key header runs reindex, returns counts only', async () =
   assert.equal(res.status, 200);
   assert.deepEqual(data, { ok: true, chunks: 14, byLang: { en: 7, ar: 7 }, staleDeleted: 1 });
   assert.ok(!JSON.stringify(data).includes('svc-test') && !JSON.stringify(data).includes('gem-test'));
+});
+
+test('reindex and status do not echo upstream exception text', async () => {
+  const fail = async () => { throw new Error('invalid JSON: private response'); };
+  const handler = createHandler({ env, indexStatus: fail, reindex: fail });
+  for (const method of ['GET', 'POST']) {
+    const res = await handler(new Request('https://example.org', {
+      method, headers: { 'x-service-key': 'svc-test' },
+    }), { ip: '9.9.8.2' });
+    assert.equal(res.status, 502);
+    assert.doesNotMatch(await res.text(), /private response/);
+  }
 });
 
 test('handler: no auth 401, wrong service key falls to admin check, AAL1 403, AAL2 admin ok', async () => {
