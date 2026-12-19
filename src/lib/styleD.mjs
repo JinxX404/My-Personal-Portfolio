@@ -287,6 +287,7 @@ function formatUnit(count, unit, lang) {
       day: ['يوم واحد', 'يومان', 'أيام', 'يومًا'],
       week: ['أسبوع واحد', 'أسبوعان', 'أسابيع', 'أسبوعًا'],
       month: ['شهر واحد', 'شهران', 'أشهر', 'شهرًا'],
+      year: ['سنة واحدة', 'سنتان', 'سنوات', 'سنة'],
     }[unit];
     if (count === 1) return ar[0];
     if (count === 2) return ar[1];
@@ -296,10 +297,18 @@ function formatUnit(count, unit, lang) {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
+const EXPLICIT_DURATION_RE = /^(\d+)\s+(day|days|week|weeks|month|months|year|years)$/i;
+
 /** Human-readable project duration, preferring an explicit duration or formatting start_date to end_date. */
 export function projectDuration(project, lang = 'en') {
   const explicit = typeof project?.duration === 'string' ? project.duration.trim() : '';
-  if (explicit) return explicit;
+  if (explicit) {
+    if (lang === 'ar') {
+      const match = EXPLICIT_DURATION_RE.exec(explicit);
+      if (match) return formatUnit(Number(match[1]), match[2].toLowerCase().replace(/s$/, ''), 'ar');
+    }
+    return explicit;
+  }
   const start = parseIsoDay(project?.start_date);
   const end = parseIsoDay(project?.end_date);
   if (start !== null && end !== null && end >= start) {

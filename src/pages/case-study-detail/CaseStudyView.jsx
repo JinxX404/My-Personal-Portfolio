@@ -223,8 +223,11 @@ const CaseStudyView = ({
       links.forEach((link) => link.classList.toggle('on', link === current));
       const indicator = bar.querySelector('.ind');
       if (current && indicator) {
-        indicator.style.width = `${current.offsetWidth}px`;
-        indicator.style.transform = `translateX(${current.offsetLeft}px)`;
+        const barRect = bar.getBoundingClientRect();
+        const linkRect = current.getBoundingClientRect();
+        const x = linkRect.left - barRect.left + bar.scrollLeft;
+        indicator.style.width = `${linkRect.width}px`;
+        indicator.style.transform = `translateX(${x}px)`;
       }
       if (current && nextId !== activeId) {
         activeId = nextId;

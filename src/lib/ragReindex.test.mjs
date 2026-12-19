@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, serviceKeyMatches } from '../../netlify/functions/rag-reindex.mjs';
-import { collectChunks, embedChunks, reindexRag } from '../../netlify/lib/ragIngest.mjs';
+import { collectChunks, embedChunks, normalizeEmbedding, reindexRag } from '../../netlify/lib/ragIngest.mjs';
 
 const env = (k) => ({
   GEMINI_API_KEY: 'gem-test', SUPABASE_SERVICE_ROLE_KEY: 'svc-test',
@@ -41,6 +41,8 @@ const jwt = (aal) => `h.${Buffer.from(JSON.stringify({ aal })).toString('base64u
 test('serviceKeyMatches is exact and empty-safe', () => {
   assert.ok(serviceKeyMatches('svc-test', 'svc-test'));
   assert.equal(serviceKeyMatches('svc-tesx', 'svc-test'), false);
+  assert.equal(serviceKeyMatches('svc', 'svc-test'), false);
+  assert.equal(serviceKeyMatches('svc-test-extra', 'svc-test'), false);
   assert.equal(serviceKeyMatches('', 'svc-test'), false);
   assert.equal(serviceKeyMatches('svc-test', ''), false);
   assert.equal(serviceKeyMatches(null, null), false);
@@ -68,6 +70,11 @@ test('reindexRag embeds, upserts, deletes stale, returns counts', async () => {
   const rows = JSON.parse(up.body);
   assert.equal(rows.length, 14);
   assert.ok(rows.every((row) => row.embedding.length === 768 && row.updated_at));
+  assert.ok(rows.every((row) => {
+    const norm = Math.sqrt(row.embedding.reduce((sum, v) => sum + v * v, 0));
+    return Math.abs(norm - 1) < 1e-6;
+  }));
+  assert.deepEqual(normalizeEmbedding([0, 0, 0]), [0, 0, 0]);
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.url.includes('id=in.(99)')));
   const embed = calls.find((c) => c.url.includes('batchEmbedContents'));
   assert.equal(embed.headers['x-goog-api-key'], 'gem-test');

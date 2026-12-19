@@ -406,3 +406,67 @@ test('AUD-032: jsonb byte budget protects UUIDs and sheds secondary meta keys', 
   assert.equal(row.meta.project_id, projectId);
   assert.equal(row.meta.event_id, eventId);
 });
+
+test('AUD-024: cvFileResponse sniffs PDF magic bytes on octet-stream responses', async () => {
+  const base = 'https://proj.supabase.co';
+  const target = `${base}/storage/v1/object/public/portfolio-assets/cv/resume.pdf`;
+
+  const makeStream = (chunks) => {
+    const enc = new TextEncoder();
+    return new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(enc.encode(chunk));
+        controller.close();
+      },
+    });
+  };
+
+  // Valid PDF served as application/octet-stream across multiple small chunks preserves full body.
+  const pdfRes = await cvFileResponse(
+    new Request('https://moatazz.site/cv'),
+    target,
+    async () => new Response(makeStream(['%P', 'DF-1.7\n', 'payload-body']), {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' },
+    }),
+    base,
+  );
+  assert.ok(pdfRes);
+  assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+  assert.equal(await pdfRes.text(), '%PDF-1.7\npayload-body');
+
+  // Non-PDF served as application/octet-stream returns null and cancels the upstream reader.
+  let cancelled = false;
+  const htmlStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('<html>not a pdf</html>'));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const htmlRes = await cvFileResponse(
+    new Request('https://moatazz.site/cv'),
+    target,
+    async () => new Response(htmlStream, {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' },
+    }),
+    base,
+  );
+  assert.equal(htmlRes, null);
+  assert.equal(cancelled, true);
+
+  // Range starting at byte 0 is also sniffed.
+  const rangedHtml = await cvFileResponse(
+    new Request('https://moatazz.site/cv', { headers: { range: 'bytes=0-15' } }),
+    target,
+    async () => new Response('<html>bad</html>', {
+      status: 206,
+      headers: { 'content-type': 'application/octet-stream', 'content-range': 'bytes 0-15/100' },
+    }),
+    base,
+  );
+  assert.equal(rangedHtml, null);
+});

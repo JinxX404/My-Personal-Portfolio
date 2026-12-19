@@ -9,7 +9,7 @@
 // contact-reply) via Bearer token, OR x-service-key header equal to
 // SUPABASE_SERVICE_ROLE_KEY (timing-safe compare) for scripted runs.
 // Returns counts/timestamps only; no content, no keys.
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { clientIpFrom, readEnv, verifyAdmin } from './ga-history.mjs';
 import { reindexRag } from '../lib/ragIngest.mjs';
@@ -33,8 +33,9 @@ const json = (status, body, extraHeaders = {}) => new Response(JSON.stringify(bo
 
 export function serviceKeyMatches(given, expected) {
   if (!given || !expected) return false;
-  const a = Buffer.from(String(given)); const b = Buffer.from(String(expected));
-  return a.length === b.length && timingSafeEqual(a, b);
+  const a = createHash('sha256').update(String(given)).digest();
+  const b = createHash('sha256').update(String(expected)).digest();
+  return timingSafeEqual(a, b);
 }
 
 export const INDEX_STALE_MS = 7 * 24 * 60 * 60 * 1000;

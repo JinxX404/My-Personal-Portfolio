@@ -240,6 +240,14 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     })));
 }
 
+export function normalizeEmbedding(values) {
+  let sumSq = 0;
+  for (let i = 0; i < values.length; i += 1) sumSq += values[i] * values[i];
+  const norm = Math.sqrt(sumSq);
+  if (!(norm > 0)) return values.slice();
+  return values.map((v) => v / norm);
+}
+
 export async function embedChunks(chunks, { fetchImpl = fetch, geminiKey, embedModel = 'gemini-embedding-001', timeoutMs = 20000 }) {
   const timeout = () => (AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined);
   for (let i = 0; i < chunks.length; i += 20) {
@@ -256,7 +264,7 @@ export async function embedChunks(chunks, { fetchImpl = fetch, geminiKey, embedM
     batch.forEach((c, j) => {
       const v = embeddings?.[j]?.values;
       if (!Array.isArray(v) || v.length !== 768 || !v.every(Number.isFinite)) throw new Error('bad embedding shape');
-      c.embedding = v;
+      c.embedding = normalizeEmbedding(v);
     });
   }
   return chunks;

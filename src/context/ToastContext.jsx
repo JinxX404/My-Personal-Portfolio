@@ -11,14 +11,6 @@ export const useToast = () => {
   return context;
 };
 
-// Toast types with their colors
-const TOAST_TYPES = {
-  success: { bg: 'bg-success-500', icon: 'CheckCircle' },
-  error: { bg: 'bg-error-500', icon: 'AlertCircle' },
-  warning: { bg: 'bg-warning-500', icon: 'AlertTriangle' },
-  info: { bg: 'bg-accent-500', icon: 'Info' },
-};
-
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
   const timeoutIds = useRef(new Map());
@@ -43,7 +35,7 @@ export const ToastProvider = ({ children }) => {
 
   const addToast = useCallback((message, type = 'info', duration = 5000) => {
     const id = Date.now() + Math.random();
-    const toast = { id, message, type, duration, ...TOAST_TYPES[type] || TOAST_TYPES.info };
+    const toast = { id, message, type, duration };
     
     setToasts(prev => [...prev, toast]);
     
