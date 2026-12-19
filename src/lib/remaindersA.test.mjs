@@ -31,6 +31,7 @@ test('#144 raster icons are regenerated from favicon.svg (Style D mark)', async 
     assert.equal(meta.height, size, file);
   }
   // Corner pixel and 16/32/48 ICO entries reflect Style D once build-icons.mjs runs.
+  assert.match(read('../../scripts/build-icons.mjs'), /background: '#141412'/);
   if (hasGeneratedAssets) {
     const { data, info } = await sharp(fileURLToPath(new URL('../../public/icon-512.png', import.meta.url)))
       .raw().toBuffer({ resolveWithObject: true });
@@ -195,11 +196,12 @@ test('#137 responsive variants for non-tall screenshots and covers', async () =>
   assert.deepEqual(variantWidthsFor(320), [320]);
   assert.deepEqual(variantWidthsFor(0), []);
 
-  const manifest = JSON.parse(read('../data/image-variants.json'));
+  const manifest = JSON.parse(read('../../public/image-variants.json'));
   const entries = Object.entries(manifest.images);
-  assert.ok(entries.length >= 90, `only ${entries.length} variant images`);
-  const { existsSync, statSync } = await import('node:fs');
   const hasVariants = existsSync(fileURLToPath(new URL('../../public/image-variants', import.meta.url)));
+  if (hasVariants) assert.ok(entries.length >= 90, `only ${entries.length} variant images`);
+  else assert.deepEqual(entries, [], 'a clean checkout has no generated derivative manifest entries');
+  const { statSync } = await import('node:fs');
   let heroes = 0;
   for (const [url, entry] of entries) {
     assert.match(url, /^https:\/\//);
@@ -216,18 +218,18 @@ test('#137 responsive variants for non-tall screenshots and covers', async () =>
     }
     assert.ok(variantUrlFor(url, manifest, 880).endsWith('.webp'), url);
   }
-  assert.ok(heroes >= 11, `only ${heroes} heroes`);
+  if (hasVariants) assert.ok(heroes >= 11, `only ${heroes} heroes`);
   assert.equal(variantPartsFor('https://example.com/new-upload.jpg', manifest), null);
 
   // Wiring: gallery, case hero and home strip use the derivatives.
   assert.match(read('../pages/case-study-detail/CaseStudyView.jsx'), /ResponsiveImage/);
   assert.match(read('../components/style-d/WorkBlock.jsx'), /ResponsiveImage/);
+  assert.doesNotMatch(read('../components/ResponsiveImage.jsx'), /data\/image-variants\.json/);
+  assert.doesNotMatch(read('../components/style-d/WorkBlock.jsx'), /data\/image-variants\.json/);
   assert.match(read('../../netlify.toml'), /\/image-variants\/\*/);
   // Compressed fallback placeholder (generated at build time by build-icons.mjs).
-  if (existsSync(fileURLToPath(new URL('../../public/icon-maskable-512.png', import.meta.url)))) {
-    const fallback = statSync(fileURLToPath(new URL('../../public/assets/images/no_image.png', import.meta.url)));
-    assert.ok(fallback.size < 100_000, `no_image.png is ${fallback.size} bytes`);
-  }
+  const fallbackPath = fileURLToPath(new URL('../../public/assets/images/no_image.png', import.meta.url));
+  if (existsSync(fallbackPath)) assert.ok(statSync(fallbackPath).size < 100_000, 'no_image.png is compressed');
 });
 
 test('build generates binaries, none committed (#137)', () => {

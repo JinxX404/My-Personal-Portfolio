@@ -1,7 +1,7 @@
 // Responsive derivatives for non-tall screenshots and covers (#137).
 // Supabase image transforms are not enabled on this project, so
 // scripts/build-screenshot-slices.mjs pre-encodes AVIF/WebP widths into
-// public/image-variants/ and records them in src/data/image-variants.json,
+// public/image-variants/ and records them in public/image-variants.json,
 // keyed by the original Storage URL. Images without derivatives (newer CMS
 // uploads) keep the original URL.
 
@@ -54,4 +54,8 @@ export function variantUrlFor(src, manifest, minWidth = 480) {
     .filter((source) => (source.type || 'image/webp') === 'image/webp' && source.src)
     .sort((a, b) => a.width - b.width);
   return (webp.find((source) => source.width >= minWidth) || webp.at(-1))?.src || '';
+}
+
+export function originalSourceAfterDerivativeError(originalSrc, derivativeSrc) {
+  return derivativeSrc && derivativeSrc !== originalSrc ? originalSrc : null;
 }

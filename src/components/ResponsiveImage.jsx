@@ -1,6 +1,7 @@
-import React from 'react';
-import { variantPartsFor } from 'lib/imageVariants.mjs';
-import variantManifest from 'data/image-variants.json';
+import React, { useState } from 'react';
+import { originalSourceAfterDerivativeError, variantPartsFor } from 'lib/imageVariants.mjs';
+import { IMAGE_VARIANTS_MANIFEST } from 'lib/assetManifest.mjs';
+import { useAssetManifest } from 'lib/useAssetManifest';
 
 /**
  * <picture> with pre-encoded AVIF/WebP derivatives when the build has
@@ -8,10 +9,16 @@ import variantManifest from 'data/image-variants.json';
  * Extra props (className, fetchpriority, width/height overrides) pass
  * through to the <img>.
  */
-const ResponsiveImage = ({ src, alt = '', sizes, width, height, ...props }) => {
-  const parts = variantPartsFor(src, variantManifest);
+const ResponsiveImage = ({ src, alt = '', sizes, width, height, useVariants = true, onError, ...props }) => {
+  const manifest = useAssetManifest(IMAGE_VARIANTS_MANIFEST);
+  const [failedVariantFor, setFailedVariantFor] = useState(null);
+  const parts = useVariants && failedVariantFor !== src ? variantPartsFor(src, manifest) : null;
+  const handleError = (event) => {
+    if (parts && originalSourceAfterDerivativeError(src, parts.src)) setFailedVariantFor(src);
+    onError?.(event);
+  };
   if (!parts) {
-    return <img src={src} alt={alt} width={width} height={height} decoding="async" {...props} />;
+    return <img src={src} alt={alt} width={width} height={height} decoding="async" onError={onError} {...props} />;
   }
   return (
     <picture>
@@ -23,6 +30,7 @@ const ResponsiveImage = ({ src, alt = '', sizes, width, height, ...props }) => {
         width={width || parts.width}
         height={height || parts.height}
         decoding="async"
+        onError={handleError}
         {...props}
       />
     </picture>

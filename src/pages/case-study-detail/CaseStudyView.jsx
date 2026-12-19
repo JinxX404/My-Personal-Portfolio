@@ -15,7 +15,9 @@ import CtaPair from 'components/style-d/CtaPair';
 import { normalizeGalleryImages } from 'lib/projectMedia';
 import { screenshotAlt, screenshotCaption } from 'lib/screenshotLayout.mjs';
 import { framePartsFor, NARROW_MEDIA } from 'lib/screenshotSlices.mjs';
-import sliceManifest from 'data/screenshot-slices.json';
+import { originalSourceAfterDerivativeError } from 'lib/imageVariants.mjs';
+import { SCREENSHOT_SLICES_MANIFEST } from 'lib/assetManifest.mjs';
+import { useAssetManifest } from 'lib/useAssetManifest';
 import ResponsiveImage from 'components/ResponsiveImage';
 
 // Gallery screenshot: tall originals that have pre-sliced derivatives render
@@ -29,7 +31,10 @@ const GalleryImage = ({ image, alt, wide }) => {
   const sizes = wide
     ? '(max-width: 900px) calc(100vw - 36px), (max-width: 1120px) calc(100vw - 64px), 1056px'
     : '(max-width: 900px) calc(100vw - 36px), (max-width: 1120px) calc((100vw - 80px) / 2), 520px';
-  const parts = framePartsFor(image.src, sliceManifest);
+  const sliceManifest = useAssetManifest(SCREENSHOT_SLICES_MANIFEST);
+  const [failedSlicesFor, setFailedSlicesFor] = useState(null);
+  const sliceFailed = failedSlicesFor === image.src;
+  const parts = sliceFailed ? null : framePartsFor(image.src, sliceManifest);
   if (!parts?.length) {
     // Non-tall screenshot: responsive AVIF/WebP derivatives (#137), or the
     // original when this upload has none yet.
@@ -41,6 +46,7 @@ const GalleryImage = ({ image, alt, wide }) => {
         loading="lazy"
         width={image.width || undefined}
         height={image.height || undefined}
+        useVariants={!sliceFailed}
       />
     );
   }
@@ -61,6 +67,9 @@ const GalleryImage = ({ image, alt, wide }) => {
             width={part.width}
             height={part.height}
             style={{ display: 'block' }}
+            onError={() => {
+              if (originalSourceAfterDerivativeError(image.src, part.src)) setFailedSlicesFor(image.src);
+            }}
           />
         </picture>
       ))}

@@ -2,7 +2,7 @@
 // full-page (scroll) screenshots are sliced into public/screenshot-slices,
 // every other screenshot and each hero/cover gets responsive widths in
 // public/image-variants (#137). Manifests the gallery/home use are written
-// to src/data/. Images that are not listed keep using their original URL.
+// to public/. Images that are not listed keep using their original URL.
 //
 // Requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (public client env).
 // Image transforms are not enabled on this Supabase project, and the anon
@@ -13,6 +13,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeF
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { fetchPostgrestPages } from './postgrestPages.mjs';
 import { explicitLayout } from '../src/lib/screenshotLayout.mjs';
 import {
   DESKTOP_WIDTH,
@@ -32,16 +33,16 @@ const outDir = join(root, 'public/screenshot-slices');
 // to leave slices deleted with the manifest pointing at missing files.
 const stagingDir = join(root, 'public/.screenshot-slices-staging');
 const backupDir = join(root, 'public/.screenshot-slices-backup');
-const manifestPath = join(root, 'src/data/screenshot-slices.json');
+const manifestPath = join(root, 'public/screenshot-slices.json');
 const variantsDir = join(root, 'public/image-variants');
 const variantsStagingDir = join(root, 'public/.image-variants-staging');
 const variantsBackupDir = join(root, 'public/.image-variants-backup');
-const variantsManifestPath = join(root, 'src/data/image-variants.json');
+const variantsManifestPath = join(root, 'public/image-variants.json');
 // Build-minutes cache: Netlify plugin restores .assets-cache between
 // builds. Reuse only when fingerprint (project image URLs + encoder
 // settings + layout constants) matches exactly; any change re-encodes.
 const cacheDir = join(root, '.assets-cache');
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 function assetsFingerprint(projects) {
   const payload = JSON.stringify({
     v: CACHE_VERSION, WEBP, AVIF, DESKTOP_WIDTH, NARROW_WIDTH, SLICE_HEIGHT,
@@ -113,22 +114,14 @@ function screenshotUrl(item) {
 }
 
 async function fetchProjects(url, key) {
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const response = await fetch(
-      `${url}/rest/v1/projects?select=id,title,hero_images,screenshots&publishing_status=in.(published,in_progress)&visibility=eq.public&order=id`,
-      {
-        headers: { apikey: key, Authorization: `Bearer ${key}`, Range: `${from}-${from + 999}` },
-        signal: AbortSignal.timeout(30000),
-      }
-    );
-    if (!response.ok) throw new Error(`Projects request failed (${response.status})`);
-    const page = await response.json();
-    if (!Array.isArray(page)) break;
-    rows.push(...page);
-    if (page.length < 1000) break;
-  }
-  return rows;
+  const query = new URL(`${url}/rest/v1/projects`);
+  query.searchParams.set('select', 'id,title,hero_images,screenshots');
+  query.searchParams.set('publishing_status', 'in.(published,in_progress)');
+  query.searchParams.set('visibility', 'eq.public');
+  query.searchParams.set('order', 'id');
+  return fetchPostgrestPages(query, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+  });
 }
 
 async function encodePair(input, extract, width, height) {

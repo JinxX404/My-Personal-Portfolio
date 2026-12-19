@@ -11,7 +11,6 @@
 // a real file answers with its own content type and passes through.
 import { canonicalPath, htmlStatus, isAppRoute, isStaticAssetPath, isUuid } from '../../src/lib/styleD.mjs';
 
-const EXTRA_STATIC_ASSETS = new Set(['/error-init.js']);
 const PROJECT_CACHE_TTL_MS = 30 * 1000;
 const PROJECT_UNKNOWN_TTL_MS = 5 * 1000;
 const PROJECT_CACHE_MAX = 500;
@@ -19,11 +18,6 @@ const projectCache = new Map();
 
 export function clearProjectExistsCache() {
   projectCache.clear();
-}
-
-function isKnownStaticAsset(pathname) {
-  const clean = String(pathname || '').split('?')[0].toLowerCase();
-  return EXTRA_STATIC_ASSETS.has(clean) || isStaticAssetPath(pathname);
 }
 
 function projectUuid(pathname) {
@@ -92,7 +86,7 @@ export default async (request, context) => {
   // App routes are never assets: /index.html is dotted but is the home
   // page, and must stay 200 (it was rewritten to a 404 shell).
   const assetShaped = !isAppRoute(pathname)
-    && (isKnownStaticAsset(pathname) || /\.[a-z0-9]{1,12}$/i.test(pathname));
+    && (isStaticAssetPath(pathname) || /\.[a-z0-9]{1,12}$/i.test(pathname));
   if (htmlStatus({ pathname, projectExists: exists }) !== 404 && !assetShaped) return context.next();
 
   const response = await context.next();
@@ -145,6 +139,8 @@ export const config = {
     '/icon-maskable-512.png',
     '/manifest.json',
     '/manifest-ar.json',
+    '/image-variants.json',
+    '/screenshot-slices.json',
     '/theme-init.js',
     '/error-init.js',
     '/fonts-deferred.css',

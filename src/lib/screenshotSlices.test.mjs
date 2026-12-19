@@ -9,6 +9,7 @@ import {
   requestCount,
   scrollLimit,
 } from './screenshotSlices.mjs';
+import { originalSourceAfterDerivativeError } from './imageVariants.mjs';
 
 test('long screenshots split into about 2000px slices', () => {
   assert.equal(SLICE_HEIGHT, 2000);
@@ -75,10 +76,9 @@ test('a screenshot without derivatives keeps the original url', () => {
   assert.equal(parts[0].narrowSrc, '/screenshot-slices/a/0-800.webp');
 });
 
-test('every manifest slice file exists in public/ and the gallery uses them', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../data/screenshot-slices.json', import.meta.url), 'utf8'));
+test('the public slice manifest only names files present in a clean checkout', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../public/screenshot-slices.json', import.meta.url), 'utf8'));
   const entries = Object.entries(manifest.images);
-  assert.ok(entries.length >= 8, 'manifest covers the tall screenshots');
   for (const [src, entry] of entries) {
     const parts = framePartsFor(src, manifest);
     assert.ok(parts?.length, `parts for ${src}`);
@@ -91,9 +91,14 @@ test('every manifest slice file exists in public/ and the gallery uses them', ()
     assert.match(parts[0].srcSet, /800w/);
     assert.match(parts[0].avifSrcSet, /1440w/);
   }
-  const view = readFileSync(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8');
+  assert.equal(manifest.images && typeof manifest.images, 'object');
+  const view = readFileSync(new URL('../pages/case-study-detail/CaseStudyView.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(view, /useAssetManifest\(SCREENSHOT_SLICES_MANIFEST\)/);
   assert.match(view, /framePartsFor\(image\.src, sliceManifest\)/);
-  assert.match(view, /sizes=\{sizes\}/);
+  assert.match(view, /onError=\{\(\) =>/);
+  assert.equal(originalSourceAfterDerivativeError('https://cdn.example/long.jpg', '/screenshot-slices/a/0.webp'),
+    'https://cdn.example/long.jpg');
+  assert.equal(originalSourceAfterDerivativeError('https://cdn.example/long.jpg', 'https://cdn.example/long.jpg'), null);
 });
 
 test('scripts page past 1000-row caps and slices build is atomic', () => {

@@ -3,7 +3,7 @@
 // to the old artwork (#144). Also writes the padded maskable icon (#139):
 // artwork inside the 80% safe zone on the mark's own black background.
 // Run: node scripts/build-icons.mjs
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
@@ -34,7 +34,7 @@ const maskableSize = 512;
 const inner = Math.round(maskableSize * 0.8);
 const offset = Math.round((maskableSize - inner) / 2);
 const maskable = await sharp({
-  create: { width: maskableSize, height: maskableSize, channels: 4, background: '#0F0F0E' },
+  create: { width: maskableSize, height: maskableSize, channels: 4, background: '#141412' },
 })
   .composite([{ input: await render(inner), left: offset, top: offset }])
   .png()
@@ -67,7 +67,6 @@ writeFileSync(join(root, 'public/favicon.ico'), ico);
 console.log('favicon.ico', icoSizes.join('/'), ico.length);
 
 // Fallback project image (AppImage onError): paper card with the mark.
-import { mkdirSync } from 'node:fs';
 mkdirSync(join(root, 'public/assets/images'), { recursive: true });
 const fallback = await sharp({
   create: { width: 800, height: 600, channels: 4, background: '#F6F5F1' },
