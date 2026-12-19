@@ -71,6 +71,14 @@ export async function fetchIndexStatus({ fetchImpl = fetch, supabaseUrl, service
 
 const hits = new Map();
 let running = false;
+// JSON parse errors and transport exceptions may include private response text.
+function failureStage(error) {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return 'timeout';
+  const message = String(error?.message || '');
+  if (/^(?:timeout|bad embedding shape|no chunks collected)$/.test(message)) return message;
+  if (/^(?:projects|services|skills|skill_categories|portfolio_settings|status|embed|upsert|list|stale delete) (?:\d{3}|invalid response|changed during rebuild|incomplete page)$/.test(message)) return message;
+  return 'upstream unavailable';
+}
 export function createHandler({
   fetchImpl = fetch,
   env = readEnv,
@@ -124,7 +132,7 @@ export function createHandler({
         });
         return json(200, { ok: true, ...status });
       } catch (e) {
-        return json(502, { error: `Index status failed (${String(e?.message || 'unknown').slice(0, 80)}).` });
+        return json(502, { error: `Index status failed (${failureStage(e)}).` });
       }
     }
     const recent = (hits.get(ip) || []).filter((t) => now() - t < 3600000);
@@ -161,7 +169,7 @@ export function createHandler({
       return json(200, { ok: true, ...result });
     } catch (e) {
       // Stage + status only (e.g. "embed 429"); never upstream bodies/keys.
-      return json(502, { error: `Reindex failed (${String(e?.message || 'unknown').slice(0, 80)}).` });
+      return json(502, { error: `Reindex failed (${failureStage(e)}).` });
     } finally {
       if (timer) clearTimeout(timer);
       running = false;

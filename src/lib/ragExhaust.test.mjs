@@ -430,7 +430,7 @@ test('ingest: portfolio_settings table + timeline education chunks', async () =>
   const fetchImpl = async (url) => {
     const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     if (url.includes('/projects?')) return ok([]);
-    if (url.includes('/skills?') || url.includes('/skill_categories?')) return ok([]);
+    if (url.includes('/skills?') || url.includes('/skill_categories?') || url.includes('/services?')) return ok([]);
     if (url.includes('/portfolio_settings?')) return ok([{ profile: { bio: 'Bio text', bio_ar: 'نبذة' },
       career_data: { timeline: [{ id: 'edu', kind: 'education', title: 'EELU', title_ar: 'الجامعة', description: 'IT degree 3.74', description_ar: 'بكالوريوس', year: '2021-2025' }] } }]);
     return { ok: false, status: 404, json: async () => ({}) };

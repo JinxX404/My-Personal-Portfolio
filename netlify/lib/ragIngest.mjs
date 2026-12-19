@@ -10,11 +10,43 @@ const pick = (row, en, ar, lang) => (lang === 'ar' ? row[ar] || row[en] : row[en
 export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey, timeoutMs = 10000 }) {
   const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
   const timeout = () => (AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined);
-  const get = async (path) => {
-    const r = await fetchImpl(`${supabaseUrl}/rest/v1/${path}`, { headers: svc, signal: timeout() });
-    if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status}`);
-    return r.json();
+  // A failed source read must stop the rebuild. Treating an outage as an
+  // empty table would delete that table's existing chunks as stale.
+  const get = async (path, single = false) => {
+    const table = path.split('?')[0];
+    const rows = [];
+    let total;
+    for (;;) {
+      const headers = single ? svc : {
+        ...svc, Prefer: 'count=exact', 'Range-Unit': 'items',
+        Range: `${rows.length}-${rows.length + 999}`,
+      };
+      const r = await fetchImpl(`${supabaseUrl}/rest/v1/${path}`, { headers, signal: timeout() });
+      if (!r.ok) throw new Error(`${table} ${r.status}`);
+      const page = await r.json().catch(() => null);
+      if (!Array.isArray(page)) throw new Error(`${table} invalid response`);
+      if (single) return page;
+      const range = r.headers?.get('content-range');
+      const match = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(range || '');
+      if (!match) {
+        if (range || rows.length || page.length >= 1000 || r.status === 206) throw new Error(`${table} incomplete page`);
+        return page;
+      }
+      total ??= Number(match[3]);
+      if (Number(match[3]) !== total || (page.length && (Number(match[1]) !== rows.length
+        || Number(match[2]) !== rows.length + page.length - 1))) throw new Error(`${table} changed during rebuild`);
+      rows.push(...page);
+      if (rows.length === total) return rows;
+      if (!page.length || rows.length > total) throw new Error(`${table} incomplete page`);
+    }
   };
+  const [projects, services, skills, categories, settings] = await Promise.all([
+    get('projects?select=*&publishing_status=in.(published,in_progress)&visibility=eq.public&order=id.asc'),
+    get('services?published=eq.true&select=id,title,title_ar,description,description_ar,deliverables,order_index&order=order_index.asc,id.asc'),
+    get('skills?select=*&order=id.asc'),
+    get('skill_categories?select=*&order=id.asc'),
+    get('portfolio_settings?select=profile,career_data,social_links&order=updated_at.desc&limit=1', true),
+  ]);
   const chunks = [];
   // Rich chunks: every meaningful field, labeled, so any phrasing of a
   // question about a record can match and be answered from it.
@@ -48,7 +80,6 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     }
     return facts.join('. ');
   };
-  const projects = await get('projects?select=*&publishing_status=in.(published,in_progress)&visibility=eq.public');
   for (const p of projects) for (const lang of ['en', 'ar']) {
     const title = pick(p, 'title', 'title_ar', lang) || p.title;
     const text = [
@@ -77,7 +108,6 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
         ? `عدد مشاريع معتز محمد في البورتفوليو: ${titles.length} مشروع. المشاريع هي: ${titles.join('، ')}.`
         : `Moataz Mohammed has ${titles.length} projects in his portfolio. The projects are: ${titles.join(', ')}.` });
   }
-  const services = await get('services?published=eq.true&select=id,title,title_ar,description,description_ar,deliverables,order_index&order=order_index.asc').catch(() => []);
   if (Array.isArray(services) && services.length) {
     for (const lang of ['en', 'ar']) {
       const items = services.map((s) => {
@@ -101,11 +131,9 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       }
     }
   }
-  const skills = await get('skills?select=*').catch(() => []);
   if (skills.length) {
     // Grouped by category, ordered by level/order from the data itself —
     // the model can rank/compare from structure, no hardcoded core list.
-    const categories = await get('skill_categories?select=*').catch(() => []);
     const catName = new Map((Array.isArray(categories) ? categories : [])
       .map((c) => [c.id, c]));
     const sorted = [...skills].filter((s) => s.name || s.name_ar)
@@ -132,7 +160,6 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       }));
     }
   }
-  const settings = await get('portfolio_settings?select=profile,career_data,social_links&order=updated_at.desc&limit=1').catch(() => []);
   const row = Array.isArray(settings) ? settings[0] : null;
   const profile = row?.profile || {};
   const career = row?.career_data || {};
@@ -206,7 +233,11 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
       }));
     });
   }
-  return chunks;
+  // The project list and identity facts can also outgrow the prompt limit.
+  return chunks.flatMap((chunk) => chunk.content.length <= 800 ? [chunk]
+    : chunkText(chunk.content).map((content, i) => ({
+      ...chunk, content, source_id: i ? `${chunk.source_id}#${i}` : chunk.source_id,
+    })));
 }
 
 export async function embedChunks(chunks, { fetchImpl = fetch, geminiKey, embedModel = 'gemini-embedding-001', timeoutMs = 20000 }) {
