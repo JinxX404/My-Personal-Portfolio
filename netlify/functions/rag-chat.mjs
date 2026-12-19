@@ -12,7 +12,7 @@
 // the hard ceiling for them.
 import { readEnv } from './ga-history.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
-import { rerankChunks, renumberCitations, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, groundedPrompt, isArabic, refuseText, cleanAnswer, isRefusal, lexicalChunks } from '../lib/rag.mjs';
+import { rerankChunks, renumberCitations, citationsFrom, cleanQuestion, cleanHistory, retrievalQuery, redactPii, systemPrompt, userPrompt, isArabic, refuseText, cleanAnswer, isRefusal, lexicalChunks } from '../lib/rag.mjs';
 
 const json = (status, body, extraHeaders = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extraHeaders },
@@ -34,6 +34,28 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
   // Repeat standalone questions (suggestion chips) served from memory:
   // saves free-tier quota for genuinely new questions. 30-min TTL.
   const answerCache = new Map();
+  const VERSION_TTL_MS = 30000;
+  let corpusVer = { value: null, checkedAt: -Infinity };
+  const getCorpusVersion = async (supabaseUrl, svc, timeout) => {
+    const t = now();
+    if (t - corpusVer.checkedAt < VERSION_TTL_MS) return corpusVer.value;
+    const prev = corpusVer.value;
+    try {
+      const vr = await fetchImpl(
+        `${supabaseUrl}/rest/v1/rag_chunks?select=updated_at&order=updated_at.desc&limit=1`,
+        { headers: svc, signal: timeout(3000) },
+      );
+      if (vr.ok) {
+        const rows = await vr.json();
+        const next = Array.isArray(rows) ? String(rows[0]?.updated_at || '') : '';
+        if (prev !== null && next !== prev) answerCache.clear();
+        corpusVer = { value: next, checkedAt: t };
+        return next;
+      }
+    } catch {}
+    corpusVer = { value: prev ?? '', checkedAt: t };
+    return corpusVer.value;
+  };
   let capWarned = false;
   // Free-tier Gemini returns transient 429/5xx under bursts; retry those
   // (and network errors) with backoff instead of surfacing "busy".
@@ -85,7 +107,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     const question = cleanQuestion(payload?.question);
     if (!question) return json(400, { error: 'Ask a question first.' });
     const history = cleanHistory(payload?.history);
-    const lang = payload?.lang === 'ar' || isArabic(question) ? 'ar' : 'en';
+    const hasLatin = /[A-Za-z]/.test(question);
+    const lang = isArabic(question) ? 'ar' : hasLatin ? 'en' : (payload?.lang === 'ar' ? 'ar' : 'en');
     // Follow-ups carry no topic: expand retrieval with the previous topic.
     const query = retrievalQuery(question, history);
 
@@ -95,14 +118,16 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     if (!geminiKey || !serviceKey || !supabaseUrl) {
       return json(503, { error: lang === 'ar' ? 'المساعد مش متاح دلوقتي. كلّم معتز على واتساب.' : 'Assistant is not available right now. Message Moataz on WhatsApp.' });
     }
-    const cacheKey = history.length ? null : `${lang}:${question.toLowerCase().replace(/\s+/g, ' ')}`;
-    if (cacheKey) {
+    const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
+    const timeout = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+    const baseCacheKey = history.length ? null : `${lang}:${redactPii(question).toLowerCase().replace(/\s+/g, ' ')}`;
+    if (baseCacheKey && answerCache.size > 0) {
+      const ver = await getCorpusVersion(supabaseUrl, svc, timeout);
+      const cacheKey = `${ver}:${baseCacheKey}`;
       const hit = answerCache.get(cacheKey);
       if (hit && now() - hit.at < 1800000) return json(200, hit.body);
       if (hit) answerCache.delete(cacheKey);
     }
-    const svc = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
-    const timeout = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
     // Global daily cap: per-IP limits multiply across IPs/instances, so
     // count today's logged questions (UTC day) as the hard ceiling.
     // Cached answers above bypass it (they cost no quota). Count-query
@@ -157,22 +182,28 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       const rows = await mr.json();
       if (!Array.isArray(rows)) throw new Error('match shape');
       chunks = rerankChunks(query, rows);
-      // Always include core context (identity/skills/contact/overview):
-      // generic questions often miss them in top-6 vector results, and
-      // the corpus is small. Dedupe by source record, cap total.
-      try {
-        const cr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=source,source_id,title,url,lang,content&lang=eq.${lang}&or=(source.eq.profile,source.eq.skill,and(source.eq.project,source_id.eq.overview))&limit=10`, { headers: svc, signal: timeout(10000) });
-        if (cr.ok) {
-          const seen = new Set(chunks.map((c) => `${c.source}:${c.source_id}`));
-          for (const c of await cr.json()) {
-            const k = `${c.source}:${c.source_id}`;
-            if (!seen.has(k) && typeof c.title === 'string' && typeof c.content === 'string') {
-              seen.add(k); chunks.push({ ...c, similarity: 0, rawSimilarity: 0 });
+      // Only enrich matched queries with core context (identity/skills/
+      // overview): never let core backfill bypass the refusal gate.
+      if (chunks.length > 0) {
+        try {
+          const cr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=source,source_id,title,url,lang,content&lang=eq.${lang}&or=(source.eq.profile,source.eq.skill,and(source.eq.project,source_id.eq.overview))&limit=10`, { headers: svc, signal: timeout(10000) });
+          if (cr.ok) {
+            const coreRows = await cr.json();
+            if (Array.isArray(coreRows)) {
+              const seen = new Set(chunks.map((c) => `${c.source}:${c.source_id}`));
+              for (const c of coreRows) {
+                const k = `${c.source}:${c.source_id}`;
+                if (!seen.has(k) && typeof c.title === 'string' && typeof c.content === 'string') {
+                  seen.add(k); chunks.push({ ...c, similarity: 0, rawSimilarity: 0 });
+                }
+              }
+              chunks = chunks.slice(0, 10);
             }
           }
-          chunks = chunks.slice(0, 10);
+        } catch (err) {
+          console.warn('rag-chat core-context fetch failed', err?.name || 'error');
         }
-      } catch {}
+      }
     } catch (e) {
       // Embedding/match outage (free-tier 429 bursts): fall back to
       // lexical retrieval over same-language chunks so chat still answers.
@@ -201,7 +232,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         const gr = await fetchRetry(`${GEMINI}/${model}:generateContent`, {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: groundedPrompt({ question, chunks, lang, history }) }] }],
+            systemInstruction: { parts: [{ text: systemPrompt({ lang, hasHistory: history.length > 0 }) }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt({ question, chunks, history }) }] }],
             // No sampling params: Gemini 3 models reject temperature etc.
             generationConfig: { maxOutputTokens: 800 },
           }),
@@ -214,7 +246,9 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         await log(true);
         const citations = citationsFrom(chunks, answer);
         const body = { answer: renumberCitations(answer, citations), citations: citations.map(({ sourceN, sourceNs, ...c }) => c), answered: true };
-        if (cacheKey) {
+        if (baseCacheKey) {
+          const ver = await getCorpusVersion(supabaseUrl, svc, timeout);
+          const cacheKey = `${ver}:${baseCacheKey}`;
           if (answerCache.size >= 200) answerCache.delete(answerCache.keys().next().value);
           answerCache.set(cacheKey, { at: now(), body });
         }

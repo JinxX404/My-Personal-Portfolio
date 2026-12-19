@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from 'i18n/I18nContext';
 import { trackEvent } from 'lib/analytics.js';
-import { parseMarkdown } from 'lib/ragMarkdown.mjs';
+import { parseMarkdown, indexCitations } from 'lib/ragMarkdown.mjs';
 import { dedupeCitations } from 'lib/ragCitations.mjs';
 import 'styles/rag.css';
 
@@ -11,12 +11,14 @@ const COPY = {
     placeholder: 'Ask anything…', send: 'Send', typing: 'Thinking', close: 'Close',
     hello: 'Hi! Ask me about Moataz — his projects, skills, or how to hire him.',
     chips: ['What has he built?', 'His strongest skills?', 'How do I hire him?'],
-    error: 'Assistant unavailable right now. WhatsApp Moataz instead.' },
+    error: 'Assistant unavailable right now. WhatsApp Moataz instead.',
+    rateLimit: 'Too many questions. Wait a minute.' },
   ar: { pill: 'اسأل عن معتز', title: 'اسأل البورتفوليو', sub: 'إجابات من مشاريعي ومهاراتي وخبرتي بس.',
     placeholder: 'اسأل أي حاجة…', send: 'ابعت', typing: 'بيفكر', close: 'اقفل',
     hello: 'أهلاً! اسألني عن معتز — مشاريعه، مهاراته، أو إزاي توظفه.',
     chips: ['عمل مشاريع إيه؟', 'أقوى مهاراته؟', 'أوظفه إزاي؟'],
-    error: 'المساعد مش متاح دلوقتي. كلّم معتز واتساب.' },
+    error: 'المساعد مش متاح دلوقتي. كلّم معتز واتساب.',
+    rateLimit: 'أسئلة كتير في وقت قصير. استنى دقيقة وجرّب تاني.' },
 };
 
 // Owner pick 2026-12-16: reuse the site favicon mark (public/favicon.svg)
@@ -52,7 +54,7 @@ function Inline({ tokens, citations, onNavigate }) {
     if (t.type === 'cite') {
       const cite = citations?.find((x) => String(x.n) === t.value && x.url);
       return cite
-        ? <Link key={i} className="d-rag-cite" to={cite.url} onClick={onNavigate} aria-label={cite.title}>{t.value}</Link>
+        ? <Link key={i} className="d-rag-cite" to={cite.url} onClick={onNavigate} aria-label={cite.title}>{cite.displayN ?? cite.n}</Link>
         : null;
     }
     return <React.Fragment key={i}>{t.value}</React.Fragment>;
@@ -63,7 +65,7 @@ function Answer({ text, citations, onNavigate }) {
   return (
     <div className="d-rag-md" dir="auto">
       {parseMarkdown(text).map((b, i) => {
-        if (b.type === 'h') return <h4 key={i}><Inline tokens={b.children} citations={citations} onNavigate={onNavigate} /></h4>;
+        if (b.type === 'h') return <p key={i} className="d-rag-md-heading"><Inline tokens={b.children} citations={citations} onNavigate={onNavigate} /></p>;
         if (b.type === 'ul' || b.type === 'ol') {
           const Tag = b.type;
           return <Tag key={i}>{b.items.map((item, j) => (
@@ -102,26 +104,45 @@ export default function RagChat() {
   const msgsRef = useRef(null); const inputRef = useRef(null); const pillRef = useRef(null);
   useEffect(() => {
     const el = msgsRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    if (!el) return;
+    const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
   }, [msgs, busy, open]);
 
   const ask = async (raw) => {
     const question = (raw || '').trim(); if (!question || busy) return;
     setOpen(true); setInput(''); setBusy(true);
-    // Last 6 turns so follow-ups ("and its idea?") keep their topic;
+    // Last 6 non-error turns so follow-ups ("and its idea?") keep their topic;
     // server re-validates and caps everything.
-    const history = msgs.slice(-6).map((m) => ({ role: m.role, text: m.text.slice(0, 500) }));
-    setMsgs((m) => [...m, { role: 'user', text: question }]);
+    const history = msgs.filter((m) => !m.isError).slice(-6).map((m) => ({ role: m.role, text: m.text.slice(0, 500) }));
+    const turnId = `${Date.now()}-${Math.random()}`;
+    setMsgs((m) => [...m, { id: turnId, role: 'user', text: question }]);
     trackEvent('rag_question', { language: lang, location: 'rag_chat' });
+    const markTurnError = (errorText) => {
+      setMsgs((m) => [
+        ...m.map((item) => (item.id === turnId ? { ...item, isError: true } : item)),
+        { role: 'assistant', text: errorText, citations: [], isError: true },
+      ]);
+    };
     try {
       const r = await fetch('/.netlify/functions/rag-chat', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ question, lang, history }),
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined,
       });
       const data = await r.json().catch(() => ({}));
-      setMsgs((m) => [...m, { role: 'assistant', text: data.answer || data.error || c.error, citations: data.citations || [] }]);
+      if (data.answer) {
+        setMsgs((m) => [...m, { role: 'assistant', text: data.answer, citations: data.citations || [] }]);
+      } else {
+        const msg = r.status === 429
+          ? c.rateLimit
+          : (lang === 'ar'
+            ? (typeof data.error === 'string' && /[\u0600-\u06ff]/.test(data.error) ? data.error : c.error)
+            : (data.error || c.error));
+        markTurnError(msg);
+      }
     } catch {
-      setMsgs((m) => [...m, { role: 'assistant', text: c.error, citations: [] }]);
+      markTurnError(c.error);
     } finally { setBusy(false); inputRef.current?.focus(); }
   };
   useEffect(() => {
@@ -129,7 +150,10 @@ export default function RagChat() {
       if (e.key === 'Escape' && openRef.current) { setOpen(false); pillRef.current?.focus(); }
     };
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); };
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      clearTimeout(closeTimer.current);
+    };
   }, []);
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
@@ -141,11 +165,11 @@ export default function RagChat() {
       {open && (
         <div className={`d-rag-panel${closing ? ' is-closing' : ''}`} role="dialog" aria-modal="false" aria-label={c.title}>
           <div className="d-rag-grab" aria-hidden="true" />
-          <header>
+          <div className="d-rag-head">
             <RagIcon size={38} className="d-rag-avatar" />
             <div className="d-rag-head-text"><strong>{c.title}</strong><small>{c.sub}</small></div>
-            <button type="button" className="d-rag-close" onClick={() => setOpen(false)} aria-label={c.close}>×</button>
-          </header>
+            <button type="button" className="d-rag-close" onClick={() => { setOpen(false); pillRef.current?.focus(); }} aria-label={c.close}>×</button>
+          </div>
           <div className="d-rag-msgs" ref={msgsRef} aria-live="polite">
             {msgs.length === 0 && (
               <>
@@ -157,26 +181,33 @@ export default function RagChat() {
                   {c.chips.map((chip) => <button key={chip} type="button" disabled={busy} onClick={() => ask(chip)}>{chip}</button>)}
                 </div>
               </>)}
-            {msgs.map((m, i) => m.role === 'user' ? (
-              <div key={i} className="d-rag-row user">
-                <div className="d-rag-msg user"><p dir="auto">{m.text}</p></div>
-              </div>
-            ) : (
-              <div key={i} className="d-rag-row assistant">
-                <RagIcon size={28} className="d-rag-avatar small" />
-                <div className="d-rag-msg assistant">
-                  <Answer text={m.text} citations={m.citations} onNavigate={() => setOpen(false)} />
-                  {dedupeCitations(m.citations).length > 0 && (
-                    <div className="d-rag-sources">
-                      {dedupeCitations(m.citations).map((x) => (
-                        <Link key={x.n} className="d-rag-source" to={x.url} onClick={() => setOpen(false)}>
-                          <span className="d-rag-source-n">{x.n}</span>
-                          <span className="d-rag-source-title">{x.title}</span>
-                          <span aria-hidden="true">↗</span>
-                        </Link>))}
-                    </div>)}
+            {msgs.map((m, i) => {
+              if (m.role === 'user') {
+                return (
+                  <div key={i} className="d-rag-row user">
+                    <div className="d-rag-msg user"><p dir="auto">{m.text}</p></div>
+                  </div>
+                );
+              }
+              const sources = indexCitations(dedupeCitations(m.citations));
+              return (
+                <div key={i} className="d-rag-row assistant">
+                  <RagIcon size={28} className="d-rag-avatar small" />
+                  <div className="d-rag-msg assistant">
+                    <Answer text={m.text} citations={sources} onNavigate={() => setOpen(false)} />
+                    {sources.length > 0 && (
+                      <div className="d-rag-sources">
+                        {sources.map((x) => (
+                          <Link key={x.n} className="d-rag-source" to={x.url} onClick={() => setOpen(false)}>
+                            <span className="d-rag-source-n">{x.displayN}</span>
+                            <span className="d-rag-source-title">{x.title}</span>
+                            <span className="d-rag-source-arrow" aria-hidden="true">↗</span>
+                          </Link>))}
+                      </div>)}
+                  </div>
                 </div>
-              </div>))}
+              );
+            })}
             {busy && (
               <div className="d-rag-row assistant">
                 <RagIcon size={28} className="d-rag-avatar small" />

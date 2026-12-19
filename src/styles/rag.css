@@ -8,8 +8,7 @@
 .d-rag-panel.is-closing{animation:d-rag-sheet-out .18s ease-in forwards}
 @keyframes d-rag-sheet-out{to{transform:translateY(100%)}}
 .d-rag-grab{flex:none;width:40px;height:4px;border-radius:2px;background:var(--line);margin:8px auto 0}
-.d-rag-panel header{padding-top:8px}
-.d-rag-panel header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+.d-rag-head{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)}
 .d-rag-avatar{flex:none;border-radius:50%}
 .d-rag-avatar.small{margin-top:2px}
 .d-rag-head-text{flex:1;min-width:0}
@@ -28,7 +27,7 @@
 [dir=rtl] .d-rag-msg{line-height:1.85}
 .d-rag-md>*+*{margin-top:8px}
 .d-rag-md p{margin:0}
-.d-rag-md h4{margin:0;font-size:15px}
+.d-rag-md-heading{margin:0;font-size:15px;font-weight:700}
 .d-site .d-rag-md ul{list-style:disc}.d-site .d-rag-md ol{list-style:decimal}
 .d-site .d-rag-md ul,.d-site .d-rag-md ol{margin:0;padding-inline-start:22px}
 .d-rag-md li{margin-top:5px}
@@ -40,6 +39,7 @@
 .d-rag-sources{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px;padding-top:10px;border-top:1px dashed var(--line)}
 .d-rag-source{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:36px;padding:5px 10px 5px 6px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink)!important;font-size:12px;text-decoration:none}
 [dir=rtl] .d-rag-source{padding:5px 6px 5px 10px}
+[dir=rtl] .d-rag-source-arrow{display:inline-block;transform:scaleX(-1)}
 .d-rag-source:hover{border-color:#FF6A3D}
 .d-rag-source-n{flex:none;display:grid;place-items:center;width:17px;height:17px;border-radius:50%;background:#FF6A3D;color:#141414;font-size:10.5px;font-weight:700}
 .d-rag-source-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

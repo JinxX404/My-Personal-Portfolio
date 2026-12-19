@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { cleanQuestion, groundedPrompt, citationsFrom, refuseText, isArabic } from '../../netlify/lib/rag.mjs';
+import { cleanQuestion, groundedPrompt, citationsFrom, refuseText, isArabic, tokenize, retrievalQuery, redactPii, MIN_SIMILARITY } from '../../netlify/lib/rag.mjs';
 import { createHandler } from '../../netlify/functions/rag-chat.mjs';
+
+const CORE_CHUNKS = [
+  { source: 'profile', source_id: 'identity', title: 'Moataz Mohammed', url: '/about-story', lang: 'en', content: 'Full-Stack .NET Developer' },
+  { source: 'skill', source_id: 'all', title: 'Skills', url: '/#skills', lang: 'en', content: 'C#, ASP.NET Core, Angular' },
+  { source: 'project', source_id: 'overview', title: 'All projects', url: '/projects', lang: 'en', content: 'Portfolio overview' },
+];
 
 test('cleanQuestion caps and rejects junk', () => {
   assert.equal(cleanQuestion('  hi  '), 'hi');
@@ -34,6 +40,8 @@ test('handler answers grounded with citations', async () => {
   const fetchImpl = async (url) => {
     if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
     if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
+    if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
+    if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
     return Response.json({}, { status: 201 });
   };
@@ -42,10 +50,21 @@ test('handler answers grounded with citations', async () => {
   assert.equal(res.status, 200); assert.match(data.answer, /blog/); assert.equal(data.citations[0].url, '/projects/1');
 });
 test('handler refuses when nothing retrieved, 503 without key', async () => {
-  const fetchImpl = async (url) => url.includes('embedContent')
-    ? Response.json({ embedding: { values: Array(768).fill(0.1) } }) : Response.json([]);
+  const logs = [];
+  let genCalls = 0;
+  const fetchImpl = async (url, opts) => {
+    if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
+    if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: MIN_SIMILARITY - 0.1 }]);
+    if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
+    if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
+    if (url.includes('generateContent')) { genCalls++; return Response.json({ candidates: [{ content: { parts: [{ text: 'Should not run' }] } }] }); }
+    if (url.includes('rag_questions') && opts?.method === 'POST') { logs.push(JSON.parse(opts.body)); return Response.json({}, { status: 201 }); }
+    return Response.json([]);
+  };
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Price?' }), { ip: '2.2.2.2' });
   assert.equal((await res.json()).answered, false);
+  assert.equal(genCalls, 0);
+  assert.equal(logs[0]?.top_similarity, null);
   const noKey = await createHandler({ fetchImpl, env: () => '' })(req({ question: 'Hi there?' }), { ip: '3.3.3.3' });
   assert.equal(noKey.status, 503);
 });
@@ -70,6 +89,8 @@ test('quota drain: www/localhost/extra origins allowed, preview only when enable
   const fetchImpl = async (url) => {
     if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
     if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
+    if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
+    if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
     return Response.json({}, { status: 201 });
   };
@@ -104,6 +125,8 @@ test('daily cap: below ceiling and count failure fail open; cap 0 disables', asy
   const base = async (url) => {
     if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
     if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
+    if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
+    if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
     return Response.json({}, { status: 201 });
   };
@@ -117,4 +140,38 @@ test('daily cap: below ceiling and count failure fail open; cap 0 disables', asy
   const envOff = (k) => k === 'RAG_DAILY_QUESTION_CAP' ? '0' : env(k);
   assert.equal((await (await createHandler({ fetchImpl: counting, env: envOff })(req({ question: 'Cap off?' }), { ip: '7.7.7.5' })).json()).answered, true);
   assert.equal(countCalls, 0);
+});
+
+test('redactPii covers punctuation and Arabic-Indic phone formats without breaking years or UUIDs', () => {
+  assert.equal(redactPii('Call (010) 123-4567'), 'Call [phone]');
+  assert.equal(redactPii('Call 0100.123.4567'), 'Call [phone]');
+  assert.equal(redactPii('Call 0100/123/4567'), 'Call [phone]');
+  assert.equal(redactPii('رقمي ٠١٠٠١٢٣٤٥٦٧'), 'رقمي [phone]');
+  assert.equal(redactPii('اتصل +٢٠ ١٠٠ ١٢٣ ٤٥٦٧'), 'اتصل [phone]');
+  assert.equal(redactPii('Studied 2021-2025 with 3 projects'), 'Studied 2021-2025 with 3 projects');
+  assert.equal(redactPii('عنده ٣ مشاريع'), 'عنده ٣ مشاريع');
+  const id = '12345678-1234-1234-1234-123456789012';
+  assert.equal(redactPii(`Project ${id}`), `Project ${id}`);
+});
+
+test('tokenize handles Arabic diacritics, letter normalization, short tech terms, and final-alif non-followups', () => {
+  const arTokens = tokenize('مطوّر تطبيقات عن بُعد');
+  assert.ok(arTokens.includes('مطور'));
+  assert.ok(arTokens.includes('بعد'));
+  assert.deepEqual(tokenize('خبره'), tokenize('خبرة'));
+  assert.deepEqual(tokenize('أسيوط'), tokenize('اسيوط'));
+  assert.deepEqual(tokenize('مستشفى'), tokenize('مستشفي'));
+  assert.ok(tokenize('سنة').includes('سنه'));
+
+  const tech = tokenize('AI CV JS TS C# .NET EF DB UI UX');
+  for (const term of ['ai', 'cv', 'js', 'ts', 'c#', '.net', 'ef', 'db', 'ui', 'ux']) {
+    assert.ok(tech.includes(term), `missing ${term}`);
+  }
+
+  const hist = [{ role: 'user', text: 'Tell me about Mostashar' }, { role: 'assistant', text: 'Mostashar is a legal app [1].' }];
+  const qJava = 'عايز اعرف تفاصيل أكتر عن كل المشروعات والتطبيقات اللي اشتغل عليها معتز محمد باستخدام لغة جافا';
+  const qThanks = 'لو سمحت عايز أعرف قائمة المهارات والتقنيات الأساسية اللي معتز محمد بيستخدمها في شغله اليومي شكرا';
+  assert.equal(retrievalQuery(qJava, hist), qJava);
+  assert.equal(retrievalQuery(qThanks, hist), qThanks);
+  assert.match(retrievalQuery('وفكرته إيه؟', hist), /Mostashar/);
 });
