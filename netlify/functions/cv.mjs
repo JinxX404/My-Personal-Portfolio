@@ -338,6 +338,27 @@ const cvRateLimiter = createRateLimiter({ maxRequests: 60, maxEvents: 60 });
 /** Filename browsers show/save for /cv, regardless of the storage name. */
 export const CV_FILENAME = 'Moataz_Mohammed_CV.pdf';
 
+const PDF_MAGIC = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]); // %PDF-
+
+function startsWithPdfMagic(bytes) {
+  if (!bytes || bytes.byteLength < PDF_MAGIC.byteLength) return false;
+  for (let i = 0; i < PDF_MAGIC.byteLength; i += 1) {
+    if (bytes[i] !== PDF_MAGIC[i]) return false;
+  }
+  return true;
+}
+
+function concatBytes(chunks, total) {
+  if (chunks.length === 1) return chunks[0];
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 /**
  * Serve the CV through /cv with a clean filename. A plain redirect to
  * Supabase storage exposes its timestamped object name
@@ -365,6 +386,61 @@ export async function cvFileResponse(request, target, fetchImpl = fetch, envOrBa
     const type = upstream?.headers?.get?.('content-type') || '';
     if (!upstream?.ok && upstream?.status !== 206) return null;
     if (!/pdf|octet-stream/i.test(type)) return null;
+    const isHead = request?.method === 'HEAD';
+    const trimmedRange = (range || '').trim();
+    const shouldSniffPdf = !isHead
+      && /octet-stream/i.test(type)
+      && !/pdf/i.test(type)
+      && (!trimmedRange || /^bytes=0-/i.test(trimmedRange));
+    let responseBody = isHead ? null : upstream.body;
+    if (shouldSniffPdf) {
+      if (upstream.body && typeof upstream.body.getReader === 'function') {
+        const reader = upstream.body.getReader();
+        const peekedChunks = [];
+        let peekedLength = 0;
+        let streamDone = false;
+        while (peekedLength < PDF_MAGIC.byteLength) {
+          const { value, done } = await reader.read();
+          if (done) {
+            streamDone = true;
+            break;
+          }
+          if (value && value.byteLength) {
+            const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+            peekedChunks.push(bytes);
+            peekedLength += bytes.byteLength;
+          }
+        }
+        const peeked = concatBytes(peekedChunks, peekedLength);
+        if (!startsWithPdfMagic(peeked)) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        responseBody = new ReadableStream({
+          start(controller) {
+            if (peeked.byteLength) controller.enqueue(peeked);
+            if (streamDone) controller.close();
+          },
+          async pull(controller) {
+            const { value, done } = await reader.read();
+            if (done) {
+              controller.close();
+              return;
+            }
+            if (value) controller.enqueue(value);
+          },
+          cancel(reason) {
+            return reader.cancel(reason);
+          },
+        });
+      } else if (typeof upstream.arrayBuffer === 'function') {
+        const bytes = new Uint8Array(await upstream.arrayBuffer());
+        if (!startsWithPdfMagic(bytes)) return null;
+        responseBody = bytes;
+      } else {
+        return null;
+      }
+    }
     const out = {
       ...PDF_SECURITY_HEADERS,
       'content-type': 'application/pdf',
@@ -376,7 +452,7 @@ export async function cvFileResponse(request, target, fetchImpl = fetch, envOrBa
       const value = upstream.headers.get(name);
       if (value) out[name] = value;
     }
-    return new Response(request?.method === 'HEAD' ? null : upstream.body, {
+    return new Response(responseBody, {
       status: upstream.status === 206 ? 206 : 200,
       headers: out,
     });

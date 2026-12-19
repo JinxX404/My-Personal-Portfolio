@@ -145,3 +145,21 @@ test('AUD-015, AUD-016, AUD-043, AUD-046, AUD-047, AUD-049, AUD-054, AUD-055 adm
   assert.match(servicesMgr, /busyAction/);
   assert.match(servicesMgr, /closeDisabled=\{saving\}/);
 });
+
+test('AUD-043: every React hook called in SettingsManager and admin components is imported from react', () => {
+  const hookNames = ['useState', 'useEffect', 'useMemo', 'useRef', 'useCallback'];
+  const settingsMgr = read('src/pages/admin-dashboard/components/SettingsManager.jsx');
+  const reactImport = [...settingsMgr.matchAll(/import\s+(?:React\s*,\s*)?\{([^}]+)\}\s+from\s+['"]react['"]/g)]
+    .map((m) => m[1])
+    .join(',');
+  const imported = new Set(
+    reactImport.split(',').map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean),
+  );
+  for (const hook of hookNames) {
+    const called = new RegExp(`(?<!React\\.|\\.)\\b${hook}\\s*\\(`).test(settingsMgr);
+    if (called) {
+      assert.ok(imported.has(hook), `SettingsManager.jsx calls ${hook} without importing it from react`);
+    }
+  }
+  assert.ok(imported.has('useCallback'));
+});

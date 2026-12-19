@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePortfolioSettings } from '../../../context/PortfolioSettingsContext';
 import { useToast } from '../../../context/ToastContext';

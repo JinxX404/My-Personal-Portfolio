@@ -535,6 +535,11 @@ test('HSTS forces HTTPS on subdomains too, without preload', () => {
 
 test('projectDuration formats explicit durations and date spans in English and Arabic', () => {
   assert.equal(projectDuration({ duration: ' 3 months ', start_date: '2026-01-01', end_date: '2026-02-01' }, 'en'), '3 months');
+  assert.equal(projectDuration({ duration: ' 3 months ' }, 'ar'), '3 أشهر');
+  assert.equal(projectDuration({ duration: '1 year' }, 'ar'), 'سنة واحدة');
+  assert.equal(projectDuration({ duration: '2 years' }, 'ar'), 'سنتان');
+  assert.equal(projectDuration({ duration: '2 weeks' }, 'ar'), 'أسبوعان');
+  assert.equal(projectDuration({ duration: 'Ongoing' }, 'ar'), 'Ongoing');
   assert.equal(projectDuration({ start_date: '2026-07-11', end_date: '2026-07-27' }, 'en'), '2 weeks');
   assert.equal(projectDuration({ start_date: '2026-07-11', end_date: '2026-07-27' }, 'ar'), 'أسبوعان');
   assert.equal(projectDuration({ start_date: '2026-01-01', end_date: '2026-02-01' }, 'en'), '1 month');
