@@ -23,10 +23,12 @@ export function alertConfig(readEnv) {
   const to = readEnv('ALERT_EMAIL_TO') || readEnv('ALERT_TO_EMAIL');
   const from = readEnv('ALERT_EMAIL_FROM') || readEnv('ALERT_FROM_EMAIL');
   if (!apiKey || !to || !from) return null;
+  const recipients = to.split(',').map((address) => address.trim()).filter(Boolean);
+  if (!recipients.length) return null;
   return {
     apiKey,
     from,
-    to: to.split(',').map((address) => address.trim()).filter(Boolean),
+    to: recipients,
   };
 }
 

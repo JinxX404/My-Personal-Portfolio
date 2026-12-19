@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { buildPreview, crawlerLinks, escapeAttr, HEAD_END, HEAD_START, injectHead, projectIdFromPath, renderHeadTags } from './linkPreview.mjs';
 import { createPageViewTracker, fileNameFromUrl, trackContactRow, trackEvent } from './analytics.js';
 import { SHARE_IMAGE_EXT, SHARE_IMAGE_MIME, SHARE_IMAGE_QUALITY } from './shareImage.js';
@@ -430,23 +430,30 @@ test('contact actions are wired to analytics at every link site', async () => {
 });
 
 test('/cv redirects to the current CV file and keeps working after a replacement', async () => {
-  assert.equal(cvTargetFromProfile({ cv_url: 'https://cdn.example.com/cv/1787124711677_CV.pdf' }), 'https://cdn.example.com/cv/1787124711677_CV.pdf');
-  assert.equal(cvTargetFromProfile({ resume_url: 'https://cdn.example.com/old.pdf' }), 'https://cdn.example.com/old.pdf');
-  assert.equal(cvTargetFromProfile({ cv_url: 'http://cdn.example.com/cv.pdf' }), '', 'plain HTTP is never a target');
-  assert.equal(cvTargetFromProfile({}), '');
-  assert.equal(cvTargetFromProfile(null), '');
+  const supabaseBase = 'https://proj.supabase.co';
+  const cvUrl = `${supabaseBase}/storage/v1/object/public/portfolio-assets/cv/1787124711677_CV.pdf`;
+  const oldUrl = `${supabaseBase}/storage/v1/object/public/portfolio-assets/old.pdf`;
+  const newUrl = `${supabaseBase}/storage/v1/object/public/portfolio-assets/cv/new.pdf`;
+  assert.equal(cvTargetFromProfile({ cv_url: cvUrl }, supabaseBase), cvUrl);
+  assert.equal(cvTargetFromProfile({ resume_url: oldUrl }, supabaseBase), oldUrl);
+  assert.equal(cvTargetFromProfile({ cv_url: 'http://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf' }, supabaseBase), '', 'plain HTTP is never a target');
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://cdn.example.com/cv/1787124711677_CV.pdf' }, supabaseBase), '', 'external host rejected');
+  assert.equal(cvTargetFromProfile({ cv_url: 'https://169.254.169.254/storage/v1/object/public/portfolio-assets/cv.pdf' }, supabaseBase), '', 'metadata SSRF host rejected');
+  assert.equal(cvTargetFromProfile({ cv_url: `${supabaseBase}/storage/v1/object/public/project-images/cv.pdf` }, supabaseBase), '', 'wrong bucket rejected');
+  assert.equal(cvTargetFromProfile({}, supabaseBase), '');
+  assert.equal(cvTargetFromProfile(null, supabaseBase), '');
 
   const previousFetch = globalThis.fetch;
   const previousNetlify = globalThis.Netlify;
   try {
-    globalThis.Netlify = { env: { get: (name) => ({ VITE_SUPABASE_URL: 'https://proj.supabase.co', VITE_SUPABASE_ANON_KEY: 'anon' })[name] || '' } };
+    globalThis.Netlify = { env: { get: (name) => ({ VITE_SUPABASE_URL: supabaseBase, VITE_SUPABASE_ANON_KEY: 'anon' })[name] || '' } };
     globalThis.fetch = async (url) => {
       assert.ok(String(url).includes('/rest/v1/portfolio_settings?select=profile'), 'the function reads the CV URL from settings');
-      return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
+      return { ok: true, json: async () => [{ profile: { cv_url: newUrl } }] };
     };
     const hit = await cvHandler();
     assert.equal(hit.status, 302);
-    assert.equal(hit.headers.get('Location'), 'https://cdn.example.com/cv/new.pdf');
+    assert.equal(hit.headers.get('Location'), newUrl);
     assert.equal(hit.headers.get('Cache-Control'), 'no-store');
     globalThis.fetch = async () => ({ ok: true, json: async () => [{ profile: {} }] });
     assert.equal((await cvHandler()).status, 404);
@@ -519,7 +526,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     globalThis.fetch = async (url, options) => {
       calls.push({ url: String(url), options });
       if (String(url).includes('/rest/v1/portfolio_settings')) {
-        return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv/new.pdf' } }] };
       }
       return { ok: true, status: 204 };
     };
@@ -554,7 +561,7 @@ test('/cv visits ping GA server-side only when configured, and never block the r
     console.error = (...args) => errors.push(args.join(' '));
     globalThis.fetch = async (url) => {
       if (String(url).includes('/rest/v1/portfolio_settings')) {
-        return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv/new.pdf' } }] };
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv/new.pdf' } }] };
       }
       throw new Error('GA unreachable');
     };
@@ -575,14 +582,14 @@ test('the link-preview edge function leaves /cv alone so the redirect can fire',
   assert.ok(excluded[1].includes("'/cv'"), '/cv is excluded, so the redirect reaches the function instead of the SPA fallback');
 });
 
-test('the _redirects file sends /cv to the function before the SPA fallback', async () => {
-  const redirects = await readFile(new URL('../../public/_redirects', import.meta.url), 'utf8');
-  const lines = redirects.split('\n').map((line) => line.trim()).filter(Boolean);
-  const cv = lines.findIndex((line) => line.startsWith('/cv '));
-  const fallback = lines.findIndex((line) => line.startsWith('/* '));
-  assert.ok(cv >= 0, '_redirects sends /cv to the function');
-  assert.ok(lines[cv].includes('/.netlify/functions/cv'), '/cv rewrites to the cv function');
-  assert.ok(fallback > cv, 'the /cv rule sits above the SPA fallback — _redirects is read before netlify.toml, so a /* rule here used to swallow /cv');
+test('netlify.toml sends /cv to the function before the SPA fallback and _redirects is absent', async () => {
+  assert.equal(existsSync(new URL('../../public/_redirects', import.meta.url)), false);
+  const config = (await readFile(new URL('../../netlify.toml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const cv = config.indexOf('from = "/cv"');
+  const fallback = config.indexOf('from = "/*"');
+  assert.ok(cv >= 0, 'netlify.toml sends /cv to the function');
+  assert.match(config, /from = "\/cv"\n\s*to = "\/\.netlify\/functions\/cv"\n\s*status = 200/);
+  assert.ok(fallback > cv, 'the /cv rule sits above the SPA fallback');
 });
 
 test('storage audit keeps files any stored row mentions, by path or file name', async () => {

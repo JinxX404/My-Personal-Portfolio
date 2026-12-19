@@ -13,7 +13,7 @@ const FETCH_TIMEOUT_MS = 1500;
 const PROJECT_COLUMNS = [
   'id', 'title', 'title_ar', 'description', 'description_ar', 'meta_title', 'meta_title_ar',
   'meta_description', 'meta_description_ar', 'hero_images', 'screenshots', 'publishing_status', 'visibility',
-  'tags', 'technologies', 'created_at', 'updated_at', 'repository_url',
+  'tags', 'technologies', 'published_at', 'created_at', 'updated_at', 'repository_url',
 ];
 const SHARE_COLUMNS = ['share_image', 'share_image_ar'];
 
@@ -131,7 +131,7 @@ export const config = {
   path: '/*',
   excludedPath: [
     '/assets/*', '/screenshot-slices/*', '/image-variants/*', '/seed/*', '/.netlify/*', '/cv',
-    '/sitemap.xml', '/robots.txt', '/manifest.json', '/theme-init.js',
+    '/sitemap.xml', '/robots.txt', '/manifest.json', '/theme-init.js', '/error-init.js',
     '/*.png', '/*.jpg', '/*.jpeg', '/*.webp', '/*.svg', '/*.ico', '/*.js', '/*.css', '/*.json', '/*.txt', '/*.xml', '/*.woff2',
   ],
   onError: 'bypass',

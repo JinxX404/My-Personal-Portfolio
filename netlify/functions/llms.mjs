@@ -5,7 +5,22 @@
 // public/llms.txt stays as the offline fallback and must equal
 // buildLlms([]) -- a test enforces the sync.
 
-const siteOrigin = () => (readEnv('SITE_ORIGIN') || 'https://moatazz.site').replace(/\/+$/, '');
+import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from '../lib/siteOrigin.mjs';
+
+const siteOrigin = () => resolveSiteOrigin(readEnv);
+const BASE_SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
+const LLMS_HEADERS = {
+  'content-type': 'text/plain; charset=utf-8',
+  'cache-control': 'public, max-age=0, must-revalidate',
+  'netlify-cdn-cache-control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "default-src 'none'; sandbox",
+  ...BASE_SECURITY_HEADERS,
+};
 const PROJECTS_PATH =
   '/rest/v1/projects?select=id,title,title_ar,created_at' +
   '&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc';
@@ -21,7 +36,7 @@ function readEnv(name) {
 // Titles are owner content; keep them from breaking the markdown list.
 const cleanTitle = (value) => String(value ?? '').replace(/[\[\]\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-export function buildLlms(projects = [], { origin = 'https://moatazz.site' } = {}) {
+export function buildLlms(projects = [], { origin = DEFAULT_SITE_ORIGIN } = {}) {
   const rows = (Array.isArray(projects) ? projects : [])
     .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id));
   const projectLines = (lang) => rows.length
@@ -109,29 +124,35 @@ export async function loadProjectRows(options = {}) {
 }
 
 let llmsCache = null;
+const utf8Encoder = new TextEncoder();
+
+function buildLlmsResponse(entry, method) {
+  return new Response(method === 'HEAD' ? null : entry.text, {
+    status: 200,
+    headers: {
+      ...entry.headers,
+      'content-length': String(utf8Encoder.encode(entry.text).length),
+    },
+  });
+}
+
 export default async (request) => {
   const method = request?.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
-    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD', ...BASE_SECURITY_HEADERS } });
   }
-  if (llmsCache && Date.now() - llmsCache.at < 5 * 60 * 1000) return llmsCache.response.clone();
+  if (llmsCache && Date.now() - llmsCache.at < 5 * 60 * 1000) {
+    return buildLlmsResponse(llmsCache, method);
+  }
   const projects = await loadProjectRows();
-  const response = new Response(buildLlms(projects, { origin: siteOrigin() }), {
-    status: 200,
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': 'public, max-age=0, must-revalidate',
-      'netlify-cdn-cache-control': 'public, s-maxage=3600, stale-while-revalidate=86400',
-      'x-content-type-options': 'nosniff',
-      'x-frame-options': 'DENY',
-      'referrer-policy': 'strict-origin-when-cross-origin',
-      'strict-transport-security': 'max-age=31536000; includeSubDomains',
-      'content-security-policy': "default-src 'none'; sandbox",
-    },
-  });
+  const entry = {
+    text: buildLlms(projects, { origin: siteOrigin() }),
+    headers: LLMS_HEADERS,
+    at: Date.now(),
+  };
   // Never cache a degraded answer (Supabase down => no project list).
-  if (projects.length > 0) llmsCache = { at: Date.now(), response: response.clone() };
-  return response;
+  if (projects.length > 0) llmsCache = entry;
+  return buildLlmsResponse(entry, method);
 };
 
 // Takes precedence over public/llms.txt, which stays as the offline fallback.

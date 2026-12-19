@@ -39,19 +39,75 @@ function readEnv(name) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** The CV URL from a portfolio_settings profile row, or '' when there is none. */
-export function cvTargetFromProfile(profile) {
+const CV_ASSET_PREFIX = '/storage/v1/object/public/portfolio-assets/';
+const REQUEST_BUDGET_MS = 9000;
+const BASE_SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+};
+const PDF_SECURITY_HEADERS = {
+  ...BASE_SECURITY_HEADERS,
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+};
+
+function readHeader(headers, name) {
+  if (!headers) return '';
+  if (typeof headers.get === 'function') {
+    try { return headers.get(name) || ''; } catch { return ''; }
+  }
+  if (typeof headers === 'object') {
+    const val = headers[name] ?? headers[name.toLowerCase()];
+    return typeof val === 'string' ? val : '';
+  }
+  return '';
+}
+
+function allowedCvOrigin(envOrBase = readEnv) {
+  const rawBase = typeof envOrBase === 'function'
+    ? (envOrBase('VITE_SUPABASE_URL') || envOrBase('SUPABASE_URL'))
+    : (typeof envOrBase === 'string' ? envOrBase : '');
+  const trimmed = String(rawBase || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' ? parsed.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Validate a CV target strictly against the configured Supabase portfolio-assets prefix. */
+export function isAllowedCvUrl(rawUrl, envOrBase = readEnv) {
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!url || url.length > 2048) return '';
+  const origin = allowedCvOrigin(envOrBase);
+  if (!origin) return '';
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.origin !== origin) return '';
+    // Never redirect or proxy using embedded credentials.
+    parsed.username = '';
+    parsed.password = '';
+    if (!parsed.pathname.startsWith(CV_ASSET_PREFIX) || parsed.pathname.length <= CV_ASSET_PREFIX.length) {
+      return '';
+    }
+    let decodedPath;
+    try { decodedPath = decodeURIComponent(parsed.pathname); } catch { return ''; }
+    if (!decodedPath.startsWith(CV_ASSET_PREFIX) || /(?:^|\/)\.\.(?:\/|$)|\\/.test(decodedPath)) {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+/** The CV URL from a portfolio_settings profile row, or '' when invalid/missing. */
+export function cvTargetFromProfile(profile, envOrBase = readEnv) {
   for (const raw of [profile?.cv_url, profile?.resume_url]) {
-    const url = typeof raw === 'string' ? raw.trim() : '';
-    if (!url || url.length > 2048) continue;
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:') continue;
-    // Never redirect visitors to a URL embedding credentials.
-      parsed.username = '';
-      parsed.password = '';
-      return parsed.toString();
-    } catch { /* try next candidate */ }
+    const allowed = isAllowedCvUrl(raw, envOrBase);
+    if (allowed) return allowed;
   }
   return '';
 }
@@ -65,23 +121,23 @@ async function loadCvSettings() {
 async function loadCvSettingsInner() {
   const supabaseUrl = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
   const anonKey = readEnv('VITE_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
-  if (!supabaseUrl || !anonKey) return { target: '' };
+  if (!supabaseUrl || !anonKey) return { ok: false, target: '' };
   try {
     const response = await fetch(`${supabaseUrl}/rest/v1/portfolio_settings?select=profile&order=updated_at.desc&limit=1`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: 'application/json' },
-      // Bounded: a hung Supabase must not hang the /cv redirect itself.
+      // Bounded: a hung Supabase must not hang the /cv response itself.
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
     });
     if (!response.ok) {
       console.error(`cv: Supabase HTTP ${response.status}`);
-      return { target: '' };
+      return { ok: false, target: '' };
     }
     const rows = await response.json();
     const row = Array.isArray(rows) ? rows[0] : null;
-    return { target: cvTargetFromProfile(row?.profile) };
+    return { ok: true, target: cvTargetFromProfile(row?.profile, supabaseUrl) };
   } catch (error) {
     console.error(`cv: ${error instanceof Error ? error.message : 'request failed'}`);
-    return { target: '' };
+    return { ok: false, target: '' };
   }
 }
 
@@ -154,9 +210,13 @@ export function cvDownloadPayload(request, now = new Date(), context, secret, en
   // visitor counts and breaking returning-visitor math. UA+language
   // still join the identity when no IP is visible, so same-device
   // visitors behind one NAT do not all merge into one.
-  const identitySecret = secret || cvIdentitySecret().secret;
+  const identitySecret = secret || cvIdentitySecret(env).secret;
   const identity = stableIdentityHash(headers, context, identitySecret, 'cv-identity-v1');
-  const uaIdentity = stableIdentityHash(headers, undefined, identitySecret, 'cv-ua-v1');
+  const uaHeaders = {
+    'user-agent': readHeader(headers, 'user-agent'),
+    'accept-language': readHeader(headers, 'accept-language'),
+  };
+  const uaIdentity = stableIdentityHash(uaHeaders, undefined, identitySecret, 'cv-ua-v1');
   const toUint32 = (hex) => parseInt(hex.slice(0, 8), 16) >>> 0;
   const clientId = `${toUint32(identity)}.${toUint32(uaIdentity)}`;
   // GA4 Measurement Protocol events without a session_id are processed
@@ -287,20 +347,26 @@ export const CV_FILENAME = 'Moataz_Mohammed_CV.pdf';
  * Range is forwarded for PDF viewers. Any proxy failure falls back
  * to the old redirect — /cv must never break. Exported for tests.
  */
-export async function cvFileResponse(request, target, fetchImpl = fetch) {
+export async function cvFileResponse(request, target, fetchImpl = fetch, envOrBase = readEnv, timeoutMs = 4500) {
+  const safeTarget = isAllowedCvUrl(target, envOrBase);
+  if (!safeTarget) return null;
   try {
     const headers = {};
     const range = request?.headers?.get?.('range');
     if (range) headers.Range = range;
-    const upstream = await fetchImpl(target, {
+    const upstream = await fetchImpl(safeTarget, {
       method: request?.method === 'HEAD' ? 'HEAD' : 'GET',
       headers,
-      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
+      redirect: 'manual',
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+        ? AbortSignal.timeout(Math.max(1, timeoutMs))
+        : undefined,
     });
     const type = upstream?.headers?.get?.('content-type') || '';
     if (!upstream?.ok && upstream?.status !== 206) return null;
     if (!/pdf|octet-stream/i.test(type)) return null;
     const out = {
+      ...PDF_SECURITY_HEADERS,
       'content-type': 'application/pdf',
       'Content-Disposition': `inline; filename="${CV_FILENAME}"; filename*=UTF-8''${CV_FILENAME}`,
       'Cache-Control': 'no-store',
@@ -322,33 +388,45 @@ export async function cvFileResponse(request, target, fetchImpl = fetch) {
 export default async (request, context) => {
   const method = request?.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
-    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD', ...BASE_SECURITY_HEADERS } });
   }
-  const { target } = await loadCvSettings();
+  const deadlineMs = Date.now() + REQUEST_BUDGET_MS;
+  const remainingMs = () => deadlineMs - Date.now();
+  const settings = await loadCvSettings();
+  if (!settings.ok) {
+    return new Response('CV temporarily unavailable', {
+      status: 503,
+      headers: { 'content-type': 'text/plain', 'Cache-Control': 'no-store', ...BASE_SECURITY_HEADERS },
+    });
+  }
+  const { target } = settings;
   if (!target) {
     return new Response('CV not available', {
       status: 404,
-      headers: { 'content-type': 'text/plain', 'Cache-Control': 'no-store' },
+      headers: { 'content-type': 'text/plain', 'Cache-Control': 'no-store', ...BASE_SECURITY_HEADERS },
     });
   }
   // Awaited only within pingCvDownload's short timeout: Netlify may freeze
   // the function once the response is returned, so pure fire-and-forget
-  // could lose the event. HEAD (link checkers) redirects without
-  // counting as a download. Note: Netlify may present HEAD to the
-  // function as GET (live-verified 2026-12-13), so link checkers can
-  // still count; there is no reliable distinguishing signal.
+  // could lose the event. HEAD (link checkers) and Range chunk fetches
+  // skip tracking so one PDF viewer download counts once.
   const purpose = `${request?.headers?.get?.('sec-purpose') || ''} ${request?.headers?.get?.('purpose') || ''} ${request?.headers?.get?.('x-purpose') || ''}`;
   const isPrefetch = /prefetch|prerender/i.test(purpose);
   const isBot = isBotUserAgent(request?.headers?.get?.('user-agent') || '');
-  if (method === 'GET' && !isPrefetch && !isBot && cvCountingAllowed()
+  const hasRange = Boolean((request?.headers?.get?.('range') || '').trim());
+  if (method === 'GET' && !hasRange && !isPrefetch && !isBot && cvCountingAllowed()
     && cvRateLimiter.check(clientIpHash(request?.headers, context), 1)) {
     const now = new Date(); // one instant: GA + collector share identity/session bucket
     await Promise.allSettled([pingCvDownload(request, fetch, context, now), recordCvDownload(request, fetch, now, context)]);
   }
-  const file = await cvFileResponse(request, target);
+  const supabaseBase = (readEnv('VITE_SUPABASE_URL') || readEnv('SUPABASE_URL')).replace(/\/+$/, '');
+  const fileTimeoutMs = Math.min(4500, remainingMs());
+  const file = fileTimeoutMs >= 300
+    ? await cvFileResponse(request, target, fetch, supabaseBase, fileTimeoutMs)
+    : null;
   if (file) return file;
   return new Response(null, {
     status: 302,
-    headers: { Location: target, 'Cache-Control': 'no-store' },
+    headers: { Location: target, 'Cache-Control': 'no-store', ...BASE_SECURITY_HEADERS },
   });
 };

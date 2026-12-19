@@ -39,11 +39,17 @@ export function buildRobots(origin) {
   ].join('\n');
 }
 
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
+
 export function createRobotsHandler({ env = readEnv } = {}) {
   return async (request) => {
     const method = request?.method || 'GET';
     if (method !== 'GET' && method !== 'HEAD') {
-      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD', ...SECURITY_HEADERS } });
     }
     const body = buildRobots(resolveSiteOrigin(env));
     return new Response(method === 'HEAD' ? null : body, {
@@ -52,7 +58,7 @@ export function createRobotsHandler({ env = readEnv } = {}) {
         'content-type': 'text/plain; charset=utf-8',
         'content-length': String(new TextEncoder().encode(body).length),
         'cache-control': 'public, max-age=3600',
-        'x-content-type-options': 'nosniff',
+        ...SECURITY_HEADERS,
       },
     });
   };

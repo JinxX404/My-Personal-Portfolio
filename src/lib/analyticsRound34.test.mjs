@@ -386,7 +386,7 @@ test('round4: /cv utm, referrer, device and method fuzz', async () => {
     globalThis.fetch = async (url) => {
       fetchCalls += 1;
       if (String(url).includes('portfolio_settings')) {
-        return { ok: true, json: async () => [{ profile: { cv_url: 'https://cdn.example.com/cv.pdf' } }] };
+        return { ok: true, json: async () => [{ profile: { cv_url: 'https://proj.supabase.co/storage/v1/object/public/portfolio-assets/cv.pdf' } }] };
       }
       return { ok: true, status: 201 };
     };

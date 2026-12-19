@@ -19,7 +19,7 @@
 // Until then this answers { configured, connected: false, reason } and
 // the dashboard shows those steps instead of an error. Search Console
 // data lags ~2-3 days, so the window ends 3 days ago.
-import { parseServiceAccount, signAssertion, verifyAdmin } from './ga-history.mjs';
+import { clientIpFrom, parseServiceAccount, signAssertion, verifyAdmin } from './ga-history.mjs';
 import { resolveSiteHost } from '../lib/siteOrigin.mjs';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -38,7 +38,15 @@ export function oauthCredentials(env) {
   return { clientId, clientSecret, refreshToken };
 }
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_STALE_MS = 24 * 60 * 60 * 1000;
+const REFRESH_COOLDOWN_MS = 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
+const REQUEST_BUDGET_MS = 9000;
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
 
 function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') return '';
@@ -46,9 +54,15 @@ function readEnv(name) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-const jsonResponse = (status, body) => new Response(JSON.stringify(body), {
+const jsonResponse = (status, body, extraHeaders = {}) => new Response(JSON.stringify(body), {
   status,
-  headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(status === 405 ? { Allow: 'GET' } : {}) },
+  headers: {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    ...SECURITY_HEADERS,
+    ...(status === 405 ? { Allow: 'GET' } : {}),
+    ...extraHeaders,
+  },
 });
 
 const num = (value) => {
@@ -90,10 +104,10 @@ export function summarizeSearchConsole(payload = {}) {
   };
 }
 
-const fetchWithTimeout = (fetchImpl, url, options = {}) => fetchImpl(url, {
+const fetchWithTimeout = (fetchImpl, url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) => fetchImpl(url, {
   ...options,
   signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-    ? AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    ? AbortSignal.timeout(Math.max(1, timeoutMs))
     : undefined,
 });
 
@@ -104,15 +118,33 @@ export function createHandler({
   env = readEnv,
   now = () => Date.now(),
   cache = defaultCache,
+  authHits,
 } = {}) {
-  return async (req) => {
+  return async (req, context) => {
     if (req.method !== 'GET') return jsonResponse(405, { error: 'Method not allowed.' });
+    const deadlineMs = now() + REQUEST_BUDGET_MS;
+    const remainingMs = () => deadlineMs - now();
     const auth = req.headers.get('authorization') || '';
     const token = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : '';
     const supabaseUrl = (env('VITE_SUPABASE_URL') || env('SUPABASE_URL')).replace(/\/+$/, '');
     const anonKey = env('VITE_SUPABASE_ANON_KEY') || env('SUPABASE_ANON_KEY');
-    const verified = await verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token });
-    if (!verified.ok) return jsonResponse(verified.status, { error: verified.error });
+    const verified = await verifyAdmin({
+      fetchImpl,
+      supabaseUrl,
+      anonKey,
+      token,
+      ip: clientIpFrom(req, context),
+      now,
+      deadlineMs,
+      ...(authHits ? { authHits } : {}),
+    });
+    if (!verified.ok) {
+      return jsonResponse(
+        verified.status,
+        { error: verified.error },
+        verified.retryAfterSeconds ? { 'Retry-After': String(verified.retryAfterSeconds) } : {},
+      );
+    }
 
     const oauth = oauthCredentials(env);
     const serviceAccount = oauth ? null : parseServiceAccount(env('GA_SERVICE_ACCOUNT_JSON'));
@@ -124,72 +156,96 @@ export function createHandler({
     let refresh = false;
     try { refresh = new URL(req.url).searchParams.get('refresh') === '1'; } catch { /* no url */ }
     const cached = cache.get(siteUrl);
-    if (cached && !refresh && now() - cached.at < CACHE_TTL_MS) {
+    if (cached && now() - cached.at < CACHE_TTL_MS
+      && (!refresh || now() - cached.at < REFRESH_COOLDOWN_MS)) {
       return jsonResponse(200, cached.body);
     }
+    if (cache.inFlight?.has(siteUrl)) {
+      const result = await cache.inFlight.get(siteUrl);
+      return jsonResponse(result.status, result.payload);
+    }
 
-    try {
-      const tokenParams = oauth
-        ? {
-          grant_type: 'refresh_token',
-          client_id: oauth.clientId,
-          client_secret: oauth.clientSecret,
-          refresh_token: oauth.refreshToken,
-        }
-        : {
-          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-          assertion: signAssertion(
-            serviceAccount, Math.floor(now() / 1000), undefined, GSC_SCOPE,
-          ),
-        };
-      const tokenResponse = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(tokenParams).toString(),
-      });
-      if (!tokenResponse.ok) throw new Error('token exchange failed');
-      const tokenBody = await tokenResponse.json();
-      if (!tokenBody?.access_token) throw new Error('token exchange failed');
-
-      const query = searchConsoleQuery(new Date(now()));
-      const response = await fetchWithTimeout(
-        fetchImpl,
-        `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
-        {
+    const load = async () => {
+      try {
+        if (remainingMs() < 300) throw new Error('GSC request budget exhausted');
+        const tokenParams = oauth
+          ? {
+            grant_type: 'refresh_token',
+            client_id: oauth.clientId,
+            client_secret: oauth.clientSecret,
+            refresh_token: oauth.refreshToken,
+          }
+          : {
+            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            assertion: signAssertion(
+              serviceAccount, Math.floor(now() / 1000), undefined, GSC_SCOPE,
+            ),
+          };
+        const tokenResponse = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${tokenBody.access_token}`,
-            'content-type': 'application/json',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(tokenParams).toString(),
+        }, Math.min(3000, remainingMs()));
+        if (!tokenResponse.ok) throw new Error('token exchange failed');
+        const tokenBody = await tokenResponse.json();
+        if (!tokenBody?.access_token) throw new Error('token exchange failed');
+
+        if (remainingMs() < 300) throw new Error('GSC request budget exhausted');
+        const currentNow = now();
+        const query = searchConsoleQuery(new Date(currentNow));
+        const response = await fetchWithTimeout(
+          fetchImpl,
+          `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${tokenBody.access_token}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify(query),
           },
-          body: JSON.stringify(query),
-        },
-      );
-      if (!response.ok) {
-        // 403: API not enabled or the authorized account has no access to the
-        // property. 404: wrong property id. Both are setup states,
-        // not dashboard errors — say so honestly.
-        const reason = response.status === 403 ? 'forbidden'
-          : response.status === 404 ? 'property_not_found' : 'api_error';
-        return jsonResponse(200, {
-          configured: true, connected: false, reason, status: response.status, siteUrl,
-        });
+          Math.min(4000, remainingMs()),
+        );
+        if (!response.ok) {
+          // 403: API not enabled or the authorized account has no access to the
+          // property. 404: wrong property id. Both are setup states,
+          // not dashboard errors — say so honestly.
+          const reason = response.status === 403 ? 'forbidden'
+            : response.status === 404 ? 'property_not_found' : 'api_error';
+          return {
+            status: 200,
+            payload: { configured: true, connected: false, reason, status: response.status, siteUrl },
+          };
+        }
+        const body = {
+          configured: true,
+          connected: true,
+          siteUrl,
+          startDate: query.startDate,
+          endDate: query.endDate,
+          fetchedAt: new Date(currentNow).toISOString(),
+          ...summarizeSearchConsole(await response.json()),
+        };
+        cache.set(siteUrl, { at: currentNow, body });
+        return { status: 200, payload: body };
+      } catch {
+        if (cached && now() - cached.at < MAX_STALE_MS) {
+          return { status: 200, payload: { ...cached.body, stale: true } };
+        }
+        return {
+          status: 200,
+          payload: { configured: true, connected: false, reason: 'api_error', siteUrl },
+        };
       }
-      const body = {
-        configured: true,
-        connected: true,
-        siteUrl,
-        startDate: query.startDate,
-        endDate: query.endDate,
-        fetchedAt: new Date(now()).toISOString(),
-        ...summarizeSearchConsole(await response.json()),
-      };
-      cache.set(siteUrl, { at: now(), body });
-      return jsonResponse(200, body);
-    } catch {
-      if (cached) return jsonResponse(200, { ...cached.body, stale: true });
-      return jsonResponse(200, {
-        configured: true, connected: false, reason: 'api_error', siteUrl,
-      });
+    };
+    if (!cache.inFlight) cache.inFlight = new Map();
+    const promise = load();
+    cache.inFlight.set(siteUrl, promise);
+    try {
+      const result = await promise;
+      return jsonResponse(result.status, result.payload);
+    } finally {
+      cache.inFlight.delete(siteUrl);
     }
   };
 }

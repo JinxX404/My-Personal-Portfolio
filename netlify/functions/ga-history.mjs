@@ -11,14 +11,27 @@
 // instead of an error. Responses are cached in memory for 1 hour;
 // GA data is delayed anyway and the Data API has quotas.
 import { createPrivateKey, createSign } from 'node:crypto';
+import { checkRateLimit } from '../lib/rateLimit.mjs';
 
 const DEFAULT_PROPERTY_ID = '569084014';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GA_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
+const REQUEST_BUDGET_MS = 9000;
 const MAX_STALE_MS = 24 * 60 * 60 * 1000;
 const REFRESH_COOLDOWN_MS = 60 * 1000;
+const AUTH_IP_LIMIT = 20;
+const AUTH_IP_WINDOW_MS = 60 * 1000;
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+};
+
+export function clientIpFrom(req, context) {
+  return context?.ip || req?.headers?.get?.('x-nf-client-connection-ip') || 'unknown';
+}
 
 export function readEnv(name) {
   if (typeof Netlify === 'undefined' || typeof Netlify.env?.get !== 'function') {
@@ -429,15 +442,21 @@ export function gaQueries() {
   };
 }
 
-const jsonResponse = (status, body) => new Response(JSON.stringify(body), {
+const jsonResponse = (status, body, extraHeaders = {}) => new Response(JSON.stringify(body), {
   status,
-  headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(status === 405 ? { Allow: 'GET' } : {}) },
+  headers: {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    ...SECURITY_HEADERS,
+    ...(status === 405 ? { Allow: 'GET' } : {}),
+    ...extraHeaders,
+  },
 });
 
-const fetchWithTimeout = (fetchImpl, url, options = {}) => fetchImpl(url, {
+const fetchWithTimeout = (fetchImpl, url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) => fetchImpl(url, {
   ...options,
   signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-    ? AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    ? AbortSignal.timeout(Math.max(1, timeoutMs))
     : undefined,
 });
 
@@ -454,6 +473,7 @@ export function jwtPayload(token) {
 }
 
 const failedTokens = new Map(); // sha256(token) -> {count, until}; throttles invalid-token floods (#149)
+const authIpHits = new Map(); // per-IP pre-auth limiter to stop rotating-token auth amplification (AUD-026)
 async function tokenKey(token) {
   try {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
@@ -461,18 +481,56 @@ async function tokenKey(token) {
   } catch { return ''; }
 }
 
-/** Shared admin gate (also used by search-console.mjs). */
-export async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
+/** Shared admin gate (also used by search-console, contact-reply, rag-reindex). */
+export async function verifyAdmin({
+  fetchImpl,
+  supabaseUrl,
+  anonKey,
+  token,
+  ip = 'unknown',
+  now = () => Date.now(),
+  deadlineMs,
+  authHits = authIpHits,
+  ipLimit = AUTH_IP_LIMIT,
+}) {
   if (!token) return { ok: false, status: 401, error: 'Sign in required.' };
   if (!supabaseUrl || !anonKey) return { ok: false, status: 500, error: 'Supabase is not configured.' };
+  const currentMs = now();
+  const ipRate = checkRateLimit(authHits, ip || 'unknown', {
+    limit: ipLimit,
+    windowMs: AUTH_IP_WINDOW_MS,
+    nowMs: currentMs,
+  });
+  if (!ipRate.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'Too many requests. Please try again shortly.',
+      retryAfterSeconds: ipRate.retryAfterSeconds,
+    };
+  }
   const key = await tokenKey(token);
   const prior = key ? failedTokens.get(key) : null;
-  if (prior && prior.count >= 5 && prior.until > Date.now()) return { ok: false, status: 401, error: 'Session is not valid.' };
-  const fail = (result) => { if (key) { const cur = failedTokens.get(key); failedTokens.set(key, { count: (cur && cur.until > Date.now() ? cur.count : 0) + 1, until: Date.now() + 60000 }); if (failedTokens.size > 1000) failedTokens.delete(failedTokens.keys().next().value); } return result; };
+  if (prior && prior.count >= 5 && prior.until > currentMs) return { ok: false, status: 401, error: 'Session is not valid.' };
+  const fail = (result) => {
+    if (key) {
+      const ts = now();
+      const cur = failedTokens.get(key);
+      failedTokens.set(key, { count: (cur && cur.until > ts ? cur.count : 0) + 1, until: ts + 60000 });
+      if (failedTokens.size > 1000) failedTokens.delete(failedTokens.keys().next().value);
+    }
+    return result;
+  };
+  const stepTimeout = (capMs) => {
+    if (deadlineMs == null) return capMs;
+    return Math.min(capMs, deadlineMs - now());
+  };
   const headers = { apikey: anonKey, Authorization: `Bearer ${token}` };
   let user;
+  const userTimeoutMs = stepTimeout(2500);
+  if (userTimeoutMs < 250) return { ok: false, status: 502, error: 'Could not verify the session.' };
   try {
-    const response = await fetchWithTimeout(fetchImpl, `${supabaseUrl}/auth/v1/user`, { headers });
+    const response = await fetchWithTimeout(fetchImpl, `${supabaseUrl}/auth/v1/user`, { headers }, userTimeoutMs);
     if (!response.ok) return fail({ ok: false, status: 401, error: 'Session is not valid.' });
     user = await response.json();
   } catch {
@@ -486,12 +544,14 @@ export async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
   if (hasVerifiedTotp && jwtPayload(token)?.aal !== 'aal2') {
     return { ok: false, status: 403, error: 'Two-factor verification required.' };
   }
+  const rpcTimeoutMs = stepTimeout(2500);
+  if (rpcTimeoutMs < 250) return { ok: false, status: 502, error: 'Could not verify admin access.' };
   try {
     const response = await fetchWithTimeout(fetchImpl, `${supabaseUrl}/rest/v1/rpc/is_admin`, {
       method: 'POST',
       headers: { ...headers, 'content-type': 'application/json' },
       body: '{}',
-    });
+    }, rpcTimeoutMs);
     if (!response.ok) return { ok: false, status: 502, error: 'Could not verify admin access.' };
     const isAdmin = await response.json();
     if (isAdmin !== true) return { ok: false, status: 403, error: 'Admin access required.' };
@@ -501,7 +561,7 @@ export async function verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token }) {
   return { ok: true };
 }
 
-export async function googleAccessToken({ fetchImpl, serviceAccount, nowSeconds }) {
+export async function googleAccessToken({ fetchImpl, serviceAccount, nowSeconds, timeoutMs = FETCH_TIMEOUT_MS }) {
   const assertion = signAssertion(serviceAccount, nowSeconds);
   const response = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
     method: 'POST',
@@ -510,14 +570,14 @@ export async function googleAccessToken({ fetchImpl, serviceAccount, nowSeconds 
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion,
     }).toString(),
-  });
+  }, timeoutMs);
   if (!response.ok) throw new Error('token exchange failed');
   const data = await response.json();
   if (!data?.access_token) throw new Error('token exchange failed');
   return data.access_token;
 }
 
-export async function runReport({ fetchImpl, propertyId, accessToken, body }) {
+export async function runReport({ fetchImpl, propertyId, accessToken, body, timeoutMs = FETCH_TIMEOUT_MS }) {
   const response = await fetchWithTimeout(
     fetchImpl,
     `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`,
@@ -529,6 +589,7 @@ export async function runReport({ fetchImpl, propertyId, accessToken, body }) {
       },
       body: JSON.stringify(body),
     },
+    timeoutMs,
   );
   if (!response.ok) {
     const error = new Error('GA report failed');
@@ -552,16 +613,34 @@ export function createHandler({
   env = readEnv,
   now = () => Date.now(),
   cache = defaultCache,
+  authHits = authIpHits,
 } = {}) {
-  return async (req) => {
+  return async (req, context) => {
     if (req.method !== 'GET') return jsonResponse(405, { error: 'Method not allowed.' });
 
+    const deadlineMs = now() + REQUEST_BUDGET_MS;
+    const remainingMs = () => deadlineMs - now();
     const auth = req.headers.get('authorization') || '';
     const token = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : '';
     const supabaseUrl = (env('VITE_SUPABASE_URL') || env('SUPABASE_URL')).replace(/\/+$/, '');
     const anonKey = env('VITE_SUPABASE_ANON_KEY') || env('SUPABASE_ANON_KEY');
-    const verified = await verifyAdmin({ fetchImpl, supabaseUrl, anonKey, token });
-    if (!verified.ok) return jsonResponse(verified.status, { error: verified.error });
+    const verified = await verifyAdmin({
+      fetchImpl,
+      supabaseUrl,
+      anonKey,
+      token,
+      ip: clientIpFrom(req, context),
+      now,
+      deadlineMs,
+      authHits,
+    });
+    if (!verified.ok) {
+      return jsonResponse(
+        verified.status,
+        { error: verified.error },
+        verified.retryAfterSeconds ? { 'Retry-After': String(verified.retryAfterSeconds) } : {},
+      );
+    }
 
     const rawServiceAccount = env('GA_SERVICE_ACCOUNT_JSON');
     const serviceAccount = parseServiceAccount(rawServiceAccount);
@@ -588,57 +667,74 @@ export function createHandler({
     }
 
     const load = async () => {
-    try {
-      const accessToken = await googleAccessToken({
-        fetchImpl,
-        serviceAccount,
-        nowSeconds: Math.floor(now() / 1000),
-      });
-      const queries = gaQueries();
-      const run = (body) => runReport({ fetchImpl, propertyId, accessToken, body });
-      const names = ['today', 'last7Days', 'last28Days', 'prev7Days', 'prev28Days', 'daily', 'pages', 'sources', 'countries', 'devices'];
-      const settled = await Promise.allSettled(names.map((name) => run(queries[name])));
-      const reports = {};
-      const warnings = [];
-      settled.forEach((result, i) => {
-        if (result.status === 'fulfilled') reports[names[i]] = result.value;
-        else { if (!names[i].startsWith('prev')) reports[names[i]] = {}; warnings.push(names[i]); } // failed prev = null, not zero (#149)
-      });
-      if (warnings.filter((name) => !name.startsWith('prev')).length === names.length - 2) throw new Error('GA reports failed');
-      const { today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices } = reports;
-      // customEvent:method only exists once the custom dimension has
-      // data; fall back to plain eventName instead of failing the section.
-      let events;
       try {
-        events = await run(queries.events);
-      } catch {
-        try {
-          events = await run(queries.eventsFallback);
-        } catch {
+        if (remainingMs() < 300) throw new Error('GA request budget exhausted');
+        const accessToken = await googleAccessToken({
+          fetchImpl,
+          serviceAccount,
+          nowSeconds: Math.floor(now() / 1000),
+          timeoutMs: Math.min(2500, remainingMs()),
+        });
+        if (remainingMs() < 300) throw new Error('GA request budget exhausted');
+        const queries = gaQueries();
+        const batchTimeoutMs = Math.min(4000, remainingMs());
+        const run = (body, timeoutMs = batchTimeoutMs) => runReport({
+          fetchImpl, propertyId, accessToken, body, timeoutMs,
+        });
+        const names = ['today', 'last7Days', 'last28Days', 'prev7Days', 'prev28Days', 'daily', 'pages', 'sources', 'countries', 'devices'];
+        const settled = await Promise.allSettled(names.map((name) => run(queries[name], batchTimeoutMs)));
+        const reports = {};
+        const warnings = [];
+        settled.forEach((result, i) => {
+          if (result.status === 'fulfilled') reports[names[i]] = result.value;
+          else { if (!names[i].startsWith('prev')) reports[names[i]] = {}; warnings.push(names[i]); } // failed prev = null, not zero (#149)
+        });
+        if (warnings.filter((name) => !name.startsWith('prev')).length === names.length - 2) throw new Error('GA reports failed');
+        const { today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices } = reports;
+        // customEvent:method only exists once the custom dimension has
+        // data; fall back to plain eventName instead of failing the section.
+        let events;
+        if (remainingMs() >= 400) {
+          try {
+            events = await run(queries.events, Math.min(2500, remainingMs()));
+          } catch {
+            if (remainingMs() >= 400) {
+              try {
+                events = await run(queries.eventsFallback, Math.min(2000, remainingMs()));
+              } catch {
+                events = {};
+                warnings.push('events');
+              }
+            } else {
+              events = {};
+              warnings.push('events');
+            }
+          }
+        } else {
           events = {};
           warnings.push('events');
         }
+        const currentNow = now();
+        const body = {
+          configured: true,
+          propertyId,
+          warnings,
+          fetchedAt: new Date(currentNow).toISOString(),
+          ...summarizeGaReports({
+            today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices, events,
+          }, new Date(currentNow)),
+        };
+        cache.set(propertyId, { at: warnings.length ? currentNow - CACHE_TTL_MS + 60000 : currentNow, body });
+        return { status: 200, payload: body };
+      } catch {
+        if (cached && now() - cached.at < MAX_STALE_MS) {
+          return { status: 200, payload: { ...cached.body, stale: true } };
+        }
+        return { status: 502, payload: {
+          configured: true,
+          error: 'Google Analytics history could not be loaded. Check the service account access and try again.',
+        } };
       }
-      const body = {
-        configured: true,
-        propertyId,
-        warnings,
-        fetchedAt: new Date(now()).toISOString(),
-        ...summarizeGaReports({
-          today, last7Days, last28Days, prev7Days, prev28Days, daily, pages, sources, countries, devices, events,
-        }),
-      };
-      cache.set(propertyId, { at: warnings.length ? now() - CACHE_TTL_MS + 60000 : now(), body });
-      return { status: 200, payload: body };
-    } catch {
-      if (cached && now() - cached.at < MAX_STALE_MS) {
-        return { status: 200, payload: { ...cached.body, stale: true } };
-      }
-      return { status: 502, payload: {
-        configured: true,
-        error: 'Google Analytics history could not be loaded. Check the service account access and try again.',
-      } };
-    }
     };
     if (!cache.inFlight) cache.inFlight = new Map();
     const promise = load();
