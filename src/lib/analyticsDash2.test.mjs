@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregateEvents } from './analyticsAggregate.mjs';
+import { buildAnalyticsCsv } from './analyticsCsv.mjs';
 
 const NOW = { days: 7, now: new Date('2026-12-12T12:00:00Z') };
 const row = (over = {}) => ({
@@ -115,4 +116,22 @@ test('missing geo/engagement/scroll data degrades to zeros and empties', () => {
       { threshold: 90, count: 0, pct: 0 },
     ]);
   }
+});
+
+test('AUD-055 engagement/scroll without visitor_id or session_id keys by index, CSV escapes newline and pipe', () => {
+  const stats = aggregateEvents([
+    row({ event_type: 'custom', event_name: 'page_engagement', visitor_id: null, session_id: null, meta: { view_id: 'vA', engagement_ms: 10000, scroll_pct: 50 } }),
+    row({ event_type: 'custom', event_name: 'page_engagement', visitor_id: null, session_id: null, meta: { view_id: 'vA', engagement_ms: 20000, scroll_pct: 75 } }),
+  ], NOW);
+  assert.equal(stats.engagementSamples, 2);
+  assert.equal(stats.scrollSamples, 2);
+
+  const csv = buildAnalyticsCsv({
+    topPages: [
+      { label: '|cmd', count: 1 },
+      { label: '\n=1+1', count: 2 },
+    ],
+  });
+  assert.ok(csv.includes("'|cmd"));
+  assert.ok(csv.includes("'\n=1+1"));
 });

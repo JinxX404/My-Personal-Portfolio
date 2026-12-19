@@ -54,6 +54,7 @@ const ServicesManager = () => {
   const [formError, setFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,20 +82,24 @@ const ServicesManager = () => {
   };
 
   const saveService = async () => {
+    if (saving || !serviceForm) return;
     if (!serviceForm.title.trim()) {
       setFormError('English title is required.');
       return;
     }
     setFormError('');
     setSaving(true);
-    const row = serviceRow(serviceForm);
-    const result = serviceForm.id
-      ? await updateRow('services', serviceForm.id, row)
-      : await createRow('services', { ...row, order_index: nextOrder(services) });
-    setSaving(false);
-    if (afterWrite(result, serviceForm.id ? 'Service updated.' : 'Service added.', missingArabic(row, SERVICE_SPEC))) {
-      setServiceForm(null);
-      load();
+    try {
+      const row = serviceRow(serviceForm);
+      const result = serviceForm.id
+        ? await updateRow('services', serviceForm.id, row)
+        : await createRow('services', { ...row, order_index: nextOrder(services) });
+      if (afterWrite(result, serviceForm.id ? 'Service updated.' : 'Service added.', missingArabic(row, SERVICE_SPEC))) {
+        setServiceForm(null);
+        load();
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -126,22 +131,34 @@ const ServicesManager = () => {
   };
 
   const move = async (table, rows, index, step) => {
+    if (busyAction) return;
     const other = index + step;
     if (other < 0 || other >= rows.length) return;
-    const ordered = [...rows];
-    [ordered[index], ordered[other]] = [ordered[other], ordered[index]];
-    const results = await Promise.all(
-      ordered.map((row, position) => (row.order_index === position ? { success: true } : updateRow(table, row.id, { order_index: position })))
-    );
-    const failed = results.find((r) => !r.success);
-    if (failed) showError(failed.error || 'Could not reorder');
-    invalidatePublicServices();
-    load();
+    setBusyAction(true);
+    try {
+      const ordered = [...rows];
+      [ordered[index], ordered[other]] = [ordered[other], ordered[index]];
+      const results = await Promise.all(
+        ordered.map((row, position) => (row.order_index === position ? { success: true } : updateRow(table, row.id, { order_index: position })))
+      );
+      const failed = results.find((r) => !r.success);
+      if (failed) showError(failed.error || 'Could not reorder');
+      invalidatePublicServices();
+      await load();
+    } finally {
+      setBusyAction(false);
+    }
   };
 
   const togglePublished = async (table, row) => {
-    const result = await updateRow(table, row.id, { published: !row.published });
-    if (afterWrite(result, row.published ? 'Hidden from the site.' : 'Published.')) load();
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const result = await updateRow(table, row.id, { published: !row.published });
+      if (afterWrite(result, row.published ? 'Hidden from the site.' : 'Published.')) await load();
+    } finally {
+      setBusyAction(false);
+    }
   };
 
   return (
@@ -220,6 +237,7 @@ const ServicesManager = () => {
                   <div className="a-row-actions flex flex-wrap items-center gap-1">
                     <button
                       type="button"
+                      disabled={busyAction}
                       onClick={() => togglePublished('services', service)}
                       className="a-btn a-btn-secondary !px-3 !py-1.5"
                     >
@@ -228,7 +246,7 @@ const ServicesManager = () => {
                     <button
                       type="button"
                       onClick={() => move('services', services, index, -1)}
-                      disabled={index === 0}
+                      disabled={busyAction || index === 0}
                       className="a-btn a-btn-ghost !p-1.5"
                       aria-label={`Move ${service.title} up`}
                     >
@@ -237,7 +255,7 @@ const ServicesManager = () => {
                     <button
                       type="button"
                       onClick={() => move('services', services, index, 1)}
-                      disabled={index === services.length - 1}
+                      disabled={busyAction || index === services.length - 1}
                       className="a-btn a-btn-ghost !p-1.5"
                       aria-label={`Move ${service.title} down`}
                     >
@@ -270,13 +288,14 @@ const ServicesManager = () => {
       {/* Service Sheet */}
       <Sheet
         isOpen={Boolean(serviceForm)}
-        onClose={() => setServiceForm(null)}
+        closeDisabled={saving}
+        onClose={() => { if (!saving) setServiceForm(null); }}
         wide
         title={serviceForm?.id ? 'Edit Service' : 'Add Service'}
         footer={
           <>
-            <button type="button" onClick={() => setServiceForm(null)} className="a-btn a-btn-secondary">Cancel</button>
-            <button type="button" onClick={saveService} disabled={saving} className="a-btn a-btn-primary">
+            <button type="button" disabled={saving} onClick={() => setServiceForm(null)} className="a-btn a-btn-secondary">Cancel</button>
+            <button type="button" onClick={saveService} disabled={saving || !serviceForm?.title?.trim()} className="a-btn a-btn-primary">
               {saving ? 'Saving…' : serviceForm?.id ? 'Update Service' : 'Add Service'}
             </button>
           </>

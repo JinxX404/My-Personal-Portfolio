@@ -1,5 +1,26 @@
 import { getSupabase, formatSupabaseResponse, isSupabaseConfigured } from '../lib/supabase';
-import { isSvgFile, sanitizeSvgBlob } from '../lib/svgSanitize.mjs';
+import { isSvgFile, normalizeMime, sanitizeSvgBlob } from '../lib/svgSanitize.mjs';
+
+const ALLOWED_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif']);
+const MIME_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+  'image/avif': 'avif',
+};
+
+export const safeImageExtension = (file) => {
+  const name = typeof file?.name === 'string' ? file.name.trim() : '';
+  const dot = name.lastIndexOf('.');
+  if (dot > 0 && dot < name.length - 1) {
+    const ext = name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (ALLOWED_IMAGE_EXTS.has(ext)) return ext;
+  }
+  return MIME_EXTENSIONS[normalizeMime(file?.type)] || 'bin';
+};
 
 const BUCKET_NAME = 'project-images';
 // Every upload path is unique (timestamp + random, or share stamp), so a
@@ -22,7 +43,7 @@ export const uploadImage = async (file, projectId, folder) => {
     // content the owner picks up, not against the admin.
     let body = file;
     let contentType;
-    let fileExt = file.name.split('.').pop();
+    let fileExt = safeImageExtension(file);
     if (isSvgFile(file)) {
       body = await sanitizeSvgBlob(file);
       if (!body) {
@@ -72,24 +93,29 @@ export const deleteImage = async (filePath) => {
 };
 
 /** Uploads a generated blob (e.g. a share image) to `path` in the project images bucket. */
-export const uploadBlob = async (blob, path, contentType = 'image/png') => {
+export const uploadBlob = async (blob, path, contentType) => {
   if (!isSupabaseConfigured()) {
     return { success: false, error: 'Supabase not configured' };
   }
   try {
     // Same SVG rule as uploadImage (#142): sanitize, never upload raw.
     let body = blob;
-    if (contentType === 'image/svg+xml' || /\.svg$/i.test(path)) {
+    let resolvedType = contentType || blob?.type || 'image/png';
+    if (
+      normalizeMime(resolvedType) === 'image/svg+xml'
+      || normalizeMime(blob?.type) === 'image/svg+xml'
+      || /\.svg$/i.test(String(path || '').trim())
+    ) {
       body = await sanitizeSvgBlob(blob);
       if (!body) {
         return { success: false, error: 'That SVG could not be sanitized and was not uploaded.' };
       }
-      contentType = 'image/svg+xml';
+      resolvedType = 'image/svg+xml';
     }
     const supabase = await getSupabase();
     const { data, error } = await supabase.storage
       .from(BUCKET_NAME)
-      .upload(path, body, { cacheControl: STORAGE_CACHE_CONTROL, contentType, upsert: false });
+      .upload(path, body, { cacheControl: STORAGE_CACHE_CONTROL, contentType: resolvedType, upsert: false });
     if (error) throw error;
     const { data: { publicUrl } } = supabase.storage.from(BUCKET_NAME).getPublicUrl(data.path);
     return { success: true, data: publicUrl, path: data.path };

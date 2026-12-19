@@ -35,15 +35,56 @@ const contentSectionSchema = z.object({
   }
 });
 
-export const projectSchema = z.object({
+const optionalHttpUrl = (message) =>
+  z
+    .string()
+    .refine((val) => {
+      if (val === "") return true;
+      try {
+        const parsed = new URL(val);
+        return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
+      } catch {
+        return false;
+      }
+    }, { message })
+    .optional()
+    .nullable();
+
+const addDateOrderRefinement = (schema) =>
+  schema.superRefine((data, ctx) => {
+    if (!data?.start_date || !data?.end_date) return;
+    const startMs = Date.parse(data.start_date);
+    const endMs = Date.parse(data.end_date);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs < startMs) {
+      ctx.addIssue({
+        code: "custom",
+        message: "End date must be on or after start date",
+        path: ["end_date"],
+      });
+    }
+  });
+
+const projectBaseSchema = z.object({
   title: z
     .string()
     .min(3, "Title must be at least 3 characters")
     .max(200, "Title must be less than 200 characters"),
+  title_ar: z
+    .string()
+    .max(200, "Arabic title must be less than 200 characters")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   description: z
     .string()
     .min(10, "Description must be at least 10 characters")
     .max(2000, "Description must be less than 2000 characters"),
+  description_ar: z
+    .string()
+    .max(2000, "Arabic description must be less than 2000 characters")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   category: z
     .string()
     .min(1, "Category is required")
@@ -74,27 +115,31 @@ export const projectSchema = z.object({
     .max(100, "Client name must be less than 100 characters")
     .optional()
     .nullable(),
+  client_ar: z
+    .string()
+    .max(100, "Arabic client name must be less than 100 characters")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   role: z.string().max(120).optional().nullable().or(z.literal("")),
   role_ar: z.string().max(120).optional().nullable().or(z.literal("")),
+  project_type: z.string().max(100).optional().nullable().or(z.literal("")),
+  start_date: z.string().optional().nullable().or(z.literal("")),
+  end_date: z.string().optional().nullable().or(z.literal("")),
+  published_at: z.string().optional().nullable(),
   technologies: z.array(z.string()).optional().default([]),
-  demo_url: z
-    .string()
-    .url("Invalid demo URL")
-    .optional()
-    .nullable()
-    .or(z.literal("")),
-  repository_url: z
-    .string()
-    .url("Invalid repository URL")
-    .optional()
-    .nullable()
-    .or(z.literal("")),
+  demo_url: optionalHttpUrl("Invalid demo URL (must start with http:// or https://)"),
+  repository_url: optionalHttpUrl("Invalid repository URL (must start with http:// or https://)"),
   publishing_status: z
     .enum(["draft", "in_progress", "published", "archived"])
     .default("draft"),
   featured: z.boolean().default(false),
   home_placement: z.enum(['list', 'strip']).optional().nullable().or(z.literal('')),
-  home_order: z.number().int().optional().nullable(),
+  home_order: z
+    .number({ message: "Home order must be a whole number" })
+    .int("Home order must be a whole number")
+    .optional()
+    .nullable(),
   visibility: z.enum(["public", "private", "password"]).default("public"),
   tags: z.array(z.string()).optional().default([]),
   meta_title: z
@@ -102,11 +147,24 @@ export const projectSchema = z.object({
     .max(70, "Meta title should be under 70 characters")
     .optional()
     .nullable(),
+  meta_title_ar: z
+    .string()
+    .max(70, "Arabic meta title should be under 70 characters")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   meta_description: z
     .string()
     .max(160, "Meta description should be under 160 characters")
     .optional()
     .nullable(),
+  meta_description_ar: z
+    .string()
+    .max(160, "Arabic meta description should be under 160 characters")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  hero_images: z.any().optional(),
   // Strings and {url, layout, caption, caption_ar, alt, alt_ar} objects
   // both stay valid. Only the length is capped, and a missing or
   // non-array value is left alone.
@@ -123,13 +181,27 @@ export const projectSchema = z.object({
     }),
 });
 
-export const projectCreateSchema = projectSchema.extend({
-  title: z.string().min(3, "Title is required"),
-  description: z.string().min(10, "Description is required"),
-  category: z.string().min(1, "Category is required"),
+export const projectSchema = addDateOrderRefinement(projectBaseSchema);
+
+export const projectCreateSchema = addDateOrderRefinement(
+  projectBaseSchema.extend({
+    title: z.string().min(3, "Title is required").max(200, "Title must be less than 200 characters"),
+    description: z.string().min(10, "Description is required").max(2000, "Description must be less than 2000 characters"),
+    category: z.string().min(1, "Category is required").max(50, "Category must be less than 50 characters"),
+  }),
+);
+
+export const projectUpdateSchema = addDateOrderRefinement(projectBaseSchema.partial());
+
+const projectDraftBaseSchema = projectBaseSchema.partial().extend({
+  title: z.string().trim().min(1, "Title is required to save a draft").max(200, "Title must be less than 200 characters"),
+  description: z.string().max(2000, "Description must be less than 2000 characters").optional().nullable().or(z.literal("")),
+  category: z.string().max(50, "Category must be less than 50 characters").optional().nullable().or(z.literal("")),
 });
 
-export const projectUpdateSchema = projectSchema.partial();
+export const projectDraftSchema = addDateOrderRefinement(projectDraftBaseSchema);
+
+const projectDraftUpdateSchema = addDateOrderRefinement(projectDraftBaseSchema.partial());
 
 // ==================== AUTH SCHEMAS ====================
 
@@ -190,15 +262,16 @@ export const safeParse = (schema, data) => {
  * failure after upload orphaned files in storage and retry re-uploaded).
  * Returns { success, error?, errors? } in the service's shape.
  */
-export const validateProjectPayload = (projectData, { isEditing = false } = {}) => {
+export const validateProjectPayload = (projectData, { isEditing = false, isDraft } = {}) => {
   if (!screenshotsWithinLimit(projectData?.screenshots)) {
     const message = screenshotLimitMessage();
     return { success: false, error: message, errors: { screenshots: message } };
   }
-  const validation = validate(
-    isEditing ? projectUpdateSchema : projectCreateSchema,
-    projectData,
-  );
+  const draft = typeof isDraft === "boolean" ? isDraft : projectData?.publishing_status === "draft";
+  const schema = draft
+    ? (isEditing ? projectDraftUpdateSchema : projectDraftSchema)
+    : (isEditing ? projectUpdateSchema : projectCreateSchema);
+  const validation = validate(schema, projectData);
   if (!validation.success) {
     return {
       success: false,

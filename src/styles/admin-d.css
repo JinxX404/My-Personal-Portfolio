@@ -544,7 +544,7 @@ html.dark .a-site select {
   display: none;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1023px) {
   .a-shell {
     grid-template-columns: 1fr;
   }
@@ -626,6 +626,7 @@ html.dark .a-site select {
 .an-panel-title { font: 600 11px 'JetBrains Mono', monospace; letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute); margin: 0 0 12px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .an-chip { background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 999px; padding: 2px 10px; letter-spacing: 0; text-transform: none; }
 .an-bento { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.an-bento.an-bento-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .an-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .an-split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 10px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .an-split-a { background: var(--an-accent); }
@@ -663,7 +664,8 @@ html.dark .a-site select {
 }
 @media (max-width: 980px) {
   .an-story-grid { grid-template-columns: 1fr; }
-  .an-bento { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .an-bento,
+  .an-bento.an-bento-6 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 }
 @media (max-width: 640px) {
   .an-funnel { grid-template-columns: repeat(2, 1fr); }
@@ -676,3 +678,9 @@ html.dark .a-site select {
 .an-recent-row{min-width:0}
 
 .a-upload-label:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+@media (hover: none), (pointer: coarse) {
+  .a-asset-remove {
+    opacity: 1 !important;
+  }
+}

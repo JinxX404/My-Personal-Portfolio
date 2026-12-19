@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   buildSettingsPayload,
   mergeSettingsState,
@@ -7,6 +8,8 @@ import {
   resolvePublishingStatus,
   shouldStampPublishedAt,
 } from './adminSave.mjs';
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 
 test('settings payload writes only the edited slice, never the whole row', () => {
   const existing = {
@@ -89,4 +92,56 @@ test('published_at is stamped on becoming live or when missing, preserved otherw
   assert.equal(shouldStampPublishedAt({ nextStatus: 'published', previousStatus: 'published', publishedAt: null }), true);
   assert.equal(shouldStampPublishedAt({ nextStatus: 'published', previousStatus: 'published', publishedAt: '2026-01-01' }), false);
   assert.equal(shouldStampPublishedAt({ nextStatus: 'draft', previousStatus: 'published', publishedAt: null }), false);
+});
+
+test('AUD-015, AUD-016, AUD-043, AUD-046, AUD-047, AUD-049, AUD-054, AUD-055 admin CMS invariants', () => {
+  const projectsCtx = read('src/context/ProjectsContext.jsx');
+  assert.match(projectsCtx, /updateProjectsState/);
+  assert.match(projectsCtx, /writeCache\(next\)/);
+  assert.match(projectsCtx, /syncProject/);
+
+  const skillsCtx = read('src/context/SkillsContext.jsx');
+  assert.match(skillsCtx, /order_index: cat\.order_index \?\? 0/);
+  assert.match(skillsCtx, /order_index: skill\.order_index \?\? 0/);
+  assert.match(skillsCtx, /return \{ ok: true \}/);
+  assert.match(skillsCtx, /useCallback\(async \(\) => loadData\(\)/);
+
+  const pm = read('src/pages/project-manager/index.jsx');
+  assert.match(pm, /let cancelled = false/);
+  assert.match(pm, /createEmptyFormData/);
+  assert.match(pm, /arabicProjectGaps/);
+  assert.match(pm, /isListedProject/);
+  assert.match(pm, /handleShareImagesSaved/);
+  assert.match(pm, /redirectTimerRef/);
+
+  const sharePanel = read('src/pages/project-manager/components/ShareImagePanel.jsx');
+  assert.match(sharePanel, /SHARE_IMAGE_MIME/);
+
+  const primitives = read('src/components/admin/AdminPrimitives.jsx');
+  assert.match(primitives, /as = 'h1'/);
+  assert.match(primitives, /closeDisabled/);
+
+  const arabicChecklist = read('src/pages/admin-dashboard/components/ArabicChecklist.jsx');
+  const contentChecklist = read('src/pages/admin-dashboard/components/ContentChecklist.jsx');
+  const projectsMgr = read('src/pages/admin-dashboard/components/ProjectsManager.jsx');
+  const settingsMgr = read('src/pages/admin-dashboard/components/SettingsManager.jsx');
+  assert.match(arabicChecklist, /\.filter\(isListedProject\)/);
+  assert.match(contentChecklist, /\.filter\(isListedProject\)/);
+  assert.match(projectsMgr, /isListedProject\(project\)/);
+  assert.match(projectsMgr, /arabicProjectGaps\(project\)/);
+  assert.match(settingsMgr, /arabicCareerGaps\(careerData\)/);
+
+  const social = read('src/pages/admin-dashboard/components/settings-tabs/SocialLinksTabDynamic.jsx');
+  assert.match(social, /nextLinkKey/);
+  assert.match(social, /safeHref/);
+  assert.match(social, /activeCount/);
+  assert.doesNotMatch(social, /\/email\|mail\/i/);
+
+  const skillsMgr = read('src/pages/admin-dashboard/components/SkillsManager.jsx');
+  assert.match(skillsMgr, /if \(!result\?\.ok\)/);
+  assert.match(skillsMgr, /!isStackDirtyRef\.current/);
+
+  const servicesMgr = read('src/pages/admin-dashboard/components/ServicesManager.jsx');
+  assert.match(servicesMgr, /busyAction/);
+  assert.match(servicesMgr, /closeDisabled=\{saving\}/);
 });

@@ -4,6 +4,7 @@ import Icon from 'components/AppIcon';
 import { useProjects } from 'context/ProjectsContext';
 import { useToast } from 'context/ToastContext';
 import { projectCover } from 'lib/projectMedia';
+import { arabicProjectGaps, isListedProject } from 'lib/styleD.mjs';
 import {
   AdminEmpty,
   ConfirmSheet,
@@ -121,6 +122,7 @@ const ProjectsManager = () => {
       <div className="a-tabs" role="group">
         <button
           type="button"
+          data-leave-guard={view === 'placement' ? 'true' : undefined}
           aria-pressed={view === 'list'}
           onClick={() => setView('list')}
           className={`a-tab ${view === 'list' ? 'is-active' : ''}`}
@@ -189,7 +191,8 @@ const ProjectsManager = () => {
                   label: project.publishing_status || 'Draft',
                 };
                 const cover = projectCover(project);
-                const isLive = project.publishing_status === 'published' || project.publishing_status === 'in_progress';
+                const isLive = isListedProject(project);
+                const arGaps = arabicProjectGaps(project);
 
                 return (
                   <div key={project.id} className="a-row">
@@ -235,8 +238,8 @@ const ProjectsManager = () => {
                           {project.home_placement && (
                             <span>HOME · {project.home_placement === 'list' ? 'LIST' : 'STRIP'}</span>
                           )}
-                          {!project.title_ar && (
-                            <span style={{ color: 'var(--a-warn)' }}>MISSING AR</span>
+                          {arGaps.length > 0 && (
+                            <span style={{ color: 'var(--a-warn)' }}>MISSING AR ({arGaps.length})</span>
                           )}
                         </div>
                       </div>

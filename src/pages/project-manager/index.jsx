@@ -5,10 +5,11 @@ import { useProjects } from 'context/ProjectsContext';
 import { useToast } from 'context/ToastContext';
 import { uploadImage } from 'services/storageService';
 import { screenshotLimitMessage, screenshotsWithinLimit, toStoredScreenshot } from 'lib/screenshotLayout.mjs';
-import { describeMissing, missingArabic, PROJECT_SPEC } from '../../i18n/content.mjs';
+import { describeMissing } from '../../i18n/content.mjs';
 import { ArabicMissingBadge } from 'components/admin/BilingualField';
 import { SectionHeader, StatusMark } from 'components/admin/AdminPrimitives';
 import { resolvePublishingStatus, shouldStampPublishedAt } from 'lib/adminSave.mjs';
+import { arabicProjectGaps, isListedProject } from 'lib/styleD.mjs';
 import { validateProjectPayload } from 'lib/validation';
 import { shouldGuardNavigation, UNSAVED_LEAVE_MESSAGE } from 'lib/unsavedGuard.mjs';
 
@@ -26,6 +27,69 @@ const AR_FIELDS = [
 const emptyArabic = () => Object.fromEntries(AR_FIELDS.map((key) => [key, '']));
 const arabicOrNull = (value) => (typeof value === 'string' && value.trim() ? value : null);
 
+const createEmptyFormData = () => ({
+  title: '',
+  client: '',
+  role: '',
+  projectType: '',
+  startDate: '',
+  endDate: '',
+  description: '',
+  heroImages: [],
+  screenshots: [],
+  technologies: [],
+  repositoryUrl: '',
+  demoUrl: '',
+  publishingStatus: 'draft',
+  publishedAt: null,
+  originalStatus: null,
+  visibility: 'public',
+  category: '',
+  featured: false,
+  homePlacement: '',
+  homeOrder: '',
+  tags: [],
+  metaTitle: '',
+  metaDescription: '',
+  content_sections: [],
+  shareImage: '',
+  shareImageAr: '',
+  ...emptyArabic(),
+});
+
+const FIELD_LABELS = {
+  title: 'Title',
+  title_ar: 'Arabic title',
+  description: 'Short summary',
+  description_ar: 'Arabic summary',
+  client: 'Client',
+  client_ar: 'Arabic client',
+  role: 'Role',
+  role_ar: 'Arabic role',
+  category: 'Category',
+  project_type: 'Project type',
+  start_date: 'Start date',
+  end_date: 'End date',
+  home_order: 'Home order',
+  home_placement: 'Homepage group',
+  demo_url: 'Demo URL',
+  repository_url: 'Repository URL',
+  meta_title: 'Meta title',
+  meta_title_ar: 'Arabic meta title',
+  meta_description: 'Meta description',
+  meta_description_ar: 'Arabic meta description',
+  screenshots: 'Screenshots',
+  content_sections: 'Sections',
+};
+
+const formatFieldLabel = (key) => {
+  if (key === '_error') return '';
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  const base = key.split('.')[0];
+  if (FIELD_LABELS[base]) return `${FIELD_LABELS[base]} (${key})`;
+  return key.replace(/_/g, ' ');
+};
+
 // Which editor section holds each translatable field.
 const SECTION_OF_FIELD = {
   title: 'basic', description: 'basic', client: 'basic', role: 'basic',
@@ -41,7 +105,7 @@ const FORMAT_STATUS = {
 };
 
 const ProjectManager = () => {
-  const { addProject, editProject, getProjectById } = useProjects();
+  const { addProject, editProject, getProjectById, syncProject } = useProjects();
   const { success, warning, error: showError } = useToast();
   const navigate = useNavigate();
   const { id: routeId } = useParams();
@@ -49,35 +113,7 @@ const ProjectManager = () => {
   const editId = (routeId && routeId !== 'new') ? routeId : searchParams.get('id');
   const isEditing = Boolean(editId);
 
-  const [formData, setFormData] = useState({
-    title: '',
-    client: '',
-    role: '',
-    projectType: '',
-    startDate: '',
-    endDate: '',
-    description: '',
-    heroImages: [],
-    screenshots: [],
-    technologies: [],
-    repositoryUrl: '',
-    demoUrl: '',
-    publishingStatus: 'draft',
-    publishedAt: null,
-    originalStatus: null,
-    visibility: 'public',
-    category: '',
-    featured: false,
-    homePlacement: '',
-    homeOrder: '',
-    tags: [],
-    metaTitle: '',
-    metaDescription: '',
-    content_sections: [],
-    shareImage: '',
-    shareImageAr: '',
-    ...emptyArabic(),
-  });
+  const [formData, setFormData] = useState(createEmptyFormData);
 
   const [activeSection, setActiveSection] = useState('basic');
   const [langMode, setLangMode] = useState('both'); // 'both' | 'en' | 'ar'
@@ -85,6 +121,40 @@ const ProjectManager = () => {
   const [formErrors, setFormErrors] = useState({});
   const [isLoadingProject, setIsLoadingProject] = useState(isEditing);
   const savedSnapshotRef = useRef(null);
+  const redirectTimerRef = useRef(null);
+  const blobUrlsRef = useRef(new Set());
+  const leavingRef = useRef(false);
+  const guardPushedRef = useRef(false);
+
+  const revokeAllBlobs = useCallback(() => {
+    blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    blobUrlsRef.current.clear();
+  }, []);
+
+  const handleBlobCreated = useCallback((url) => {
+    if (url) blobUrlsRef.current.add(url);
+  }, []);
+
+  const handleBlobRevoked = useCallback((url) => {
+    if (url) blobUrlsRef.current.delete(url);
+  }, []);
+
+  const scheduleRedirect = useCallback((to, delay, options) => {
+    if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    redirectTimerRef.current = setTimeout(() => {
+      redirectTimerRef.current = null;
+      navigate(to, options);
+    }, delay);
+  }, [navigate]);
+
+  useEffect(() => () => {
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+    revokeAllBlobs();
+  }, [revokeAllBlobs]);
+
   const isDirty = savedSnapshotRef.current !== null
     && JSON.stringify(formData) !== savedSnapshotRef.current;
   useEffect(() => {
@@ -97,18 +167,26 @@ const ProjectManager = () => {
   // In-app navigation guard (#140): BrowserRouter has no useBlocker, so
   // intercept link clicks (sidebar, "All Projects", sign-out) in the
   // capture phase and confirm before discarding unsaved edits. A
-  // same-URL history sentinel gives Back/Forward the same confirm.
-  const guardPushedRef = useRef(false);
+  // single history sentinel gives Back/Forward the same confirm without
+  // stacking duplicates across dirty/clean cycles.
   useEffect(() => {
-    if (!isDirty) { guardPushedRef.current = false; return undefined; }
+    if (!isDirty) {
+      if (!isSaving && !leavingRef.current && guardPushedRef.current && window.history.state?.unsavedGuard) {
+        guardPushedRef.current = false;
+        window.history.back();
+      }
+      return undefined;
+    }
     if (isSaving) return undefined;
     if (!guardPushedRef.current) {
       guardPushedRef.current = true;
-      window.history.pushState(
-        { ...(window.history.state || {}), unsavedGuard: true },
-        '',
-        window.location.href,
-      );
+      if (!window.history.state?.unsavedGuard) {
+        window.history.pushState(
+          { ...(window.history.state || {}), unsavedGuard: true },
+          '',
+          window.location.href,
+        );
+      }
     }
     const onClick = (event) => {
       const leaveEl = event.target.closest?.('[data-leave-guard]');
@@ -120,16 +198,32 @@ const ProjectManager = () => {
         button: event.button,
         modifierKey: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
       }));
-      if (leaves && !window.confirm(UNSAVED_LEAVE_MESSAGE)) {
+      if (!leaves) return;
+      if (!window.confirm(UNSAVED_LEAVE_MESSAGE)) {
         event.preventDefault();
         event.stopPropagation();
+        return;
+      }
+      const hadSentinel = guardPushedRef.current || Boolean(window.history.state?.unsavedGuard);
+      guardPushedRef.current = false;
+      leavingRef.current = true;
+      if (anchor && !leaveEl && hadSentinel) {
+        const dest = new URL(anchor.getAttribute('href'), window.location.href);
+        if (dest.origin === window.location.origin) {
+          event.preventDefault();
+          event.stopPropagation();
+          navigate(dest.pathname + dest.search + dest.hash, { replace: true });
+        }
       }
     };
     const onPopState = () => {
       if (window.confirm(UNSAVED_LEAVE_MESSAGE)) {
+        guardPushedRef.current = false;
+        leavingRef.current = true;
         window.removeEventListener('popstate', onPopState);
         window.history.back();
       } else {
+        guardPushedRef.current = true;
         window.history.pushState(
           { ...(window.history.state || {}), unsavedGuard: true },
           '',
@@ -143,24 +237,43 @@ const ProjectManager = () => {
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('popstate', onPopState);
     };
-  }, [isDirty, isSaving]);
+  }, [isDirty, isSaving, navigate]);
 
   useEffect(() => {
-    if (!editId && savedSnapshotRef.current === null) {
-      savedSnapshotRef.current = JSON.stringify(formData);
+    let cancelled = false;
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editId]);
+    leavingRef.current = false;
+    setFormErrors({});
+    setActiveSection('basic');
+    revokeAllBlobs();
 
-  useEffect(() => {
+    if (!editId) {
+      const fresh = createEmptyFormData();
+      savedSnapshotRef.current = JSON.stringify(fresh);
+      setFormData(fresh);
+      setIsLoadingProject(false);
+      return () => {
+        cancelled = true;
+        if (redirectTimerRef.current) {
+          clearTimeout(redirectTimerRef.current);
+          redirectTimerRef.current = null;
+        }
+      };
+    }
+
     const loadExisting = async () => {
-      if (!editId) return;
+      savedSnapshotRef.current = null;
+      setFormData(createEmptyFormData());
       setIsLoadingProject(true);
       try {
         const result = await getProjectById(editId);
+        if (cancelled) return;
         if (result.success && result.data) {
           const p = result.data;
-          setFormData({
+          const loaded = {
             title: p.title || '',
             client: p.client || '',
             role: p.role || '',
@@ -188,28 +301,46 @@ const ProjectManager = () => {
             shareImage: p.share_image || '',
             shareImageAr: p.share_image_ar || '',
             ...Object.fromEntries(AR_FIELDS.map((key) => [key, p[key] || ''])),
-          });
-          savedSnapshotRef.current = null; // re-snapshot once the loaded form renders
+          };
+          savedSnapshotRef.current = JSON.stringify(loaded);
+          setFormData(loaded);
         } else {
           showError('Project not found. Redirecting…');
-          setTimeout(() => navigate('/admin/projects'), 1500);
+          scheduleRedirect('/admin/projects', 1500);
         }
       } catch (err) {
+        if (cancelled) return;
         showError(`Failed to load project: ${err.message}`);
-        setTimeout(() => navigate('/admin/projects'), 1500);
+        scheduleRedirect('/admin/projects', 1500);
       } finally {
-        setIsLoadingProject(false);
+        if (!cancelled) setIsLoadingProject(false);
       }
     };
     loadExisting();
-  }, [editId, getProjectById, navigate, showError]);
 
-  // First render after a load (or for a new project) is the clean state.
-  useEffect(() => {
-    if (!isLoadingProject && savedSnapshotRef.current === null) {
-      savedSnapshotRef.current = JSON.stringify(formData);
+    return () => {
+      cancelled = true;
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+  }, [editId, getProjectById, showError, scheduleRedirect, revokeAllBlobs]);
+
+  const handleShareImagesSaved = useCallback(({ shareImage, shareImageAr }) => {
+    setFormData((prev) => ({ ...prev, shareImage, shareImageAr }));
+    if (savedSnapshotRef.current !== null) {
+      try {
+        const snapshot = JSON.parse(savedSnapshotRef.current);
+        savedSnapshotRef.current = JSON.stringify({ ...snapshot, shareImage, shareImageAr });
+      } catch {
+        // leave snapshot untouched if unparseable
+      }
     }
-  }, [isLoadingProject, formData]);
+    if (editId) {
+      syncProject(editId, { share_image: shareImage, share_image_ar: shareImageAr });
+    }
+  }, [editId, syncProject]);
 
   const sections = [
     { id: 'basic', num: '01', label: 'Identity & Stack' },
@@ -218,20 +349,22 @@ const ProjectManager = () => {
     { id: 'publish', num: '04', label: 'Placement & SEO' },
   ];
 
-  // English text that has no Arabic yet (Arabic is optional, but flagged).
-  const missingArabicPaths = useMemo(() => missingArabic({
+  // English text that has no Arabic yet (matches public /ar parity via arabicProjectGaps).
+  const missingArabicPaths = useMemo(() => arabicProjectGaps({
     title: formData.title,
     title_ar: formData.title_ar,
     description: formData.description,
     description_ar: formData.description_ar,
     client: formData.client,
     client_ar: formData.client_ar,
+    role: formData.role,
+    role_ar: formData.role_ar,
     meta_title: formData.metaTitle,
     meta_title_ar: formData.meta_title_ar,
     meta_description: formData.metaDescription,
     meta_description_ar: formData.meta_description_ar,
     content_sections: formData.content_sections,
-  }, PROJECT_SPEC).filter((path) => !/^(title|client)(\.|$)/.test(path)), [formData]);
+  }), [formData]);
 
   const missingBySection = useMemo(() => {
     const counts = {};
@@ -329,13 +462,14 @@ const ProjectManager = () => {
       };
 
 
-      const preValidation = validateProjectPayload(projectData, { isEditing });
+      const preValidation = validateProjectPayload(projectData, { isEditing, isDraft });
       if (!preValidation.success) {
         setFormErrors(preValidation.errors || {});
         setIsSaving(false);
         showError(preValidation.error || 'Please fix the highlighted fields before saving.');
         return;
       }
+      setFormErrors({});
 
       const uploadImages = async (images, folder) => {
         const stored = [];
@@ -382,6 +516,9 @@ const ProjectManager = () => {
 
       setIsSaving(false);
       if (result.success) {
+        const hadSentinel = guardPushedRef.current || Boolean(window.history.state?.unsavedGuard);
+        leavingRef.current = true;
+        guardPushedRef.current = false;
         savedSnapshotRef.current = JSON.stringify(formData);
         if (result.arabicSkipped) {
           warning('Saved English text only: apply migration 008 to enable Arabic columns.', 8000);
@@ -391,9 +528,7 @@ const ProjectManager = () => {
         success(nextStatus === 'draft'
           ? (isEditing ? 'Saved as draft. It is no longer live.' : 'Draft created.')
           : (isEditing ? 'Project updated and live.' : 'Project published.'));
-        setTimeout(() => {
-          navigate('/admin/projects');
-        }, 800);
+        scheduleRedirect('/admin/projects', 800, hadSentinel ? { replace: true } : undefined);
       } else {
         const msg = result.error || 'Failed to save project';
         showError(typeof msg === 'string' ? msg : JSON.stringify(msg));
@@ -402,10 +537,13 @@ const ProjectManager = () => {
       setIsSaving(false);
       showError(error.message || 'An unexpected error occurred');
     }
-  }, [formData, addProject, editProject, editId, isEditing, navigate, missingArabicPaths, showError, success, warning]);
+  }, [formData, addProject, editProject, editId, isEditing, missingArabicPaths, showError, success, warning, scheduleRedirect]);
 
   const statusMeta = FORMAT_STATUS[formData.publishingStatus] || { label: formData.publishingStatus || 'Draft', tone: 'muted' };
-  const isLive = formData.publishingStatus === 'published' || formData.publishingStatus === 'in_progress';
+  const isLive = isListedProject({
+    publishing_status: formData.publishingStatus,
+    visibility: formData.visibility,
+  });
 
   if (isLoadingProject) {
     return (
@@ -554,12 +692,15 @@ const ProjectManager = () => {
             >
               <p className="a-mono mb-2" style={{ color: 'var(--a-bad)' }}>Validation Required</p>
               <ul className="space-y-1 text-sm" style={{ color: 'var(--ink)' }}>
-                {Object.values(formErrors).map((err, i) => (
-                  <li key={i} className="flex items-center gap-2">
-                    <Icon name="AlertCircle" size={14} style={{ color: 'var(--a-bad)' }} />
-                    <span>{err}</span>
-                  </li>
-                ))}
+                {Object.entries(formErrors).map(([field, err]) => {
+                  const label = formatFieldLabel(field);
+                  return (
+                    <li key={field} className="flex items-center gap-2">
+                      <Icon name="AlertCircle" size={14} style={{ color: 'var(--a-bad)' }} />
+                      <span>{label ? `${label}: ${err}` : err}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -572,7 +713,12 @@ const ProjectManager = () => {
           )}
 
           {activeSection === 'media' && (
-            <VisualAssets formData={formData} setFormData={setFormData} />
+            <VisualAssets
+              formData={formData}
+              setFormData={setFormData}
+              onBlobCreated={handleBlobCreated}
+              onBlobRevoked={handleBlobRevoked}
+            />
           )}
 
           {activeSection === 'story' && (
@@ -582,7 +728,12 @@ const ProjectManager = () => {
           {activeSection === 'publish' && (
             <>
               <PublishingOptions formData={formData} setFormData={setFormData} langMode={langMode} />
-              <ShareImagePanel projectId={editId} formData={formData} setFormData={setFormData} />
+              <ShareImagePanel
+                projectId={editId}
+                formData={formData}
+                setFormData={setFormData}
+                onSaved={handleShareImagesSaved}
+              />
             </>
           )}
         </div>

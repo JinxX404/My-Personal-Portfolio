@@ -36,7 +36,7 @@ const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
           onChangeAr={(value) => handleInputChange('title_ar', value)}
           placeholder="Enter project title"
           placeholderAr="عنوان المشروع بالعربية"
-          maxLength={100}
+          maxLength={200}
         />
 
         <BilingualField
@@ -49,6 +49,7 @@ const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
           onChangeAr={(value) => handleInputChange('client_ar', value)}
           placeholder="Client or company name"
           placeholderAr="اسم العميل أو الشركة"
+          maxLength={100}
         />
 
         <BilingualField
@@ -119,7 +120,7 @@ const BasicInformation = ({ formData, setFormData, langMode = 'both' }) => {
           onChangeAr={(value) => handleInputChange('description_ar', value)}
           placeholder="Brief summary shown in project cards..."
           placeholderAr="ملخص قصير للمشروع يظهر في البطاقات..."
-          maxLength={300}
+          maxLength={2000}
         />
       </div>
     </div>

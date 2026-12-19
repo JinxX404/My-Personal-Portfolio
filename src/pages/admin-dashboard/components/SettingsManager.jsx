@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { usePortfolioSettings } from '../../../context/PortfolioSettingsContext';
 import { useToast } from '../../../context/ToastContext';
 import { ConfirmSheet, SectionHeader } from 'components/admin/AdminPrimitives';
@@ -10,8 +10,12 @@ import SEOSettingsTab from './settings-tabs/SEOSettingsTab';
 import CareerDataTab from './settings-tabs/CareerDataTab';
 import SecuritySettingsTab from './settings-tabs/SecuritySettingsTab';
 import AiSettingsTab from './settings-tabs/AiSettingsTab';
-import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC, CAREER_SPEC } from '../../../i18n/content.mjs';
+import { missingArabic, PROFILE_SPEC, SITE_SPEC, SEO_SPEC } from '../../../i18n/content.mjs';
 import { syncSettingsSlices } from '../../../lib/adminSave.mjs';
+import { arabicCareerGaps } from '../../../lib/styleD.mjs';
+import { shouldGuardNavigation } from '../../../lib/unsavedGuard.mjs';
+
+const SETTINGS_LEAVE_MESSAGE = 'You have unsaved changes in Settings. Leave without saving?';
 
 const TABS = [
   { id: 'profile', label: 'Profile', slice: 'profile', placement: '/about-story', placementLabel: 'ABOUT & HOME', bilingual: true },
@@ -36,6 +40,7 @@ const TABS = [
 const SettingsManager = () => {
   const { settings, updateSettings } = usePortfolioSettings();
   const location = useLocation();
+  const navigate = useNavigate();
   const toast = useToast();
 
   const [activeTab, setActiveTab] = useState(location.state?.tab || 'profile');
@@ -74,12 +79,17 @@ const SettingsManager = () => {
     career_data: careerData,
   };
 
+  const [syncVersion, setSyncVersion] = useState(0);
+  const guardPushedRef = useRef(false);
+  const leavingRef = useRef(false);
+
   useEffect(() => {
     const { slices, synced } = syncSettingsSlices(localRef.current, syncedRef.current, {
       ...settings,
       career_data: settings.career_data || { timeline: [] },
     });
     syncedRef.current = synced;
+    setSyncVersion((v) => v + 1);
     setProfileSettings(slices.profile);
     setSocialLinks(slices.social_links);
     setSiteSettings(slices.site_settings);
@@ -87,11 +97,108 @@ const SettingsManager = () => {
     setCareerData(slices.career_data || { timeline: [] });
   }, [settings]);
 
+  const isDirty = useMemo(() => {
+    const synced = syncedRef.current;
+    const same = (a, b) => {
+      try {
+        return JSON.stringify(a) === JSON.stringify(b);
+      } catch {
+        return a === b;
+      }
+    };
+    return (
+      !same(profileSettings, synced.profile)
+      || !same(socialLinks, synced.social_links)
+      || !same(siteSettings, synced.site_settings)
+      || !same(seoSettings, synced.seo_settings)
+      || !same(careerData, synced.career_data)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileSettings, socialLinks, siteSettings, seoSettings, careerData, syncVersion]);
+
+  useEffect(() => {
+    if (!isDirty || isSaving) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty, isSaving]);
+
+  useEffect(() => {
+    if (!isDirty) {
+      if (!isSaving && !leavingRef.current && guardPushedRef.current && window.history.state?.unsavedGuard) {
+        guardPushedRef.current = false;
+        window.history.back();
+      }
+      return undefined;
+    }
+    if (isSaving) return undefined;
+    leavingRef.current = false;
+    if (!guardPushedRef.current) {
+      guardPushedRef.current = true;
+      if (!window.history.state?.unsavedGuard) {
+        window.history.pushState(
+          { ...(window.history.state || {}), unsavedGuard: true },
+          '',
+          window.location.href,
+        );
+      }
+    }
+    const onClick = (event) => {
+      const leaveEl = event.target.closest?.('[data-leave-guard]');
+      const anchor = event.target.closest?.('a[href]');
+      const leaves = leaveEl || (anchor && shouldGuardNavigation({
+        href: anchor.getAttribute('href'),
+        currentUrl: window.location.href,
+        target: anchor.getAttribute('target') || '',
+        button: event.button,
+        modifierKey: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+      }));
+      if (!leaves) return;
+      if (!window.confirm(SETTINGS_LEAVE_MESSAGE)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const hadSentinel = guardPushedRef.current || Boolean(window.history.state?.unsavedGuard);
+      guardPushedRef.current = false;
+      leavingRef.current = true;
+      if (anchor && !leaveEl && hadSentinel) {
+        const dest = new URL(anchor.getAttribute('href'), window.location.href);
+        if (dest.origin === window.location.origin) {
+          event.preventDefault();
+          event.stopPropagation();
+          navigate(dest.pathname + dest.search + dest.hash, { replace: true });
+        }
+      }
+    };
+    const onPopState = () => {
+      if (window.confirm(SETTINGS_LEAVE_MESSAGE)) {
+        guardPushedRef.current = false;
+        leavingRef.current = true;
+        window.removeEventListener('popstate', onPopState);
+        window.history.back();
+      } else {
+        guardPushedRef.current = true;
+        window.history.pushState(
+          { ...(window.history.state || {}), unsavedGuard: true },
+          '',
+          window.location.href,
+        );
+      }
+    };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [isDirty, isSaving, navigate]);
+
   const missingByTab = {
     profile: missingArabic(profileSettings, PROFILE_SPEC).length,
     site: missingArabic(siteSettings, SITE_SPEC).length,
     seo: missingArabic(seoSettings, SEO_SPEC).length,
-    career: missingArabic(careerData, CAREER_SPEC).length,
+    career: arabicCareerGaps(careerData).length,
   };
 
   const activeMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
@@ -109,9 +216,13 @@ const SettingsManager = () => {
 
       // Only the active tab's slice is written; the other slices keep
       // whatever is newest in the database (and their unsaved local edits).
-      const result = await updateSettings(payloadByTab[activeTab] || {});
+      const patch = payloadByTab[activeTab] || {};
+      const result = await updateSettings(patch);
 
       if (!result.success) throw new Error(result.error);
+
+      syncedRef.current = { ...syncedRef.current, ...patch };
+      setSyncVersion((v) => v + 1);
 
       const tabMissing = missingByTab[activeTab] || 0;
       if (tabMissing > 0) {
@@ -135,6 +246,7 @@ const SettingsManager = () => {
       seo_settings: settings.seo_settings,
       career_data: settings.career_data || { timeline: [] },
     };
+    setSyncVersion((v) => v + 1);
     setProfileSettings(settings.profile);
     setSocialLinks(settings.social_links);
     setSiteSettings(settings.site_settings);

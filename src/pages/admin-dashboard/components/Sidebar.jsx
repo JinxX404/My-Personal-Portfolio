@@ -14,7 +14,7 @@ const NAV_ITEMS = [
   { name: 'Settings', path: '/admin/settings' },
 ];
 
-const Sidebar = ({ isOpen, onClose }) => {
+const Sidebar = ({ isOpen, onClose, drawerRef }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { signOut } = useAuth();
@@ -49,7 +49,14 @@ const Sidebar = ({ isOpen, onClose }) => {
   };
 
   return (
-    <aside id="admin-nav" className={`a-rail ${isOpen ? 'is-open' : ''}`} aria-label="Admin navigation">
+    <aside
+      ref={drawerRef}
+      id="admin-nav"
+      className={`a-rail ${isOpen ? 'is-open' : ''}`}
+      role={isOpen ? 'dialog' : undefined}
+      aria-modal={isOpen ? 'true' : undefined}
+      aria-label="Admin navigation"
+    >
       <div>
         <div className="a-rail-brand">
           <Link to="/admin" onClick={onClose} className="no-underline">
