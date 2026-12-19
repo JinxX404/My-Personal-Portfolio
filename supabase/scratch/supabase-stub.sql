@@ -1,6 +1,6 @@
 -- supabase-stub.sql
 -- Minimal, faithful stand-in for the parts of a Supabase project that
--- migrations 001-021 assume already exist, so they can be replayed on a
+-- migrations 001-028 assume already exist, so they can be replayed on a
 -- plain scratch Postgres (#142/#146 fresh-database proof).
 --
 -- What Supabase provides before any user migration runs, replicated here:

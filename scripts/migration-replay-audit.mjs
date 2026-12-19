@@ -21,7 +21,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const EXTERNAL_TABLES = new Set(['storage.objects', 'storage.buckets']);
 const CONSTRAINT_HEADS = new Set([
@@ -34,7 +34,13 @@ export function stripComments(sql) {
   let inString = false;
   for (let i = 0; i < sql.length; i += 1) {
     const ch = sql[i];
-    if (inString) {
+    const dollarTag = sql.slice(i).match(/^\$[A-Za-z_0-9]*\$/)?.[0];
+    if (!inString && dollarTag) {
+      const end = sql.indexOf(dollarTag, i + dollarTag.length);
+      const stop = end === -1 ? sql.length : end + dollarTag.length;
+      out += sql.slice(i, stop);
+      i = stop - 1;
+    } else if (inString) {
       out += ch;
       if (ch === "'") {
         if (sql[i + 1] === "'") { out += sql[i + 1]; i += 1; } else inString = false;
@@ -53,9 +59,10 @@ export function splitStatements(sql) {
   let current = '';
   let i = 0;
   while (i < sql.length) {
-    if (sql.startsWith('$$', i)) {
-      const end = sql.indexOf('$$', i + 2);
-      const stop = end === -1 ? sql.length : end + 2;
+    const dollarTag = sql.slice(i).match(/^\$[A-Za-z_0-9]*\$/)?.[0];
+    if (dollarTag) {
+      const end = sql.indexOf(dollarTag, i + dollarTag.length);
+      const stop = end === -1 ? sql.length : end + dollarTag.length;
       current += sql.slice(i, stop);
       i = stop;
     } else if (sql[i] === "'") {
@@ -195,13 +202,13 @@ export function replayMigrations(files) {
         requireTable(file, normTable(m[1]), 'index');
       } else if (lower.startsWith('insert into storage.buckets')) {
         const bucket = s.match(/values\s*\(\s*'([^']+)'/i)?.[1];
-        const mimes = s.match(/array\[([^\]]+)\]/i)?.[1]
+        const publicValue = s.match(/values\s*\(\s*'[^']+'\s*,\s*'[^']+'\s*,\s*(true|false)/i)?.[1];
+        const mimes = s.match(/array\[([^\]]*)\]/i)?.[1]
           ?.split(',').map((v) => v.trim().replace(/'/g, '')).filter(Boolean) || [];
-        if (bucket) buckets.set(bucket, mimes);
-      } else if (lower.startsWith('do $$')) {
-        // Dynamic DDL (020's trigger loop). Only the shapes the repo uses:
-        // a foreach over a literal table array wiring update_<t>_updated_at,
-        // plus a to_regclass-guarded table that is wired only if it exists.
+        if (bucket) buckets.set(bucket, { isPublic: publicValue?.toLowerCase() === 'true', mimes });
+      } else if (/^do\s+\$[a-z_0-9]*\$/i.test(lower)) {
+        // Treat a DO block as one SQL statement so semicolons inside its body
+        // never leak into the outer replay. Interpret only known static forms.
         const arrayTables = s.match(/array\[([^\]]+)\]/i)?.[1]
           ?.split(',').map((v) => v.trim().replace(/'/g, '')).filter(Boolean) || [];
         if (/create trigger update_%i_updated_at/i.test(s)) {
@@ -218,6 +225,8 @@ export function replayMigrations(files) {
         if (guarded) {
           if (tables.has(guarded)) triggers.set(`update_${guarded}_updated_at`, guarded);
           else notes.push(`${file}: guarded table "${guarded}" already dropped; trigger wiring skipped (expected)`);
+        } else if (/\bexecute\b/i.test(s) && !/create trigger update_%i_updated_at/i.test(s)) {
+          notes.push(`${file}: dynamic DO block retained as one statement; effects are not modeled statically`);
         }
       }
       // Everything else (grants, revokes, comments, begin/commit, RLS
@@ -268,14 +277,15 @@ export function schemaMarkdown(result, files) {
     lines.push(`- \`${trigger}\` on \`public.${table}\``);
   }
   lines.push('', '## Storage buckets', '');
-  for (const [bucket, mimes] of [...result.buckets.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    lines.push(`- \`${bucket}\` (public): ${mimes.map((mime) => `\`${mime}\``).join(', ')}`);
+  for (const [bucket, details] of [...result.buckets.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const visibility = details.isPublic ? 'public' : 'private';
+    lines.push(`- \`${bucket}\` (${visibility}): ${details.mimes.map((mime) => `\`${mime}\``).join(', ')}`);
   }
   lines.push('');
   return lines.join('\n');
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   const args = process.argv.slice(2);
   const dir = args.find((a) => !a.startsWith('--'))

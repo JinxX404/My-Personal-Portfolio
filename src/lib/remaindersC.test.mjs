@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   loadMigrations,
   replayMigrations,
@@ -10,11 +11,11 @@ import { MAX_GA_LOAD_RETRIES, gaLoadRetryDelay } from './analytics.js';
 import { messages } from '../i18n/messages.mjs';
 
 const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8');
-const migrationsDir = new URL('../../supabase/migrations/', import.meta.url).pathname;
+const migrationsDir = fileURLToPath(new URL('../../supabase/migrations/', import.meta.url));
 
 test('#142/#146 static replay of all migrations is clean and end state is sane', () => {
   const files = loadMigrations(migrationsDir);
-  assert.ok(files.length >= 27, `expected at least 27 migrations, got ${files.length}`);
+  assert.ok(files.length >= 28, `expected at least 28 migrations, got ${files.length}`);
   assert.match(files[files.length - 1].name, /^\d{3}_/);
   const result = replayMigrations(files);
   assert.deepEqual(result.errors, []);
@@ -40,7 +41,11 @@ test('#142/#146 static replay of all migrations is clean and end state is sane',
   assert.ok(result.functions.has('is_admin'));
   assert.equal(result.triggers.get('update_projects_updated_at'), 'projects');
   assert.equal(result.triggers.get('contact_force_server_fields'), 'contact_submissions');
-  assert.ok(result.buckets.get('project-images').includes('image/svg+xml'));
+  assert.equal(result.buckets.get('project-images').isPublic, true);
+  assert.ok(result.buckets.get('project-images').mimes.includes('image/svg+xml'));
+  assert.equal(result.buckets.get('backups').isPublic, false);
+  assert.deepEqual(result.buckets.get('backups').mimes, ['application/json']);
+  assert.ok(result.functions.has('reset_backup_restore_identity_sequences'));
 });
 
 test('#142 replay catches the fresh-DB mistakes it exists for', () => {
@@ -56,7 +61,7 @@ test('#142 replay catches the fresh-DB mistakes it exists for', () => {
 test('#146 schema.md is the generated end-state inventory, not runnable SQL', () => {
   const files = loadMigrations(migrationsDir);
   const expected = schemaMarkdown(replayMigrations(files), files);
-  assert.equal(read('supabase/schema.md'), expected, 'regenerate: node scripts/migration-replay-audit.mjs --schema-md > supabase/schema.md');
+  assert.equal(read('supabase/schema.md').replace(/\r\n/g, '\n'), expected, 'regenerate: node scripts/migration-replay-audit.mjs --schema-md > supabase/schema.md');
   assert.doesNotMatch(read('supabase/schema.md'), /CREATE POLICY|Allow public insert/i);
 });
 

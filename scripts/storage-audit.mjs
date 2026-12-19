@@ -28,7 +28,18 @@ export function findUnreferenced(files, texts) {
   const haystacks = (texts || []).filter((text) => typeof text === 'string');
   return (files || []).filter((file) => {
     if (!file?.path) return false;
-    return !haystacks.some((text) => text.includes(file.path) || (file.name && text.includes(file.name)));
+    const variants = new Set();
+    const addVariants = (value) => {
+      if (!value) return;
+      let decoded = value;
+      try { decoded = decodeURIComponent(value); } catch { /* Keep malformed escapes verbatim. */ }
+      variants.add(value);
+      variants.add(decoded);
+      variants.add(decoded.split('/').map(encodeURIComponent).join('/'));
+    };
+    addVariants(file.path);
+    addVariants(file.name);
+    return !haystacks.some((text) => [...variants].some((variant) => text.includes(variant)));
   });
 }
 
@@ -49,7 +60,7 @@ async function listBucket(base, key, bucket, prefix = '') {
     });
     if (!response.ok) throw new Error(`list ${bucket}/${prefix || ''}: HTTP ${response.status}`);
     const page = await response.json();
-    if (!Array.isArray(page)) break;
+    if (!Array.isArray(page)) throw new Error(`list ${bucket}: unexpected response`);
     entries.push(...page);
     if (page.length < PAGE_SIZE) break;
   }
@@ -69,40 +80,59 @@ async function loadRows(base, key, table) {
   // Range-page past PostgREST's 1000-row cap: a truncated reference set is
   // exactly how live files get listed (and deleted) as unreferenced.
   const rows = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
+  for (;;) {
+    const from = rows.length;
     // order=id: Range paging without a stable order can repeat or skip
     // rows between pages, truncating the reference set.
     const response = await fetch(`${base}/rest/v1/${table}?select=*&order=id`, {
       headers: {
         apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json',
-        Range: `${from}-${from + PAGE_SIZE - 1}`,
+        Range: `${from}-${from + PAGE_SIZE - 1}`, Prefer: 'count=exact',
       },
       signal: AbortSignal.timeout(30000),
     });
     if (!response.ok) throw new Error(`load ${table}: HTTP ${response.status}`);
     const page = await response.json();
-    if (!Array.isArray(page)) break;
+    const range = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+    if (!Array.isArray(page) || !range || (page.length && Number(range[1]) !== from)) {
+      throw new Error(`load ${table}: incomplete reference data`);
+    }
     rows.push(...page);
-    if (page.length < PAGE_SIZE) break;
+    if (rows.length === Number(range[3])) break;
+    if (!page.length || rows.length > Number(range[3])) throw new Error(`load ${table}: inconsistent row count`);
   }
   return rows;
 }
 
-async function deleteFiles(base, key, bucket, paths) {
-  const response = await fetch(`${base}/storage/v1/object/${bucket}`, {
-    method: 'DELETE',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prefixes: paths }),
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!response.ok) throw new Error(`delete from ${bucket}: HTTP ${response.status}`);
-  return response.json();
+export async function deleteFiles(
+  base,
+  key,
+  bucket,
+  paths,
+  { fetchImpl = fetch, batchSize = 100, timeoutMs = 30000 } = {},
+) {
+  if (!Array.isArray(paths) || !Number.isInteger(batchSize) || batchSize < 1 || batchSize > 100) {
+    throw new Error('delete paths must be an array and batch size must be between 1 and 100');
+  }
+  const results = [];
+  for (let offset = 0; offset < paths.length; offset += batchSize) {
+    const batch = paths.slice(offset, offset + batchSize);
+    const response = await fetchImpl(`${base}/storage/v1/object/${bucket}`, {
+      method: 'DELETE',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefixes: batch }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) throw new Error(`delete from ${bucket}: HTTP ${response.status}`);
+    results.push(await response.json());
+  }
+  return results;
 }
 
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 
 async function main() {
-  const base = env('SUPABASE_URL').replace(/\/+$/, '');
+  const base = (env('SUPABASE_URL') || env('VITE_SUPABASE_URL')).replace(/\/+$/, '');
   const key = env('SUPABASE_SERVICE_ROLE_KEY');
   if (!base || !key) {
     console.error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment.');

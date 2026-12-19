@@ -16,6 +16,8 @@ March 2027 (monthly watch on moataz.page / moatazm.dev).
 
 ## Backup and restore
 
+See the [restore procedure](RESTORE.md) for migration 028, a read-only preflight and the steps for a disposable recovery target.
+
 Run the export manually each month and before database changes. The scheduled Netlify keepalive does not make backups. There is no backup cron in this repository.
 
 Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in a trusted shell for the intended project. Keep secrets out of shell history and logs.

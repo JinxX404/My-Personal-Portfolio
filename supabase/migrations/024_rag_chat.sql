@@ -1,5 +1,7 @@
 -- RAG chat: pgvector chunks + question log. Service-role only access;
 -- the browser never touches these tables (Netlify function mediates).
+begin;
+set local search_path = public, extensions;
 create extension if not exists vector;
 
 create table if not exists public.rag_chunks (
@@ -35,7 +37,7 @@ create or replace function public.match_rag_chunks(
   query_embedding vector(768), match_count int default 6, match_lang text default 'en')
 returns table (source text, source_id text, title text, url text,
                lang text, content text, similarity real)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select source, source_id, title, url, lang, content,
          (1 - (embedding <=> query_embedding))::real as similarity
   from public.rag_chunks
@@ -46,3 +48,4 @@ $$;
 revoke all on function public.match_rag_chunks(vector, int, text) from public, anon, authenticated;
 grant all on public.rag_chunks, public.rag_questions to service_role;
 grant execute on function public.match_rag_chunks(vector, int, text) to service_role;
+commit;

@@ -1,5 +1,5 @@
 -- smoke-tests.sql -- RLS / trigger behaviour checks after replaying
--- 001-021 on the stubbed scratch DB. Run as superuser; each check raises
+-- 001-028 on the stubbed scratch DB. Run as superuser; each check raises
 -- on failure, so ON_ERROR_STOP=1 makes the whole file pass/fail.
 -- Identity is simulated the way PostgREST does it: SET ROLE + the
 -- request.jwt.* settings auth.uid()/jwt()/role() read.
@@ -21,6 +21,10 @@ insert into auth.mfa_factors (user_id, status)
 insert into public.projects (title, description, category, publishing_status, visibility)
   values ('Published', 'd', 'c', 'published', 'public'),
          ('Draft', 'd', 'c', 'draft', 'public');
+insert into storage.objects (bucket_id, name) values
+  ('project-images', 'audit/project.png'),
+  ('portfolio-assets', 'audit/cv.pdf'),
+  ('backups', 'audit/private.json');
 
 -- 1. anon sees only the published project.
 begin;
@@ -34,8 +38,7 @@ begin
 end $$;
 commit;
 
--- 2. anon cannot insert a project (RLS), cannot insert contact rows
---    (018 revoked), can insert analytics, cannot read analytics.
+-- 2. anon cannot write app tables or read analytics/storage rows.
 begin;
 set local role anon;
 select set_config('request.jwt.claim.role', 'anon', true);
@@ -53,16 +56,18 @@ begin
     raise exception 'anon contact insert unexpectedly succeeded';
   exception when insufficient_privilege then null;
   end;
-  -- lang must be en/ar per 016 (the track function always sets it;
-  -- the column default '' is rejected for direct anon inserts).
-  insert into public.analytics_events (event_type, path, lang, visitor_id, session_id)
-    values ('page_view', '/', 'en', 'visitor-1', 'session-1');
+  begin
+    insert into public.analytics_events (event_type, path, lang, visitor_id, session_id)
+      values ('page_view', '/', 'en', 'visitor-1', 'session-1');
+    raise exception 'anon analytics insert unexpectedly succeeded';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform 1 from public.analytics_events;
     raise exception 'anon analytics select unexpectedly succeeded';
   exception when insufficient_privilege then null;
   end;
-  -- No public SELECT policy on storage.objects after 014: listing is empty.
+  -- Content files have no anon SELECT policy; backups have no Storage policy.
   if (select count(*) from storage.objects) <> 0 then
     raise exception 'anon can list storage.objects';
   end if;
@@ -87,6 +92,9 @@ begin
   if (select count(*) from public.contact_submissions) <> 0 then
     raise exception 'AAL1 admin read contact submissions';
   end if;
+  if (select count(*) from storage.objects where name like 'audit/%') <> 0 then
+    raise exception 'AAL1 admin read storage objects';
+  end if;
   begin
     insert into storage.objects (bucket_id, name)
       values ('project-images', 'x/aal1.png');
@@ -96,8 +104,8 @@ begin
 end $$;
 commit;
 
--- 4. Same admin at AAL2: is_admin() true, storage upload allowed,
---    sees both projects.
+-- 4. Same admin at AAL2: is_admin() true, storage select/upload allowed,
+--    sees both projects and cannot read the private backups bucket.
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -116,6 +124,13 @@ begin
   if n <> 2 then raise exception 'admin project count %, want 2', n; end if;
   insert into storage.objects (bucket_id, name)
     values ('project-images', 'x/aal2.png');
+  if (select count(*) from storage.objects
+      where name like 'audit/%' and bucket_id in ('project-images', 'portfolio-assets')) <> 2 then
+    raise exception 'AAL2 admin cannot read both content buckets';
+  end if;
+  if (select count(*) from storage.objects where bucket_id = 'backups') <> 0 then
+    raise exception 'AAL2 admin can read private backups objects';
+  end if;
 end $$;
 commit;
 
@@ -131,6 +146,9 @@ select set_config('request.jwt.claims',
 do $$
 begin
   if public.is_admin() then raise exception 'non-admin passed is_admin()'; end if;
+  if (select count(*) from storage.objects where name like 'audit/%') <> 0 then
+    raise exception 'authenticated non-admin read storage objects';
+  end if;
   begin
     insert into public.projects (title, description, category)
       values ('x', 'd', 'c');
@@ -140,31 +158,97 @@ begin
 end $$;
 commit;
 
--- 6. service_role contact insert: 021 trigger forces status/id/date.
+-- 6. service_role restore preserves IDs, timestamps, statuses and FKs.
 begin;
 set local role service_role;
 select set_config('request.jwt.claim.role', 'service_role', true);
 do $$
-declare r record;
+declare
+  r record;
+  next_question_id bigint;
 begin
+  insert into public.contact_submissions (id, name, email, subject, message, status, created_at)
+  values ('33333333-3333-3333-3333-333333333333', 'n', 'a@b.co', 's', 'm', 'archived', '2000-01-01T01:02:03Z')
+  returning * into r;
+  if r.status <> 'new' or r.id = '33333333-3333-3333-3333-333333333333' or r.created_at <> now() then
+    raise exception 'ordinary service insert bypassed forced fields';
+  end if;
+  perform set_config('request.headers', '{"x-portfolio-restore":"1"}', true);
+  if not public.is_backup_restore() then raise exception 'restore preflight failed'; end if;
+  insert into public.analytics_events
+    (id, created_at, event_type, path, lang, visitor_id, session_id)
+  values
+    ('44444444-4444-4444-4444-444444444444', '2020-01-02T03:04:05Z',
+     'page_view', '/', 'en', 'visitor-backup', 'session-backup')
+  returning * into r;
+  if r.id <> '44444444-4444-4444-4444-444444444444'
+      or r.created_at <> '2020-01-02T03:04:05Z'::timestamptz then
+    raise exception 'analytics restore changed the id or created_at';
+  end if;
+
   insert into public.contact_submissions
     (id, name, email, subject, message, status, created_at)
   values ('33333333-3333-3333-3333-333333333333', 'n', 'a@b.co', 's', 'm',
-          'archived', '2000-01-01')
+          'replied', '2000-01-01T01:02:03Z')
   returning * into r;
-  if r.status <> 'new' then
-    raise exception 'contact status %, want new', r.status;
+  if r.status <> 'replied'
+      or r.id <> '33333333-3333-3333-3333-333333333333'
+      or r.created_at <> '2000-01-01T01:02:03Z'::timestamptz then
+    raise exception 'contact restore changed the id, timestamp, or status';
   end if;
-  if r.id = '33333333-3333-3333-3333-333333333333' then
-    raise exception 'contact id was not server-forced';
+
+  insert into public.contact_replies (message_id, subject, body, sent_to)
+    values (r.id, 'Restored reply', 'Reply body', 'a@b.co');
+
+  insert into public.rag_questions (id, question, created_at)
+    values (424242, 'restored question', '2021-02-03T04:05:06Z');
+  if not exists (select 1 from public.rag_questions
+                 where id = 424242 and created_at = '2021-02-03T04:05:06Z'::timestamptz) then
+    raise exception 'rag_questions identity restore changed the id or created_at';
   end if;
-  if r.created_at < now() - interval '1 minute' then
-    raise exception 'contact created_at was not server-forced';
+  perform public.reset_backup_restore_identity_sequences();
+  insert into public.rag_questions (question) values ('generated after restore') returning id into next_question_id;
+  if next_question_id <= 424242 then
+    raise exception 'rag_questions identity sequence did not advance after restore';
   end if;
 end $$;
 commit;
 
--- 7. End-state inventory.
+-- 7. Private bucket and exact grants: no TRUNCATE/REFERENCES/TRIGGER for
+--    untrusted roles, and anon has no table write path.
+do $$
+declare t text;
+begin
+  if not exists (select 1 from storage.buckets
+                 where id = 'backups' and public = false
+                   and allowed_mime_types = array['application/json']) then
+    raise exception 'backups bucket must be private and JSON-only';
+  end if;
+  for t in select unnest(array[
+    'projects', 'skill_categories', 'skills', 'portfolio_settings', 'services',
+    'admin_users', 'contact_submissions', 'contact_replies', 'analytics_events',
+    'rag_chunks', 'rag_questions'
+  ]) loop
+    if has_table_privilege('anon', 'public.' || t, 'TRUNCATE')
+       or has_table_privilege('anon', 'public.' || t, 'REFERENCES')
+       or has_table_privilege('anon', 'public.' || t, 'TRIGGER')
+       or has_table_privilege('authenticated', 'public.' || t, 'TRUNCATE')
+       or has_table_privilege('authenticated', 'public.' || t, 'REFERENCES')
+       or has_table_privilege('authenticated', 'public.' || t, 'TRIGGER') then
+      raise exception 'excess table grant remains on %', t;
+    end if;
+    if has_table_privilege('anon', 'public.' || t, 'INSERT')
+       or has_table_privilege('anon', 'public.' || t, 'UPDATE')
+       or has_table_privilege('anon', 'public.' || t, 'DELETE') then
+      raise exception 'anon write grant remains on %', t;
+    end if;
+  end loop;
+  if has_table_privilege('authenticated', 'public.analytics_events', 'INSERT') then
+    raise exception 'authenticated analytics insert grant remains';
+  end if;
+end $$;
+
+-- 8. End-state inventory.
 select 'tables: ' || string_agg(tablename, ', ' order by tablename)
   from pg_tables where schemaname = 'public';
 select 'buckets: ' || string_agg(
@@ -177,6 +261,12 @@ select 'anon is_admin execute: ' ||
        has_function_privilege('anon', 'public.is_admin()', 'execute');
 select 'publishing_status constraint: ' || count(*) from pg_constraint
   where conname = 'projects_publishing_status_valid';
+select 'validated contact checks: ' || count(*) from pg_constraint
+  where conrelid = 'public.contact_submissions'::regclass
+    and conname in ('contact_submissions_name_len', 'contact_submissions_email_len',
+      'contact_submissions_phone_len', 'contact_submissions_subject_len',
+      'contact_submissions_message_len', 'contact_submissions_status_check')
+    and convalidated;
 select 'triggers: ' || string_agg(tgname, ', ' order by tgname)
   from pg_trigger where not tgisinternal;
 select 'anon grants on projects: ' || string_agg(privilege_type, ',' order by privilege_type)

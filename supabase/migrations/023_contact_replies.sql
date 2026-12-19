@@ -20,8 +20,8 @@ grant select on public.contact_replies to authenticated;
 alter table public.contact_submissions drop constraint if exists contact_submissions_status_check;
 alter table public.contact_submissions add constraint contact_submissions_status_check
   check (status is not null and status in ('new','read','replied','archived')) not valid;
-commit;
 -- Rich inbox: delivery status + internal notes (admin-only via RLS on submissions).
 alter table public.contact_replies add column if not exists status text not null default 'sent' check (status in ('sent','failed'));
 alter table public.contact_replies add column if not exists error text;
 alter table public.contact_submissions add column if not exists internal_note text check (internal_note is null or char_length(internal_note) <= 2000);
+commit;
