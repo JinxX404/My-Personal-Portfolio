@@ -14,35 +14,24 @@ March 2027 (monthly watch on moataz.page / moatazm.dev).
 | After content edits | Admin Settings → AI Chat → Rebuild AI index; spot-check one EN + one AR question |
 | After every merge | Netlify deploy **Published** for that commit, then live EN + AR check. Merged ≠ live. |
 
-## Backup (no PITR on Supabase Free)
+## Backup and restore
+
+Run the export manually each month and before database changes. The scheduled Netlify keepalive does not make backups. There is no backup cron in this repository.
+
+Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in a trusted shell for the intended project. Keep secrets out of shell history and logs.
 
 ```bash
-SUPABASE_URL=https://<ref>.supabase.co \
-SUPABASE_SERVICE_ROLE_KEY=<service role key> \
-npm run backup:export            # writes backups/backup-<timestamp>.json + uploads to private Supabase Storage bucket `backups` (weekly cron; --no-upload for local only)
-npm run backup:export -- --list  # list tables that would be exported
+npm run backup:export -- --list
+npm run backup:export -- --no-upload
 ```
 
-Exports every app table (projects, settings, skills, services, messages,
-replies, analytics events, RAG chunks/questions, admin list) via PostgREST
-with range pagination. It does **not** export Auth users/passwords, Storage
-files, or secrets. Also keep: a copy of the CV PDF and project images
-(Storage), and this repo (migrations 001–027 rebuild the schema; 026/027 are live-drift repairs).
-`backups/` is gitignored — exports contain contact/analytics PII, never
-commit one. A table missing from the live schema is skipped with a loud
-warning and recorded under `skipped` in the JSON; any other error aborts
-the export. Smoke-run `--list` plus one real export after schema changes.
-Restore = fresh Supabase project → run migrations in order → insert rows
-from the JSON (service role) → recreate admin Auth user + `admin_users`
-row → re-upload Storage files → set Netlify env → rebuild RAG index.
+The first command lists the intended tables. The second writes a timestamped JSON file under `backups/`. To also upload a copy, omit `--no-upload` after checking that the `backups` bucket is private. Keep an encrypted copy outside the project. Verify row counts and resolve any missing tables or upload errors before relying on the export.
+
+The export contains personal data. Never commit it. Back up Storage files, secrets and Auth configuration separately. Plan for Auth account recovery and map admin IDs before restoring dependent records. Rehearse the restore in an isolated project. Ordinary API inserts can replace IDs and timestamps through triggers, breaking reply links. Verify those links, historical timestamps, admin access, content visibility and file URLs before switching traffic.
 
 ## Uptime
 
-`npm run uptime:check` GETs `/`, `/ar`, `/sitemap.xml`, `/llms.txt` and
-exits 1 if any is not 200. No external monitor is signed up yet; proposal:
-point a free monitor (e.g. UptimeRobot/Better Stack free tier) at
-`https://moatazz.site/` every 5–15 min with email alert, or run the script
-from any cron. Owner decision — nothing was signed up automatically.
+Sentry monitors the home page every minute. The weekly `npm run uptime:check` also checks `/ar`, `/sitemap.xml` and `/llms.txt`. It exits 1 for an unexpected status or content type, a sitemap without a location, or a missing profile heading. A 200 HTML app shell at the sitemap URL fails this check. The script skips `/cv` and AI chat to avoid counting downloads or using model quota.
 
 ## Key rotation
 
@@ -55,9 +44,7 @@ Rotate in this order, redeploy, verify live, then revoke the old key:
    `webmasters.readonly`); tokens die if unused ~6 months or revoked.
 5. GA service account JSON — Google Cloud → IAM.
 
-Env inventory: `.env.example` (names only). Production secrets are
-Production-scope in Netlify, so deploy previews cannot run RAG/GSC —
-preview failures there are expected, not bugs.
+Review Netlify scopes against `.env.example`. Keep the service role, Gemini key and Search Console credentials in Production. Check the context of Resend and GA secrets separately. Use dedicated test credentials for previews that need them. Leave `ALLOW_PREVIEW_ORIGINS` unset in Production.
 
 Alert names: code reads `ALERT_EMAIL_TO` / `ALERT_EMAIL_FROM` and accepts
 the `ALERT_TO_EMAIL` / `ALERT_FROM_EMAIL` aliases. Turnstile is fail-closed:
@@ -67,10 +54,7 @@ scope tidy-up, and watch function logs for `captcha_not_configured` /
 `captcha_hostname_mismatch`. Full env inventory incl. `ALLOW_PREVIEW_ORIGINS`
 and `RAG_DAILY_QUESTION_CAP`: `.env.example`.
 
-Email authentication (SPF/DMARC for the sending domain) is parked on
-Cloudflare account access; until then DMARC stays `p=none`. Monthly CVE
-check: `npm audit` on the owner's machine (or an OSV batch query over
-`package-lock.json`); last verified 2026-12-18, OSV 0/247.
+For missing alerts, first check whether the message reached the inbox. Confirm the Resend workspace owns the configured sender domain and key, then check its delivery logs and the domain's SPF and DKIM records. A key in Netlify alone cannot establish delivery. Check the Turnstile hostname list in Cloudflare separately. Run `npm audit` monthly and record any remediation in the dependency PR.
 
 ## RAG operations
 
@@ -84,6 +68,8 @@ check: `npm audit` on the owner's machine (or an OSV batch query over
   lexical fallback are the guards. A busy answer to a visitor is a failure.
 
 ## Admin / MFA recovery
+
+- In Supabase Auth URL Configuration set Site URL to `https://moatazz.site`. Allow `https://moatazz.site/reset-password` and the corresponding exact callback for any other approved login origin. The forgot-password page builds this URL from the current origin. Test against a staging account and check the final hostname, path and MFA challenge.
 
 - Lost TOTP: use the backup authenticator factor. Both lost: Supabase
   dashboard (owner GitHub sign-in) → Authentication → user → remove MFA
@@ -116,4 +102,4 @@ check: `npm audit` on the owner's machine (or an OSV batch query over
   unused, and keep deploy previews only if actually reviewed.
 
 ## Sentry
-Org moatazzsite, project moatazz-site, uptime monitor on moatazz.site. Client errors mirror sanitised js_error reports via lightweight envelope (src/lib/sentry.mjs, no SDK); VITE_SENTRY_DSN overrides default public DSN.
+Check project `moatazz-site` in the `moatazzsite` organization. The browser forwards sanitized `js_error` reports through `src/lib/sentry.mjs`. Omit `VITE_SENTRY_DSN` to use the built-in project. A blank value disables forwarding. After deployment verify a real browser event in the correct environment. A successful uptime check only proves that the page responded.

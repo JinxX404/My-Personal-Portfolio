@@ -13,6 +13,9 @@ test('ignore: any deployed code builds (fail-safe)', () => {
   assert.equal(shouldSkip(['README.md', 'src/App.jsx']), false);
   assert.equal(shouldSkip(['netlify/functions/rag-chat.mjs']), false);
   assert.equal(shouldSkip(['scripts/build-assets.mjs']), false);
+  assert.equal(shouldSkip(['docs/guide.md', 'public/guide.md']), false);
+  assert.equal(shouldSkip(['src/content.md']), false);
+  assert.equal(shouldSkip(['docs/operations/backup.md', 'CHANGELOG.md']), true);
   assert.equal(shouldSkip(['netlify.toml']), false);
   assert.equal(shouldSkip([]), false);
   assert.equal(isIgnorable('src/lib/foo.test.mjs'), true);
