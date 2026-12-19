@@ -91,7 +91,7 @@ test('#141 Work/Skills show error + retry only when empty', () => {
   assert.match(work, /total === 0 && \(loading \|\| error\)/);
   assert.ok(!work.includes('<LoadError'), 'work section shows skeleton, not error');
   const skills = read('src/components/style-d/SkillsBlock.jsx');
-  assert.match(skills, /error && columns\.length === 0/);
+  assert.match(skills, /columns\.length === 0 && stack\.nodes\.length === 0 && \(loading \|\| error\)/);
   assert.match(skills, /reloadSkills/);
   assert.match(read('src/context/SkillsContext.jsx'), /reloadSkills: loadData/);
 });

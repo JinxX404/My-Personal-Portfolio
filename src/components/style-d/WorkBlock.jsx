@@ -7,7 +7,8 @@ import { pick } from 'i18n/content.mjs';
 import { coverForProject } from 'lib/projectMedia';
 import ResponsiveImage from 'components/ResponsiveImage';
 import { variantUrlFor } from 'lib/imageVariants.mjs';
-import variantManifest from 'data/image-variants.json';
+import { IMAGE_VARIANTS_MANIFEST } from 'lib/assetManifest.mjs';
+import { useAssetManifest } from 'lib/useAssetManifest';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 
@@ -15,6 +16,7 @@ const WorkBlock = ({ num = '01' }) => {
   const { projects, error, loading, loadProjects } = useProjects();
   const { siteSettings } = usePortfolioSettings();
   const { t, lang, lp, dir } = useI18n();
+  const variantManifest = useAssetManifest(IMAGE_VARIANTS_MANIFEST);
   const prevGlyph = dir === 'rtl' ? '→' : '←';
   const nextGlyph = dir === 'rtl' ? '←' : '→';
   const { list, strip } = useMemo(

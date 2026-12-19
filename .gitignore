@@ -23,6 +23,7 @@ public/.image-variants-staging/
 public/.image-variants-backup/
 
 # Generated at build time (scripts/build-assets.mjs) — no binaries in git
+public/screenshot-slices/
 public/image-variants/
 public/favicon-32.png
 public/favicon.ico

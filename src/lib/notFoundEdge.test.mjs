@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import notFoundStatus, { clearProjectExistsCache, config as notFoundConfig } from '../../netlify/edge-functions/not-found-status.mjs';
+import { shouldServeNotFound } from './styleD.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -136,9 +137,14 @@ test('projectExists lookup is cached per edge instance for 30s (AUD-034)', async
 
 test('not-found excludedPath and link-preview published_at / error-init.js (AUD-034)', async () => {
   assert.ok(notFoundConfig.excludedPath.includes('/error-init.js'));
+  assert.ok(notFoundConfig.excludedPath.includes('/image-variants.json'));
+  assert.ok(notFoundConfig.excludedPath.includes('/screenshot-slices.json'));
   assert.ok(notFoundConfig.excludedPath.includes('/.netlify/functions/cv'));
   assert.ok(!notFoundConfig.excludedPath.includes('/assets/*'));
   assert.ok(!notFoundConfig.excludedPath.includes('/.netlify/*'));
+  assert.equal(shouldServeNotFound('/error-init.js'), false);
+  assert.equal(shouldServeNotFound('/image-variants.json'), false);
+  assert.equal(shouldServeNotFound('/screenshot-slices.json'), false);
   const lp = await readFile(join(root, 'netlify/edge-functions/link-preview.mjs'), 'utf8');
   assert.match(lp, /'published_at'/);
   assert.match(lp, /'\/error-init\.js'/);

@@ -787,7 +787,7 @@ export function isStaticAssetPath(pathname = '/') {
   // files (robots.txt, sitemap.xml, favicon.svg, manifest.json...) pass.
   const match = /^\/[^/]+\.([a-z0-9]{1,12})$/i.exec(path);
   return Boolean(match && STATIC_EXTENSIONS.has(match[1].toLowerCase())
-    && ['robots.txt','sitemap.xml','favicon.svg','favicon.ico','favicon-32.png','apple-touch-icon.png','icon-192.png','icon-512.png','manifest.json','manifest-ar.json','icon-maskable-512.png','llms.txt','theme-init.js','fonts-deferred.css','og-image.jpg','og-image-ar.jpg','index.html'].includes(path.slice(1).toLowerCase()));
+    && ['robots.txt','sitemap.xml','favicon.svg','favicon.ico','favicon-32.png','apple-touch-icon.png','icon-192.png','icon-512.png','manifest.json','manifest-ar.json','icon-maskable-512.png','llms.txt','theme-init.js','error-init.js','image-variants.json','screenshot-slices.json','fonts-deferred.css','og-image.jpg','og-image-ar.jpg','index.html'].includes(path.slice(1).toLowerCase()));
 }
 
 export function isAppRoute(pathname = '/') {

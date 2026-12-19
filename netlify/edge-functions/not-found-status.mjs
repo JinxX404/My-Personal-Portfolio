@@ -145,6 +145,8 @@ export const config = {
     '/icon-maskable-512.png',
     '/manifest.json',
     '/manifest-ar.json',
+    '/image-variants.json',
+    '/screenshot-slices.json',
     '/theme-init.js',
     '/error-init.js',
     '/fonts-deferred.css',
