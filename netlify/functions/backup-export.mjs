@@ -1,11 +1,11 @@
 // Admin-triggered backup export (issue #221). Same payload shape and
 // destination as scripts/backup-export.mjs, runnable from the admin UI
 // with the AAL2 session so a rerun needs no local service-role key.
-import { readEnv } from '../_lib/env.mjs';
-import { clientIpFrom } from '../_lib/http.mjs';
-import { checkRateLimit } from '../_lib/rate-limit.mjs';
-import { json, originOk, securityHeaders } from '../_lib/responses.mjs';
-import { verifyAdmin } from '../_lib/admin-auth.mjs';
+import { verifyAdmin } from './ga-history.mjs'; import { readEnv } from '../../src/lib/serverEnv.mjs';
+import { checkRateLimit, clientIpFrom } from '../../src/lib/rateLimit.mjs';
+
+import { SECURITY_HEADERS, json, originOk } from '../../src/lib/httpResponses.mjs';
+
 const TABLES = ['projects','services','skills','skill_categories','portfolio_settings','contact_submissions','analytics_events','admin_users','rag_chunks','rag_questions'];
 async function fetchTable(base, key, table) {
   const rows = [];
@@ -17,16 +17,16 @@ async function fetchTable(base, key, table) {
     if (page.length < 1000) return rows;
   }
 }
-export default async function backupExport(request) {
+const rateLimitBuckets = new Map();export default async function backupExport(request, context) {
   if (!originOk(request)) return json(403, { error: 'Forbidden origin.' });
-  if (request.method !== 'POST') return new Response('Method not allowed.', { status: 405, headers: { ...securityHeaders, allow: 'POST' } });
-  const env = readEnv();
-  const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
-  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (request.method !== 'POST') return new Response('Method not allowed.', { status: 405, headers: { ...SECURITY_HEADERS, allow: 'POST' } });
+  
+  const supabaseUrl = readEnv('SUPABASE_URL') || readEnv('VITE_SUPABASE_URL');
+  const serviceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
   if (!supabaseUrl || !serviceKey) return json(500, { error: 'Backup export is not configured.' });
   const gate = await verifyAdmin({ request, supabaseUrl, serviceKey });
   if (!gate.ok) return json(gate.status, { error: gate.error });
-  const rl = await checkRateLimit({ supabaseUrl, serviceKey, key: `backup-export:${clientIpFrom(request)}`, limit: 6, windowSeconds: 3600 });
+  const rl = checkRateLimit(rateLimitBuckets, 'backup-export:' + clientIpFrom(request, context), { limit: 6, windowMs: 3600000 });
   if (!rl.ok) return json(429, { error: 'Too many backup exports. Try again later.' });
   const base = supabaseUrl.replace(/\/$/, '');
   try {
