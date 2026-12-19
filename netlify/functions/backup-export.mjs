@@ -1,11 +1,11 @@
 // Admin-triggered backup export (issue #221). Same payload shape and
 // destination as scripts/backup-export.mjs, runnable from the admin UI
 // with the AAL2 session so a rerun needs no local service-role key.
-import { readEnv } from './_lib/env.mjs';
-import { clientIpFrom } from './_lib/http.mjs';
-import { checkRateLimit } from './_lib/rate-limit.mjs';
-import { json, originOk, securityHeaders } from './_lib/responses.mjs';
-import { verifyAdmin } from './_lib/admin-auth.mjs';
+import { readEnv } from '../_lib/env.mjs';
+import { clientIpFrom } from '../_lib/http.mjs';
+import { checkRateLimit } from '../_lib/rate-limit.mjs';
+import { json, originOk, securityHeaders } from '../_lib/responses.mjs';
+import { verifyAdmin } from '../_lib/admin-auth.mjs';
 const TABLES = ['projects','services','skills','skill_categories','portfolio_settings','contact_submissions','analytics_events','admin_users','rag_chunks','rag_questions'];
 async function fetchTable(base, key, table) {
   const rows = [];
