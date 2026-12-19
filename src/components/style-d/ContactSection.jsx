@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { FileText, Github, Linkedin, Mail, MessageCircle, Phone } from 'lucide-react';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useI18n } from 'i18n/I18nContext';
@@ -25,7 +26,7 @@ const AVAILABILITY_KEYS = {
 
 const ContactSection = ({ numbered = true, num = '06' }) => {
   const { settings, socialLinks } = usePortfolioSettings();
-  const { t, lang } = useI18n();
+  const { t, lang, lp } = useI18n();
   const profile = settings?.profile || {};
   const headline = String(pick(profile, 'contact_headline', lang) || '').trim() || t('d.emailLead');
   const availability = profile?.availability && AVAILABILITY_KEYS[profile.availability] ? profile.availability : null;
@@ -80,6 +81,15 @@ const ContactSection = ({ numbered = true, num = '06' }) => {
           </ul>
         )}
       </div>
+      <p style={{ marginTop: 24 }}>
+        <Link
+          to={lp('/privacy')}
+          className="mono"
+          style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, textDecoration: 'underline', textUnderlineOffset: '0.32em' }}
+        >
+          {t('nav.privacy')}
+        </Link>
+      </p>
     </section>
   );
 };

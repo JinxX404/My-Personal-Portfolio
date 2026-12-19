@@ -332,3 +332,142 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     setGaEnabled(true);
   }
 });
+
+function setupEarlySentryBrowser(earlyErrors) {
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    fetch: globalThis.fetch,
+  };
+  const setGlobal = (key, value) => Object.defineProperty(globalThis, key, {
+    value, configurable: true, writable: true,
+  });
+  const storageData = new Map();
+  const localStorage = {
+    getItem: (k) => storageData.get(k) ?? null,
+    setItem: (k, v) => storageData.set(k, String(v)),
+  };
+  const sentryCalls = [];
+  const fakeWindow = {
+    location: {
+      pathname: '/',
+      search: '',
+      origin: 'https://moatazz.site',
+      hostname: 'moatazz.site',
+      href: 'https://moatazz.site/',
+    },
+    localStorage,
+    sessionStorage: localStorage,
+    screen: { width: 1280 },
+    innerHeight: 800,
+    scrollY: 0,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    addEventListener: () => {},
+    __portfolioEarlyErrors: earlyErrors.map((e) => ({ ...e })),
+  };
+  setGlobal('window', fakeWindow);
+  setGlobal('document', {
+    referrer: '',
+    title: 'Home',
+    visibilityState: 'visible',
+    documentElement: { scrollHeight: 1600, clientHeight: 800 },
+    body: { scrollHeight: 1600 },
+    addEventListener: () => {},
+  });
+  setGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 Chrome/120.0',
+    sendBeacon: () => false,
+  });
+  setGlobal('fetch', async (url, opts) => {
+    if (String(url).includes('ingest.us.sentry.io')) {
+      sentryCalls.push({ url: String(url), opts });
+    }
+    return { ok: true, status: 204 };
+  });
+  return {
+    sentryCalls,
+    restore() {
+      for (const key of ['window', 'document', 'navigator', 'fetch']) {
+        if (previous[key] === undefined) delete globalThis[key];
+        else setGlobal(key, previous[key]);
+      }
+    },
+  };
+}
+
+test('early-boot js_error queued in pending mode flushes to Sentry on startCollector', async () => {
+  const mod = await import('./collector.js?case=early-sentry-flush');
+  const env = setupEarlySentryBrowser([
+    {
+      kind: 'error',
+      message: 'Early boot failure for user@example.com',
+      stack: 'at boot (https://moatazz.site/assets/app.js:1:2)',
+      source: 'https://moatazz.site/assets/app.js?token=secret',
+      line: 1,
+      col: 2,
+      path: '/',
+      ts: Date.now() - 500,
+    },
+  ]);
+  const isExcluded = (p) => p.startsWith('/admin') || p.startsWith('/login');
+  try {
+    assert.equal(mod.prepareCollector(isExcluded), 'pending');
+    assert.equal(mod.collectorSnapshot().pending, 1);
+    assert.equal(mod.collectorSnapshot().pendingSentry, 1);
+    assert.equal(env.sentryCalls.length, 0, 'nothing sent to Sentry before activation');
+
+    assert.equal(mod.startCollector(isExcluded), 'active');
+    assert.equal(mod.collectorSnapshot().pendingSentry, 0);
+    assert.equal(env.sentryCalls.length, 1);
+    const call = env.sentryCalls[0];
+    assert.equal(call.opts.method, 'POST');
+    assert.deepEqual(call.opts.headers, { 'Content-Type': 'text/plain;charset=UTF-8' });
+    assert.equal(call.opts.credentials, 'omit');
+    assert.equal(call.opts.mode, 'cors');
+    assert.equal(call.opts.keepalive, true);
+    const event = JSON.parse(call.opts.body.trim().split('\n')[2]);
+    assert.equal(event.environment, 'production');
+    assert.equal(event.request.url, 'https://moatazz.site/');
+    assert.ok(!event.exception.values[0].value.includes('user@example.com'));
+
+    assert.equal(mod.startCollector(isExcluded), 'active');
+    assert.equal(env.sentryCalls.length, 1, 'second startCollector call does not double-send');
+  } finally {
+    env.restore();
+  }
+});
+
+test('pending Sentry queue is cleared by dropPendingCollector and setCollectorEnabled(false)', async () => {
+  const dropMod = await import('./collector.js?case=early-sentry-drop');
+  const dropEnv = setupEarlySentryBrowser([
+    { kind: 'error', message: 'Dropped early error', path: '/', ts: Date.now() - 500 },
+  ]);
+  const isExcluded = (p) => p.startsWith('/admin') || p.startsWith('/login');
+  try {
+    dropMod.prepareCollector(isExcluded);
+    assert.equal(dropMod.collectorSnapshot().pendingSentry, 1);
+    assert.equal(dropMod.dropPendingCollector(), 1);
+    assert.equal(dropMod.collectorSnapshot().pendingSentry, 0);
+    dropMod.startCollector(isExcluded);
+    assert.equal(dropEnv.sentryCalls.length, 0);
+  } finally {
+    dropEnv.restore();
+  }
+
+  const revokeMod = await import('./collector.js?case=early-sentry-revoke');
+  const revokeEnv = setupEarlySentryBrowser([
+    { kind: 'error', message: 'Revoked early error', path: '/', ts: Date.now() - 500 },
+  ]);
+  try {
+    revokeMod.prepareCollector(isExcluded);
+    assert.equal(revokeMod.collectorSnapshot().pendingSentry, 1);
+    assert.equal(revokeMod.setCollectorEnabled(false), 'disabled');
+    assert.equal(revokeMod.collectorSnapshot().pendingSentry, 0);
+    revokeMod.startCollector(isExcluded);
+    assert.equal(revokeEnv.sentryCalls.length, 0);
+  } finally {
+    revokeEnv.restore();
+  }
+});

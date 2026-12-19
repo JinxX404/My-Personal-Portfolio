@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { messages } from '../i18n/messages.mjs';
 import {
   bidiPieces,
   bidiSegments,
@@ -481,7 +482,7 @@ test('isUuid recognizes valid UUIDs and rejects invalid project ids', () => {
   assert.equal(isUuid(null), false);
 });
 
-test('the CSP blocks the Cloudflare Web Analytics beacon (issue #145)', () => {
+test('the CSP allows the Cloudflare Web Analytics beacon (issue #145)', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
   const config = readFileSync(join(root, 'netlify.toml'), 'utf8');
   const policy = config.match(/Content-Security-Policy = """([^"]+)"""/)?.[1] || '';
@@ -493,8 +494,36 @@ test('the CSP blocks the Cloudflare Web Analytics beacon (issue #145)', () => {
   // Turnstile is a different Cloudflare service and stays allowed.
   assert.match(policy, /script-src[^;]*https:\/\/challenges\.cloudflare\.com/);
   assert.match(policy, /connect-src[^;]*https:\/\/challenges\.cloudflare\.com/);
-  const messages = readFileSync(join(root, 'src/i18n/messages.mjs'), 'utf8');
-  assert.doesNotMatch(messages, /cloudflareinsights/);
+  for (const lang of ['en', 'ar']) {
+    const privacyText = Object.entries(messages[lang])
+      .filter(([key]) => key.startsWith('privacy.'))
+      .map(([, value]) => value)
+      .join(' ');
+    for (const processor of ['Sentry', 'Gemini', 'Turnstile', 'Cloudflare', 'cloudflareinsights', 'Google Analytics', 'GA4', 'Resend', 'Supabase', 'Netlify']) {
+      assert.ok(privacyText.includes(processor), `${lang} privacy copy discloses ${processor}`);
+    }
+  }
+});
+
+test('AUD-007 privacy links appear in ContactSection, ContactPanel, and RagChat', () => {
+  const section = readFileSync(new URL('../components/style-d/ContactSection.jsx', import.meta.url), 'utf8');
+  assert.match(section, /to=\{lp\('\/privacy'\)\}/);
+  assert.match(section, /t\('nav\.privacy'\)/);
+
+  const panel = readFileSync(new URL('../components/style-d/ContactPanel.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /to=\{lp\('\/privacy'\)\}/);
+  assert.match(panel, /onClick=\{close\}/);
+  assert.match(panel, /t\('nav\.privacy'\)/);
+
+  const rag = readFileSync(new URL('../components/style-d/RagChat.jsx', import.meta.url), 'utf8');
+  assert.match(rag, /to=\{lp\('\/privacy'\)\}/);
+  assert.match(rag, /onClick=\{\(\) => setOpen\(false\)\}/);
+  assert.match(rag, /t\('nav\.privacy'\)/);
+
+  const privacyPage = readFileSync(new URL('../pages/privacy/index.jsx', import.meta.url), 'utf8');
+  for (const key of ['privacy.errorsHeading', 'privacy.assistantHeading', 'privacy.hostingHeading']) {
+    assert.ok(privacyPage.includes(key), `privacy page renders ${key}`);
+  }
 });
 
 test('HSTS forces HTTPS on subdomains too, without preload', () => {

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import TurnstileField, { turnstileSiteKey } from 'components/TurnstileField';
 import { useI18n } from 'i18n/I18nContext';
 import { contactPayload } from 'lib/styleD.mjs';
@@ -23,7 +24,7 @@ function formatContactError(rawError, lang, t) {
 }
 
 const ContactPanel = ({ open, onClose }) => {
-  const { t, lang } = useI18n();
+  const { t, lang, lp } = useI18n();
   const dialogRef = useRef(null);
   const sentRef = useRef(null);
   const openerRef = useRef(null);
@@ -213,6 +214,15 @@ const ContactPanel = ({ open, onClose }) => {
             </button>
           </form>
         )}
+        <p style={{ marginTop: 12, fontSize: 13, color: 'var(--mute)' }}>
+          <Link
+            to={lp('/privacy')}
+            onClick={close}
+            style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, textDecoration: 'underline', textUnderlineOffset: '0.32em' }}
+          >
+            {t('nav.privacy')}
+          </Link>
+        </p>
       </div>
     </dialog>
   );
