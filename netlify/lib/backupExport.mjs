@@ -97,7 +97,7 @@ export async function fetchTable(
       const match = /^(?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(range || '');
       if (!match) throw new Error(`${table}: missing row count`);
       total ??= Number(match[3]);
-      if (Number(match[3]) !== total || (page.length && Number(match[1]) !== from)
+      if (Number(match[3]) !== total || (page.length && (Number(match[1]) !== from || Number(match[2]) !== from + page.length - 1))
         || from + page.length > total || (!page.length && from < total)) {
         throw new Error(`${table}: inconsistent export range`);
       }
@@ -116,26 +116,55 @@ export async function exportBackup({
   timeoutMs = 30000,
   retryDelayMs = 100,
   remainingMs,
+  now = () => Date.now(),
+  concurrency = 1,
 } = {}) {
-  const out = { exported_at: new Date().toISOString(), tables: {}, skipped: [] };
-  for (const table of tables) {
+  const exportedAt = new Date(now()).toISOString();
+  const tableResults = new Map();
+  const skipped = [];
+  const fetchOne = async (table) => {
     try {
-      out.tables[table] = await fetchTable(fetchImpl, base, key, table, 1000, {
+      const rows = await fetchTable(fetchImpl, base, key, table, 1000, {
         timeoutMs,
         retryDelayMs,
         remainingMs,
       });
+      tableResults.set(table, rows);
     } catch (err) {
       // 404 = table gone from the live schema (dropped/renamed): record
       // and warn, but still write the rest of the backup. Any other
       // failure (auth, 5xx, timeout) aborts loudly so a partial backup
       // never looks complete.
       if (err?.status !== 404) throw err;
-      out.skipped.push({ table, status: 404 });
+      skipped.push({ table, status: 404 });
       warn(`backup: skipping missing table ${table} (HTTP 404)`);
     }
+  };
+  const limit = Math.min(Math.max(1, Math.floor(concurrency || 1)), Math.max(1, tables.length));
+  if (limit <= 1) {
+    for (const table of tables) await fetchOne(table);
+  } else {
+    let nextIdx = 0;
+    let failed = null;
+    const worker = async () => {
+      while (!failed && nextIdx < tables.length) {
+        const table = tables[nextIdx];
+        nextIdx += 1;
+        try {
+          await fetchOne(table);
+        } catch (err) {
+          failed ??= err;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: limit }, () => worker()));
+    if (failed) throw failed;
   }
-  return out;
+  const outTables = {};
+  for (const table of tables) {
+    if (tableResults.has(table)) outTables[table] = tableResults.get(table);
+  }
+  return { exported_at: exportedAt, tables: outTables, skipped };
 }
 
 /** Upload backup JSON to private Supabase Storage bucket `backups`. */
@@ -155,7 +184,11 @@ export async function uploadBackup({
     signal: timeoutSignal(timeoutMs, remainingMs),
     redirect: 'error',
   });
-  const target = info.ok ? await info.json() : null;
+  if (!info.ok) {
+    await info.body?.cancel?.().catch?.(() => {});
+    throw new Error('Cannot verify a private backup bucket');
+  }
+  const target = await info.json();
   if (target?.id !== bucket || target?.public !== false) throw new Error('Cannot verify a private backup bucket');
   const res = await fetchImpl(`${base}/storage/v1/object/${bucket}/${filename}`, {
     method: 'POST',
@@ -169,6 +202,7 @@ export async function uploadBackup({
     body,
     signal: timeoutSignal(timeoutMs, remainingMs),
   });
+  await res.body?.cancel?.().catch?.(() => {});
   if (!res.ok) throw new Error(`storage upload: HTTP ${res.status}`);
   return `${bucket}/${filename}`;
 }

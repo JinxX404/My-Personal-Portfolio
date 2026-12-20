@@ -20,6 +20,9 @@ export async function runBackupExport({ accessToken, fetchImpl = fetch } = {}) {
   let payload = {};
   try { payload = await response.json(); } catch { payload = {}; }
   if (!response.ok || payload.ok !== true) {
+    if ((response.status === 403 || response.status === 429) && payload.error) {
+      throw new Error(payload.error);
+    }
     const plain = {
       401: 'Your session expired. Sign in again, then retry.',
       403: 'This needs the authenticator code. Sign in again with your code, then retry.',

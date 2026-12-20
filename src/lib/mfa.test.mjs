@@ -750,6 +750,19 @@ test('AUD-012: resolveAdminSyncState preserves verified grant on transient admin
   assert.deepEqual(bootNoFactorError.verifiedUser, { id: null, isAdmin: false });
   assert.match(bootNoFactorError.authError, /Could not verify admin access/);
 
+  // Combined adminCheck.error + status.error with verified factor and unknown currentLevel fails closed (no admin grant, demands MFA challenge).
+  const combinedError = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: '503' },
+    status: { factor: { id: 'f1', status: 'verified', friendly_name: 'Phone' }, factors: [{ id: 'f1' }], currentLevel: null, error: 'mfa down' },
+    keepVerifiedGrant: false,
+    userId: 'u1',
+  });
+  assert.equal(combinedError.preserveGrant, false);
+  assert.equal(combinedError.isAdmin, false);
+  assert.equal(combinedError.mfaPending.factorId, 'f1');
+  assert.deepEqual(combinedError.verifiedUser, { id: 'u1', isAdmin: false });
+  assert.equal(combinedError.authError, null);
+
   // Genuine empty result ({ data: null, error: null }) still revokes admin access.
   const revoked = resolveAdminSyncState({
     adminCheck: { isAdmin: false, error: null },

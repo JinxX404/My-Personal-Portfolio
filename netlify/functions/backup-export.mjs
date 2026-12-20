@@ -84,6 +84,10 @@ export function createHandler({
       );
     }
 
+    if (running) {
+      return json(409, { error: 'A backup export is already running. Wait a moment and retry.' });
+    }
+
     const rate = checkRateLimit(hits, ip, {
       limit: RATE_LIMIT,
       windowMs: RATE_WINDOW_MS,
@@ -97,11 +101,9 @@ export function createHandler({
       );
     }
 
-    if (running) {
-      return json(409, { error: 'A backup export is already running. Wait a moment and retry.' });
-    }
     running = true;
     try {
+      const startedAt = now();
       const backup = await exportFn({
         fetchImpl,
         base: supabaseUrl,
@@ -110,9 +112,11 @@ export function createHandler({
         timeoutMs: 4000,
         retryDelayMs: 100,
         remainingMs,
+        now: () => startedAt,
+        concurrency: 4,
       });
       const body = `${JSON.stringify(backup)}\n`;
-      const filename = backupFilename(new Date(now()));
+      const filename = backupFilename(new Date(startedAt));
       await uploadFn({
         fetchImpl,
         base: supabaseUrl,

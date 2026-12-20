@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHandler } from '../../netlify/functions/backup-export.mjs';
-import { BACKUP_TABLES } from '../../netlify/lib/backupExport.mjs';
+import { BACKUP_TABLES, fetchTable, uploadBackup } from '../../netlify/lib/backupExport.mjs';
 import { runBackupExport } from './backupAdmin.mjs';
 
 const makeJwt = (payload) => {
@@ -209,7 +209,9 @@ test('backup-export exports all 11 tables incl. contact_replies with order, 416 
   }
 });
 
-test('backup-export rate-limits per IP and blocks concurrent exports', async () => {
+test('backup-export blocks concurrent exports without burning rate-limit quota', async () => {
+  let markStarted;
+  const exportStarted = new Promise((resolve) => { markStarted = resolve; });
   let releaseExport;
   const pendingExport = new Promise((resolve) => { releaseExport = resolve; });
   const handler = createHandler({
@@ -217,6 +219,7 @@ test('backup-export rate-limits per IP and blocks concurrent exports', async () 
     authHits: new Map(),
     fetchImpl: makeAuthFetch({ user: aal2User, isAdmin: true }),
     exportFn: async () => {
+      markStarted();
       await pendingExport;
       return { exported_at: '2026-12-20T12:00:00.000Z', tables: { projects: [] }, skipped: [] };
     },
@@ -229,7 +232,7 @@ test('backup-export rate-limits per IP and blocks concurrent exports', async () 
   });
 
   const firstPromise = handler(makeReq(), { ip: '198.51.100.30' });
-  await new Promise((r) => setTimeout(r, 15));
+  await exportStarted;
   const concurrent = await handler(makeReq(), { ip: '198.51.100.30' });
   assert.equal(concurrent.status, 409);
   assertSecurityHeaders(concurrent);
@@ -238,7 +241,8 @@ test('backup-export rate-limits per IP and blocks concurrent exports', async () 
   const first = await firstPromise;
   assert.equal(first.status, 200);
 
-  for (let i = 0; i < 4; i += 1) {
+  // The 409 above did not consume quota, so 5 more succeed before the 7th returns 429.
+  for (let i = 0; i < 5; i += 1) {
     const r = await handler(makeReq(), { ip: '198.51.100.30' });
     assert.equal(r.status, 200);
   }
@@ -248,12 +252,91 @@ test('backup-export rate-limits per IP and blocks concurrent exports', async () 
   assertSecurityHeaders(limited);
 });
 
+test('backup-export returns 504 on timeout and 502 without leaking secrets or upstream errors', async () => {
+  const makeReq = () => new Request('https://moatazz.site/.netlify/functions/backup-export', {
+    method: 'POST',
+    headers: { origin: 'https://moatazz.site', authorization: `Bearer ${aal2Token}` },
+  });
+
+  const timeoutHandler = createHandler({
+    env: envFor(),
+    authHits: new Map(),
+    fetchImpl: makeAuthFetch({ user: aal2User, isAdmin: true }),
+    exportFn: async () => {
+      const err = new Error('upstream deadline secret-token');
+      err.name = 'TimeoutError';
+      throw err;
+    },
+  });
+  const timeoutRes = await timeoutHandler(makeReq(), { ip: '198.51.100.40' });
+  assert.equal(timeoutRes.status, 504);
+  assertSecurityHeaders(timeoutRes);
+  const timeoutBody = await timeoutRes.text();
+  assert.equal(timeoutBody.includes('secret-token'), false);
+
+  const failHandler = createHandler({
+    env: envFor(),
+    authHits: new Map(),
+    fetchImpl: makeAuthFetch({ user: aal2User, isAdmin: true }),
+    exportFn: async () => {
+      throw new Error('service-key leaked body');
+    },
+  });
+  const failRes = await failHandler(makeReq(), { ip: '198.51.100.41' });
+  assert.equal(failRes.status, 502);
+  assertSecurityHeaders(failRes);
+  const failBody = await failRes.text();
+  assert.equal(failBody.includes('service-key'), false);
+  assert.equal(failBody.includes('leaked body'), false);
+});
+
+test('uploadBackup rejects public buckets and fetchTable rejects mismatched Content-Range end offset', async () => {
+  let cancelled = false;
+  await assert.rejects(
+    () => uploadBackup({
+      fetchImpl: async () => new Response(JSON.stringify({ id: 'backups', public: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+      base: 'https://proj.supabase.co',
+      key: 'service-key',
+      filename: 'b.json',
+      body: '{}',
+    }),
+    /private backup bucket/i,
+  );
+
+  await assert.rejects(
+    () => uploadBackup({
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        body: { cancel: async () => { cancelled = true; } },
+      }),
+      base: 'https://proj.supabase.co',
+      key: 'service-key',
+      filename: 'b.json',
+      body: '{}',
+    }),
+    /private backup bucket/i,
+  );
+  assert.equal(cancelled, true);
+
+  await assert.rejects(
+    () => fetchTable(async () => new Response(JSON.stringify([{ id: 1 }, { id: 2 }]), {
+      status: 206,
+      headers: { 'content-type': 'application/json', 'content-range': '0-5/10' },
+    }), 'https://proj.supabase.co', 'service-key', 'projects', 2),
+    /inconsistent export range/i,
+  );
+});
+
 test('backup-export module omits custom config.path so Netlify serves /.netlify/functions/backup-export', async () => {
   const source = await readFile(new URL('../../netlify/functions/backup-export.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /export\s+const\s+config\s*=/);
 });
 
-test('backupAdmin maps HTTP errors and timeouts cleanly', async () => {
+test('backupAdmin maps HTTP errors, specific 403/429 messages, ok:false, and timeouts cleanly', async () => {
   await assert.rejects(() => runBackupExport({ accessToken: '' }), /Missing admin session/);
 
   const timeoutErr = Object.assign(new Error('aborted'), { name: 'TimeoutError' });
@@ -263,13 +346,48 @@ test('backupAdmin maps HTTP errors and timeouts cleanly', async () => {
   );
 
   await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response('{}', { status: 401 }) }),
+    /session expired/i,
+  );
+
+  await assert.rejects(
     () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response('{}', { status: 403 }) }),
     /authenticator code/i,
   );
 
   await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response(JSON.stringify({ error: 'Forbidden origin.' }), { status: 403 }) }),
+    /Forbidden origin\./,
+  );
+
+  await assert.rejects(
     () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response('{}', { status: 409 }) }),
     /already running/i,
+  );
+
+  await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response('{}', { status: 429 }) }),
+    /limit reached/i,
+  );
+
+  await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response(JSON.stringify({ error: 'Too many requests. Please try again shortly.' }), { status: 429 }) }),
+    /try again shortly/i,
+  );
+
+  await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response('{}', { status: 503 }) }),
+    /not configured/i,
+  );
+
+  await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response('{}', { status: 504 }) }),
+    /timed out on the server/i,
+  );
+
+  await assert.rejects(
+    () => runBackupExport({ accessToken: 'tok', fetchImpl: async () => new Response(JSON.stringify({ ok: false, error: 'bad export' }), { status: 200 }) }),
+    /bad export/,
   );
 
   const ok = await runBackupExport({
@@ -279,7 +397,7 @@ test('backupAdmin maps HTTP errors and timeouts cleanly', async () => {
   assert.equal(ok.object, 'b.json');
 });
 
-test('migration 031 drops legacy function/duplicate index and records contact_replies grants', async () => {
+test('migration 031 drops legacy function/duplicate index and enforces SELECT-only contact_replies grants', async () => {
   const migration = await readFile(
     new URL('../../supabase/migrations/031_cleanup_and_contact_replies_grants.sql', import.meta.url),
     'utf8',
@@ -289,5 +407,9 @@ test('migration 031 drops legacy function/duplicate index and records contact_re
   assert.match(migration, /drop function if exists public\.contact_force_server_fields\(\);/i);
   assert.match(migration, /drop index if exists public\.analytics_events_created_at_desc_idx;/i);
   assert.match(migration, /revoke all on table public\.contact_replies from public, anon, authenticated;/i);
-  assert.match(migration, /grant select, insert on table public\.contact_replies to authenticated;/i);
+  assert.match(migration, /grant select on table public\.contact_replies to authenticated;/i);
+  assert.doesNotMatch(migration, /grant select, insert on table public\.contact_replies/i);
+  for (const priv of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) {
+    assert.match(migration, new RegExp(`has_table_privilege\\('authenticated',\\s*'public\\.contact_replies',\\s*'${priv}'\\)`, 'i'));
+  }
 });

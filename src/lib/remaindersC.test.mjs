@@ -42,6 +42,7 @@ test('#142/#146 static replay of all migrations is clean and end state is sane',
   assert.equal(result.triggers.get('update_projects_updated_at'), 'projects');
   assert.equal(result.triggers.get('contact_submissions_force_server_fields'), 'contact_submissions');
   assert.equal(result.triggers.has('contact_force_server_fields'), false);
+  assert.equal(result.functions.has('contact_force_server_fields'), false);
   assert.equal(result.buckets.get('project-images').isPublic, true);
   assert.ok(result.buckets.get('project-images').mimes.includes('image/svg+xml'));
   assert.equal(result.buckets.get('backups').isPublic, false);
