@@ -723,6 +723,46 @@ test('AUD-012: resolveAdminSyncState preserves verified grant on transient admin
   assert.equal(downgraded.mfaPending.factorId, 'f1');
   assert.equal(downgraded.authError, null);
 
+  // Initial boot error with pending TOTP (AAL1) still reaches the MFA prompt without granting admin (#221/#224).
+  const bootPendingMfa = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: 'permission denied for table admin_users' },
+    status: aal1Status,
+    keepVerifiedGrant: false,
+    userId: 'u1',
+  });
+  assert.equal(bootPendingMfa.preserveGrant, false);
+  assert.equal(bootPendingMfa.isAdmin, false);
+  assert.equal(bootPendingMfa.mfaPending.factorId, 'f1');
+  assert.equal(bootPendingMfa.authError, null);
+  assert.deepEqual(bootPendingMfa.verifiedUser, { id: 'u1', isAdmin: false });
+
+  // Initial boot error with no enrolled factor still fails closed with retryable authError.
+  const noFactorStatus = { factor: null, factors: [], currentLevel: 'aal1', error: null };
+  const bootNoFactorError = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: '503' },
+    status: noFactorStatus,
+    keepVerifiedGrant: false,
+    userId: 'u1',
+  });
+  assert.equal(bootNoFactorError.preserveGrant, false);
+  assert.equal(bootNoFactorError.isAdmin, false);
+  assert.equal(bootNoFactorError.mfaPending, null);
+  assert.deepEqual(bootNoFactorError.verifiedUser, { id: null, isAdmin: false });
+  assert.match(bootNoFactorError.authError, /Could not verify admin access/);
+
+  // Combined adminCheck.error + status.error with verified factor and unknown currentLevel fails closed (no admin grant, demands MFA challenge).
+  const combinedError = resolveAdminSyncState({
+    adminCheck: { isAdmin: false, error: '503' },
+    status: { factor: { id: 'f1', status: 'verified', friendly_name: 'Phone' }, factors: [{ id: 'f1' }], currentLevel: null, error: 'mfa down' },
+    keepVerifiedGrant: false,
+    userId: 'u1',
+  });
+  assert.equal(combinedError.preserveGrant, false);
+  assert.equal(combinedError.isAdmin, false);
+  assert.equal(combinedError.mfaPending.factorId, 'f1');
+  assert.deepEqual(combinedError.verifiedUser, { id: 'u1', isAdmin: false });
+  assert.equal(combinedError.authError, null);
+
   // Genuine empty result ({ data: null, error: null }) still revokes admin access.
   const revoked = resolveAdminSyncState({
     adminCheck: { isAdmin: false, error: null },

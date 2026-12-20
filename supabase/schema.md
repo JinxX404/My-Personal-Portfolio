@@ -4,7 +4,7 @@
 > Do not run anything in this file and do not edit it by hand: the
 > migrations in `supabase/migrations/` are the source of truth, applied
 > in numeric order. This page is only the inventory a fresh database
-> ends with after `001`–`029`, so drift between the
+> ends with after `001`–`031`, so drift between the
 > repo and a live project is visible at a glance. Regenerate it after
 > adding a migration; `src/lib/remaindersC.test.mjs` fails if it is stale.
 
@@ -83,7 +83,7 @@ Policies: "Public can view skills", "Admins can manage skills"
 ## Triggers
 
 - `analytics_events_force_server_fields` on `public.analytics_events`
-- `contact_force_server_fields` on `public.contact_submissions`
+- `contact_submissions_force_server_fields` on `public.contact_submissions`
 - `update_portfolio_settings_updated_at` on `public.portfolio_settings`
 - `update_projects_updated_at` on `public.projects`
 - `update_services_updated_at` on `public.services`
