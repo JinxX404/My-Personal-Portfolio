@@ -15,7 +15,7 @@ const migrationsDir = fileURLToPath(new URL('../../supabase/migrations/', import
 
 test('#142/#146 static replay of all migrations is clean and end state is sane', () => {
   const files = loadMigrations(migrationsDir);
-  assert.ok(files.length >= 28, `expected at least 28 migrations, got ${files.length}`);
+  assert.ok(files.length >= 31, `expected at least 31 migrations, got ${files.length}`);
   assert.match(files[files.length - 1].name, /^\d{3}_/);
   const result = replayMigrations(files);
   assert.deepEqual(result.errors, []);
@@ -40,7 +40,8 @@ test('#142/#146 static replay of all migrations is clean and end state is sane',
   assert.ok(result.functions.has('update_updated_at_column'));
   assert.ok(result.functions.has('is_admin'));
   assert.equal(result.triggers.get('update_projects_updated_at'), 'projects');
-  assert.equal(result.triggers.get('contact_force_server_fields'), 'contact_submissions');
+  assert.equal(result.triggers.get('contact_submissions_force_server_fields'), 'contact_submissions');
+  assert.equal(result.triggers.has('contact_force_server_fields'), false);
   assert.equal(result.buckets.get('project-images').isPublic, true);
   assert.ok(result.buckets.get('project-images').mimes.includes('image/svg+xml'));
   assert.equal(result.buckets.get('backups').isPublic, false);
