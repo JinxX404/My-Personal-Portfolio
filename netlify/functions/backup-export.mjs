@@ -1,5 +1,5 @@
 import { verifyAdmin } from './ga-history.mjs';
-const TABLES = ['projects', 'services', 'skills', 'skill_categories', 'portfolio_settings', 'contact_submissions', 'analytics_events', 'admin_users', 'rag_chunks', 'rag_questions'];
+const TABLES = ['projects', 'services', 'skills', 'skill_categories', 'portfolio_settings', 'contact_submissions', 'analytics_events', 'admin_users', 'rag_chunks', 'rag_questions', 'contact_replies'];
 const buckets = new Map();
 function json(status, body) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } }); }
 function originOk(request) { const o = request.headers.get('origin'); if (!o) return true; try { return new URL(o).host === new URL(request.url).host; } catch { return false; } }
