@@ -728,16 +728,20 @@ export function contactPayload(fields, { subjectFallback = 'Website message', ca
   const message = String(fields?.message || '').trim();
   const subject = String(fields?.subject || '').trim() || subjectFallback;
   const errors = {};
+  // Limits mirror the server + DB checks exactly, with a specific
+  // translated reason per field (never a generic send failure).
   if (!name) errors.name = 'contact.form.errName';
+  else if (name.length < 2) errors.name = 'contact.form.errNameShort';
+  else if (name.length > 100) errors.name = 'contact.form.errNameLong';
   if (!email) errors.email = 'contact.form.errEmail';
+  else if (email.length > 254) errors.email = 'contact.form.errEmailLong';
   else if (!EMAIL_RE.test(email)) errors.email = 'contact.form.errEmailInvalid';
+  if (subject.length > 200) errors.subject = 'contact.form.errSubjectLong';
   if (!message) errors.message = 'contact.form.errMessage';
-  // Length caps mirror the form's maxLength: an over-long paste gets a
-  // translated error here instead of a silent server-side slice.
-  if (name.length > 120) errors.name = 'contact.form.errTooLong';
-  if (email.length > 254) errors.email = 'contact.form.errTooLong';
-  if (subject.length > 200) errors.subject = 'contact.form.errTooLong';
-  if (message.length > 5000) errors.message = 'contact.form.errTooLong';
+  else if (message.length < 10) errors.message = 'contact.form.errMessageShort';
+  else if (message.length > 5000) errors.message = 'contact.form.errMessageLong';
+  const phone = String(fields?.phone || '').trim();
+  if (phone.length > 30) errors.phone = 'contact.form.errPhoneLong';
   if (captchaRequired && !String(fields?.turnstileToken || '').trim()) errors.captcha = 'contact.form.errCaptcha';
   return {
     ok: Object.keys(errors).length === 0,
@@ -747,6 +751,7 @@ export function contactPayload(fields, { subjectFallback = 'Website message', ca
       email,
       subject,
       message,
+      ...(phone ? { phone } : {}),
       turnstileToken: String(fields?.turnstileToken || '').trim(),
     },
   };

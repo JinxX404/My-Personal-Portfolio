@@ -83,11 +83,13 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
     const { status, data: payload } = await readJson(req, MAX_BODY_BYTES);
     if (status) return json(status, { error: status === 413 ? 'Reply too large.' : 'Invalid request.' });
     const messageId = clean(payload?.messageId, 64);
-    const subject = clean(payload?.subject, 200);
-    const body = clean(payload?.body, 10000);
-    if (!messageId || !UUID_RE.test(messageId) || !subject || !body) {
-      return json(400, { error: 'Subject and reply text are required.' });
-    }
+    const subject = clean(payload?.subject, 1000);
+    const body = clean(payload?.body, 20000);
+    if (!messageId || !UUID_RE.test(messageId)) return json(400, { code: 'validation_failed', field: 'messageId', error: 'Invalid message.' });
+    if (!subject) return json(400, { code: 'validation_failed', field: 'subject', error: 'Enter a reply subject.' });
+    if (subject.length > 200) return json(400, { code: 'validation_failed', field: 'subject', error: 'Reply subject is too long — use at most 200 characters.' });
+    if (!body) return json(400, { code: 'validation_failed', field: 'body', error: 'Enter reply text.' });
+    if (body.length > 10000) return json(400, { code: 'validation_failed', field: 'body', error: 'Reply text is too long — use at most 10000 characters.' });
     const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
     const config = alertConfig(env);
     if (!serviceKey || !config) return json(503, { error: 'Email sending is not configured (Resend / service key).' });

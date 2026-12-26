@@ -29,5 +29,7 @@ export const submitContactForm = async (data) => {
   return {
     success: false,
     error: payload.error || 'Failed to send message. Please try again.',
+    code: payload.code || '',
+    field: payload.field || '',
   };
 };

@@ -122,13 +122,13 @@ test('the contact panel requires name, email and message, and subject is optiona
   assert.equal(missing.errors.email, 'contact.form.errEmailInvalid');
   assert.equal(missing.errors.message, 'contact.form.errMessage');
   const sent = contactPayload(
-    { name: 'Ada', email: 'ada@example.com', message: 'Hello' },
+    { name: 'Ada', email: 'ada@example.com', message: 'Hello there, this is a test.' },
     { subjectFallback: 'Website message' },
   );
   assert.equal(sent.ok, true);
   assert.equal(sent.payload.subject, 'Website message');
   assert.equal(sent.payload.inquiryType, undefined);
-  const named = contactPayload({ name: 'Ada', email: 'ada@example.com', subject: 'A project', message: 'Hello' });
+  const named = contactPayload({ name: 'Ada', email: 'ada@example.com', subject: 'A project', message: 'Hello there, this is a test.' });
   assert.equal(named.payload.subject, 'A project');
 });
 
@@ -624,15 +624,17 @@ test('partitionWork sorts null home_order last, not first', () => {
   assert.deepEqual(strip.map((p) => p.id), ['order0', 'order1', 'unordered', 'also-unordered']);
 });
 
-test('contactPayload caps field lengths instead of passing them through', () => {
-  const tooLong = contactPayload({
-    name: 'x'.repeat(121), email: 'ada@example.com', subject: 's'.repeat(201), message: 'm'.repeat(5001),
-  });
-  assert.equal(tooLong.ok, false);
-  assert.equal(tooLong.errors.name, 'contact.form.errTooLong');
-  assert.equal(tooLong.errors.subject, 'contact.form.errTooLong');
-  assert.equal(tooLong.errors.message, 'contact.form.errTooLong');
-  assert.equal(contactPayload({ name: 'Ada', email: 'ada@example.com', message: 'm'.repeat(5000) }).ok, true);
+test('contactPayload gives specific per-field length errors (DB-aligned)', () => {
+  const base = { name: 'Ada', email: 'ada@example.com', message: 'hello there world' };
+  assert.equal(contactPayload({ ...base, name: 'A' }).errors.name, 'contact.form.errNameShort');
+  assert.equal(contactPayload({ ...base, name: 'x'.repeat(101) }).errors.name, 'contact.form.errNameLong');
+  assert.equal(contactPayload({ ...base, email: `${'a'.repeat(245)}@example.com` }).errors.email, 'contact.form.errEmailLong');
+  assert.equal(contactPayload({ ...base, subject: 's'.repeat(201) }).errors.subject, 'contact.form.errSubjectLong');
+  assert.equal(contactPayload({ ...base, message: 'test' }).errors.message, 'contact.form.errMessageShort');
+  assert.equal(contactPayload({ ...base, message: 'm'.repeat(5001) }).errors.message, 'contact.form.errMessageLong');
+  assert.equal(contactPayload({ ...base, phone: '1'.repeat(31) }).errors.phone, 'contact.form.errPhoneLong');
+  assert.equal(contactPayload({ name: 'Al', email: 'ada@example.com', message: 'm'.repeat(10) }).ok, true);
+  assert.equal(contactPayload({ ...base, message: 'm'.repeat(5000) }).ok, true);
 });
 
 test('canonicalPath collapses duplicate-slash and sitemap variants only', () => {

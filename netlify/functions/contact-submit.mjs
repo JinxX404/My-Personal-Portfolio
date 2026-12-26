@@ -88,14 +88,27 @@ export default async (req, context) => {
   }
   const { status, data: body } = await readJson(req, MAX_BODY_BYTES);
   if (status) return json({ ok: false, error: 'Invalid request' }, status);
-  const name = clean(body?.name, 200);
-  const email = clean(body?.email, 320);
-  const subject = clean(body?.subject, 200) || 'Website message';
-  const message = clean(body?.message, 5000);
-
-  if (!name || !email || !message || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return json({ ok: false, error: 'Name, email and message are required.' }, 400);
-  }
+  // No silent slicing of validated fields: clean with a generous cap,
+  // then reject with the exact field + limit so the visitor can fix it.
+  // Limits mirror client + DB checks: name 2-100, email <=254,
+  // subject <=200, message 10-5000, phone <=30.
+  const name = clean(body?.name, 1000);
+  const email = clean(body?.email, 1000);
+  const subject = clean(body?.subject, 1000) || 'Website message';
+  const message = clean(body?.message, 20000);
+  const phone = clean(body?.phone, 1000);
+  const invalid = (field, error) => json({ ok: false, code: 'validation_failed', field, error }, 400);
+  if (!name) return invalid('name', 'Enter your name.');
+  if (name.length < 2) return invalid('name', 'Name is too short — enter at least 2 characters.');
+  if (name.length > 100) return invalid('name', 'Name is too long — use at most 100 characters.');
+  if (!email) return invalid('email', 'Enter your email address.');
+  if (email.length > 254) return invalid('email', 'Email is too long — use at most 254 characters.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return invalid('email', 'Enter a valid email address.');
+  if (subject.length > 200) return invalid('subject', 'Subject is too long — use at most 200 characters.');
+  if (!message) return invalid('message', 'Enter a message.');
+  if (message.length < 10) return invalid('message', 'Message is too short — write at least 10 characters.');
+  if (message.length > 5000) return invalid('message', 'Message is too long — use at most 5000 characters.');
+  if (phone && phone.length > 30) return invalid('phone', 'Phone is too long — use at most 30 characters.');
 
   const secret = readEnv('TURNSTILE_SECRET_KEY');
   if (!secret) {
@@ -150,7 +163,7 @@ export default async (req, context) => {
   const row = {
     name,
     email,
-    phone: clean(body?.phone, 50),
+    phone,
     subject,
     message,
   };
@@ -184,6 +197,22 @@ export default async (req, context) => {
     const errCode = typeof errBody?.code === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(errBody.code)
       ? errBody.code : 'unknown';
     console.error('contact-submit insert_failed', insertResponse.status, errCode);
+    if (errCode === '23514') {
+      // Check-violation: name the field from the constraint name only
+      // (never log/echo details, which contain the row). Specific
+      // message instead of a generic failure.
+      const text = `${errBody?.message || ''} ${errBody?.details || ''}`;
+      const byConstraint = [
+        [/name/, 'name', 'Name must be between 2 and 100 characters.'],
+        [/email/, 'email', 'Enter a valid email address of at most 254 characters.'],
+        [/phone/, 'phone', 'Phone is too long — use at most 30 characters.'],
+        [/subject/, 'subject', 'Subject is too long — use at most 200 characters.'],
+        [/message/, 'message', 'Message must be between 10 and 5000 characters.'],
+      ];
+      const hit = byConstraint.find(([re]) => re.test(text));
+      if (hit) return json({ ok: false, code: 'validation_failed', field: hit[1], error: hit[2] }, 400);
+      return json({ ok: false, code: 'validation_failed', error: 'One field does not meet its length limit — check name (2-100), subject (max 200) and message (10-5000).' }, 400);
+    }
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
   }
 
