@@ -153,7 +153,22 @@ const ContactPanel = ({ open, onClose }) => {
     setFields((current) => ({ ...current, turnstileToken: '' }));
     setCaptchaReset((count) => count + 1);
     if (openRef.current && sessionIdRef.current === submitSession) {
-      setErrorText(formatContactError(result.error, lang, t));
+      if (result.code === 'validation_failed' && result.field) {
+        const keyByField = {
+          name: fields.name.trim().length < 2 ? 'contact.form.errNameShort' : 'contact.form.errNameLong',
+          email: fields.email.trim().length > 254 ? 'contact.form.errEmailLong' : 'contact.form.errEmailInvalid',
+          subject: 'contact.form.errSubjectLong',
+          message: fields.message.trim().length < 10 ? 'contact.form.errMessageShort' : 'contact.form.errMessageLong',
+          phone: 'contact.form.errPhoneLong',
+        };
+        const key = keyByField[result.field];
+        if (key) {
+          setErrors((current) => ({ ...current, [result.field]: key }));
+          dialogRef.current?.querySelector(`[name="${result.field}"]`)?.focus();
+        } else setErrorText(formatContactError(result.error, lang, t));
+      } else {
+        setErrorText(formatContactError(result.error, lang, t));
+      }
     }
   };
 
@@ -177,7 +192,7 @@ const ContactPanel = ({ open, onClose }) => {
           <form onSubmit={onSubmit} noValidate>
             <label>
               {t('contact.form.name')}
-              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" maxLength={120} required aria-invalid={errors.name ? 'true' : 'false'} aria-describedby={errors.name ? `${titleId}-name-err` : undefined} />
+              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" maxLength={100} required aria-invalid={errors.name ? 'true' : 'false'} aria-describedby={errors.name ? `${titleId}-name-err` : undefined} />
               {errors.name && <span className="err" id={`${titleId}-name-err`} role="alert">{t(errors.name)}</span>}
             </label>
             <label>

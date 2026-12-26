@@ -108,9 +108,12 @@ export async function sendReply(messageId, subject, body) {
 }
 
 export async function saveInternalNote(id, note) {
+  if (note?.trim() && note.trim().length > 2000) {
+    return { success: false, error: 'Internal note is too long — use at most 2000 characters.' };
+  }
   const supabase = await getSupabase();
   const { data, error } = await supabase.from('contact_submissions')
-    .update({ internal_note: note?.trim() ? note.trim().slice(0, 2000) : null })
+    .update({ internal_note: note?.trim() ? note.trim() : null })
     .eq('id', id).select('id');
   if (error) return { success: false, error: error.message };
   if (!data?.length) return { success: false, error: 'Message not found.' };

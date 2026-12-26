@@ -42,7 +42,7 @@ test('contact-submit refuses to insert without the service role key', async () =
   const response = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' },
-    body: JSON.stringify({ name: 'A', email: 'a@example.com', subject: 'Hi', message: 'Hello' }),
+    body: JSON.stringify({ name: 'Ada', email: 'a@example.com', subject: 'Hi', message: 'Hello there, this is a test.' }),
   }), { ip: '203.0.113.1' });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).code, 'captcha_not_configured');
@@ -60,14 +60,14 @@ test('AUD-027/AUD-056: contact-submit enforces production localhost block, cross
     const localProd = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://localhost:5173' },
-      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'Hello' }),
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'Hello there, this is a test.' }),
     }), { ip: '203.0.113.2' });
     assert.equal(localProd.status, 403);
 
     const crossSite = await contactSubmit(new Request('https://moatazz.site/.netlify/functions/contact-submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://moatazz.site', 'sec-fetch-site': 'cross-site' },
-      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'Hello' }),
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', message: 'Hello there, this is a test.' }),
     }), { ip: '203.0.113.3' });
     assert.equal(crossSite.status, 403);
 
