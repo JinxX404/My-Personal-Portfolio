@@ -19,6 +19,7 @@ import { originalSourceAfterDerivativeError } from 'lib/imageVariants.mjs';
 import { SCREENSHOT_SLICES_MANIFEST } from 'lib/assetManifest.mjs';
 import { useAssetManifest } from 'lib/useAssetManifest';
 import ResponsiveImage from 'components/ResponsiveImage';
+import { projectPath } from 'lib/projectSlug.mjs';
 
 // Gallery screenshot: tall originals that have pre-sliced derivatives render
 // as stacked <picture> slices (AVIF/WebP, srcset + sizes, narrow file capped
@@ -321,6 +322,7 @@ const CaseStudyView = ({
   return (
     <div className="d-wrap">
       <PageMeta
+        canonicalPath={caseStudy.slugPath || undefined}
         page={caseStudy.metaTitle || title}
         description={caseStudy.metaDescription || caseStudy.description}
         image={caseStudy.shareImage || caseStudy.heroImage}
@@ -330,7 +332,7 @@ const CaseStudyView = ({
         jsonLd={projectJsonLd({
           name: caseStudy.metaTitle || title,
           description: caseStudy.metaDescription || caseStudy.description || '',
-          url: `${SITE_ORIGIN}${localizePath(`/projects/${caseStudy.id}`, lang)}`,
+          url: `${SITE_ORIGIN}${localizePath(caseStudy.slugPath || `/projects/${caseStudy.id}`, lang)}`,
           image: absoluteHttpsUrl(caseStudy.shareImage || caseStudy.heroImage, defaultShareImage(lang)),
           datePublished: caseStudy.publishedAt || '',
           dateCreated: caseStudy.createdAt || '',
@@ -439,7 +441,7 @@ const CaseStudyView = ({
             </Chapter>
           ))}
           {gallery.length > 0 && (
-            <Chapter id="gallery" num={String(chapters.length + 1).padStart(2, '0')} title={t('d.gallery')}>
+            <Chapter id="gallery" num={String(chapters.length + 1).padStart(2, '0')} title={`${t('d.gallery')} (${gallery.length})`}>
               <div className="d-gallery">
                 {gallery.map((image, index) => {
                   const alt = screenshotAlt(image, lang) || image.title || title;
@@ -474,13 +476,13 @@ const CaseStudyView = ({
       {(previous || next) && (
         <div className="d-pn">
           {previous ? (
-            <Link to={lp(`/projects/${previous.id}`)}>
+            <Link to={lp(projectPath(previous, neighbors))}>
               <small>{t('d.prev')}</small>
               <b><bdi>{projectTitle(previous, lang)}</bdi></b>
             </Link>
           ) : <span />}
           {next && (
-            <Link to={lp(`/projects/${next.id}`)}>
+            <Link to={lp(projectPath(next, neighbors))}>
               <small>{t('d.next')}</small>
               <b><bdi>{projectTitle(next, lang)}</bdi></b>
             </Link>
@@ -504,14 +506,15 @@ const CaseStudyView = ({
             style={{ maxWidth: '100%', maxHeight: '92vh', width: 'auto' }}
             onClick={(event) => event.stopPropagation()}
           />
-          {openCaption ? (
-            <p
-              style={{ margin: 0, maxWidth: '80vw', color: '#fff', fontSize: 14, lineHeight: 1.5, textAlign: 'center' }}
-              onClick={(event) => event.stopPropagation()}
-            >
-              {lang === 'ar' ? <BidiText text={openCaption} /> : openCaption}
-            </p>
-          ) : null}
+          <p
+            style={{ margin: 0, maxWidth: '80vw', color: '#fff', fontSize: 14, lineHeight: 1.5, textAlign: 'center' }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {openCaption ? (lang === 'ar' ? <BidiText text={openCaption} /> : openCaption) : null}
+            <span dir="ltr" style={{ display: 'block', opacity: 0.75, fontSize: 12.5, marginTop: openCaption ? 4 : 0 }}>
+              {openIndex + 1} / {gallery.length}
+            </span>
+          </p>
           <button
             type="button"
             aria-label={t('d.closeImage')}

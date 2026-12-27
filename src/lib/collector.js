@@ -1100,14 +1100,35 @@ export function dropPendingCollector() {
   return dropped;
 }
 
+/** Current visitor/session ids, for joining a server-verified lead
+ * row to this session's funnel. Empty unless the collector is active
+ * (identity is only created after the analytics gate passes) and the
+ * traffic is not internal/test (excluded browsers record nothing, so
+ * their lead must not join — or create — a funnel session). */
+export function analyticsIds() {
+  if (typeof window === 'undefined' || mode !== 'active' || internalTrafficNow()) return {};
+  try {
+    const id = getIdentity();
+    return { visitor_id: id.visitor_id, session_id: id.session_id };
+  } catch {
+    return {};
+  }
+}
+
 /**
- * Record a named custom event (generate_lead, cv_download, ...).
+ * Record a named custom event (form_start, contact_click, ...).
  * Queued pending before the gate passes, dropped while disabled or on
  * an excluded path. Context params are allowlisted here and again by
  * the track endpoint; numeric scroll_pct/engagement_ms are clamped.
  */
 export function collectCustomEvent(name, params = {}) {
   if (typeof window === 'undefined' || mode === 'disabled') return false;
+  // KPI events are server-verified only (contact-submit writes
+  // generate_lead after saving; /cv writes cv_download). The client
+  // copy would be forgeable and double-count the server row, so it
+  // never enters the own collector. GA still receives it via
+  // trackEvent in analytics.js.
+  if (name === 'generate_lead' || name === 'cv_download') return false;
   try {
     const pathname = window.location?.pathname || '/';
     if (isExcludedPathFn?.(pathname)) return false;

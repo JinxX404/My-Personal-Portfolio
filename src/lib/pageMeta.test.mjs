@@ -115,7 +115,7 @@ test('analytics stays off login and admin, including /ar', () => {
 test('page title', () => {
   assert.equal(formatPageTitle(null, { full_name: 'A', title: 'B' }), 'A | B');
   assert.equal(formatPageTitle('X', null, { name: 'N', role: 'R' }), 'X | N');
-  assert.equal(formatPageTitle(null, { full_name: 'Moataz Mohammed', title: 'Full Stack Developer' }), 'Moataz Mohammed | Full-Stack .NET Developer');
+  assert.equal(formatPageTitle(null, { full_name: 'Moataz Mohammed', title: 'Full Stack Developer' }), 'Moataz Mohammed Mohammed | Full-Stack .NET Developer');
 });
 
 test('person json-ld uses the profile role and the short intro, not the tagline', () => {
@@ -146,6 +146,9 @@ test('person json-ld omits optional facts when the CMS has no values', () => {
     leetcode: 'https://leetcode.com/u/JinxX404/',
     coding: 'https://www.leetcode.com/u/JinxX404/',
   })['@graph'][0];
+  // Short stored name expands to the triple name; short/full AR forms stay alternate.
+  assert.equal(withSocials.name, 'Moataz Mohammed Mohammed');
+  assert.deepEqual(withSocials.alternateName, ['Moataz Mohammed', 'معتز محمد محمد', 'معتز محمد']);
   assert.deepEqual(withSocials.sameAs, ['https://github.com/JinxX404']);
 });
 
@@ -168,7 +171,7 @@ test('project json-ld inlines the author and adds image, dates, keywords, breadc
   assert.equal(work['@type'], 'SoftwareSourceCode');
   assert.equal(work.codeRepository, 'https://github.com/example/shop');
   // No unresolved @id reference: the author is inline on the page.
-  assert.deepEqual(work.author, { '@type': 'Person', name: 'Moataz Mohammed', url: 'https://moatazz.site/' });
+  assert.deepEqual(work.author, { '@type': 'Person', name: 'Moataz Mohammed Mohammed', alternateName: ['Moataz Mohammed', 'معتز محمد محمد'], url: 'https://moatazz.site/' });
   assert.ok(!JSON.stringify(data).includes('#person'), 'no dangling Person reference');
   assert.equal(work.image, 'https://cdn.example.com/share.png');
   assert.equal(work.dateCreated, '2026-01-10T00:00:00Z');
@@ -265,12 +268,13 @@ test('personJsonLd localizes Arabic fields and reads dynamic alumniOf and knowsA
     },
   );
   const [person, site] = data['@graph'];
-  assert.equal(person.name, 'معتز محمد');
+  assert.equal(person.name, 'معتز محمد محمد', 'short Arabic name expands to the triple name');
   assert.equal(person.url, 'https://moatazz.site/ar');
   assert.equal(person.jobTitle, 'مطور ويب متكامل');
   assert.deepEqual(person.homeLocation, { '@type': 'Place', name: 'أسيوط، مصر' });
   assert.equal(person.description, 'مقدمة عربية');
   assert.ok(person.alternateName.includes('Moataz Mohammed'));
+  assert.ok(person.alternateName.includes('معتز محمد'));
   assert.deepEqual(person.knowsAbout, ['C#', 'SQL Server']);
   assert.deepEqual(person.alumniOf, [{ '@type': 'EducationalOrganization', name: 'Custom Institute' }]);
   assert.equal(site.url, 'https://moatazz.site/ar');

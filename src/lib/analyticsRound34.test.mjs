@@ -55,19 +55,17 @@ test('round3: spoofed event names and param wiring survive sanitisation correctl
     { event_type: 'custom', event_name: 'cv_download', path: '/',
       meta: { file_name: 'Moataz CV 2026.pdf', location: 'sidebar', language: 'ar', view_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' } },
   ]);
+  assert.equal(rows.length, 3, 'unknown custom name and client cv_download dropped by allowlist');
   assert.equal(rows[0].event_name, 'click');
   assert.equal(rows[1].event_name, 'click');
-  assert.equal(rows[2].event_name, 'custom');
-  assert.equal(rows[3].meta.project_id, '12345678-1234-5678-1234-567812345678', 'uuid not phone-stripped');
-  assert.equal(rows[3].meta.client_ts, 1700000000000);
-  assert.equal(rows[4].meta.file_name, 'Moataz CV 2026.pdf');
-  assert.equal(rows[4].meta.location, 'sidebar');
+  assert.equal(rows[2].meta.project_id, '12345678-1234-5678-1234-567812345678', 'uuid not phone-stripped');
+  assert.equal(rows[2].meta.client_ts, 1700000000000);
   const stats = aggregateEvents(rows.map((r) => ({ ...r, created_at: '2026-12-12T12:00:00Z', visitor_id: 'v', session_id: 's' })),
     { days: 1, now: new Date('2026-12-12T12:00:00Z') });
   assert.equal(stats.leads, 0, 'spoofed lead not counted');
   assert.equal(stats.engagementSamples, 0, 'spoofed engagement not sampled');
-  assert.equal(stats.cvDownloads, 1);
-  assert.deepEqual(stats.projectLinks, [{ label: 'demo · 12345678-1234-5678-1234-567812345678', count: 1 }]);
+  assert.equal(stats.cvDownloads, 0, 'client cv_download is not a KPI');
+  assert.deepEqual(stats.projectLinks, [{ label: 'demo', count: 1 }]);
 });
 
 // --- Ground truth ---------------------------------------------------------
@@ -127,9 +125,9 @@ function groundTruthPayloads() {
     engage('2026-12-11', 'C', 'C1', '/privacy', 'c-priv', 15000, 60),
     view('2026-12-11', 'C', 'C1', '/', { device: MOBILE, referrer: GOOGLE, meta: { view_id: 'c-home' } }),
     click('2026-12-11', 'C', 'C1', '/', { tag: 'a', text: 'CV', href: 'https://cdn.example.com/cv.pdf', section: 'contact' }, { device: MOBILE, referrer: GOOGLE }),
-    custom('2026-12-11', 'C', 'C1', '/', 'cv_download', { file_name: 'cv.pdf', location: 'contact', language: 'en' }, { device: MOBILE, referrer: GOOGLE }),
+    custom('2026-12-11', 'C', 'C1', '/cv', 'cv_download', { method: 'cv_link', location: 'contact', language: 'en' }, { device: MOBILE, referrer: GOOGLE }),
     click('2026-12-11', 'C', 'C1', '/', { tag: 'button', text: 'Send', href: '', section: 'main' }, { device: MOBILE, referrer: GOOGLE }),
-    custom('2026-12-11', 'C', 'C1', '/', 'generate_lead', { method: 'contact_form', language: 'en' }, { device: MOBILE, referrer: GOOGLE }),
+    custom('2026-12-11', 'C', 'C1', '/', 'generate_lead', { method: 'contact_form', language: 'en', verified: true }, { device: MOBILE, referrer: GOOGLE }),
     engage('2026-12-11', 'C', 'C1', '/', 'c-home', 8000, 40),
     // D day2: UTM arrival
     view('2026-12-11', 'D', 'D1', '/', {
@@ -160,7 +158,13 @@ function groundTruthPayloads() {
   const rows = [];
   for (const payload of payloads) {
     const { _day, ...event } = payload;
-    const [row] = sanitizeEvents([event], geoByVisitor[event.visitor_id]);
+    // Server-written KPI rows bypass the track endpoint in production
+    // (contact-submit / cv function insert directly), so they bypass
+    // its allowlist here too.
+    const serverRow = event.meta?.verified === true || event.meta?.method === 'cv_link';
+    const [row] = serverRow
+      ? [{ ...event, device: { ...(event.device || {}), ...geoByVisitor[event.visitor_id] } }]
+      : sanitizeEvents([event], geoByVisitor[event.visitor_id]);
     assert.ok(row, `payload survives sanitisation: ${event.event_name} ${event.path}`);
     // One server timestamp per day: ordering inside a day must come
     // from client_ts, exactly like one insert batch in production.
@@ -188,7 +192,7 @@ test('round4: ground-truth multi-visitor multi-day dataset aggregates exactly', 
   assert.equal(stats.engagedSessions, 4, 'GA-like engaged; CV-only session not engaged');
   assert.equal(stats.bounceRate, 50, '4 of 8 bounce (incl. CV-only session)');
   assert.equal(stats.newVisitors, 5);
-  assert.equal(stats.returningVisitors, 1, 'the /cv hash visitor has no new flag');
+  assert.equal(stats.returningVisitors, 0, 'page-view visitors all carry a new flag; /cv-only identity excluded');
 
   assert.deepEqual(stats.perDay, [
     { day: '2026-12-10', views: 7, clicks: 4, visitors: 3 },
@@ -239,7 +243,7 @@ test('round4: ground-truth multi-visitor multi-day dataset aggregates exactly', 
     { label: 'contact', count: 3 }, { label: 'sidebar', count: 1 },
   ]);
   assert.deepEqual(stats.socialNetworks, [{ label: 'github', count: 1 }]);
-  assert.deepEqual(stats.projectLinks, [{ label: 'demo · p1', count: 1 }]);
+  assert.deepEqual(stats.projectLinks, [{ label: 'demo', count: 1 }]);
   assert.equal(stats.eventNames.find((e) => e.label === 'page_engagement').count, 12);
   assert.equal(stats.recent.length, 40);
   assert.equal(stats.recent[0].path, '/ar', 'newest first by client time within the day batch');
@@ -295,7 +299,7 @@ test('round4: hostile payloads to sanitizeEvents', () => {
     { event_type: 'page_view', path: null },
     { event_type: 'click', path: '/', element: { href: 'javascript:alert(1)', text: 'call +20 100 123 4567 now' } },
     { event_type: 'click', path: '/', element: { href: 'data:text/html,<script>1</script>', text: 'x'.repeat(5000) } },
-    { event_type: 'custom', event_name: 'generate_lead', path: '/',
+    { event_type: 'custom', event_name: 'page_engagement', path: '/',
       meta: { method: 'a@b.com', engagement_ms: 1e15, scroll_pct: -5, client_ts: 1e18, project_id: '../../etc/passwd' },
       utm: { utm_source: 'x'.repeat(500), utm_medium: { nested: 1 } },
       device: { type: 'mobile', screen: '390', country: 'EGY', city: 'Cairo<script>' } },
@@ -343,10 +347,11 @@ test('round4: track handler method/origin/body fuzz', async () => {
     assert.equal((await post('x'.repeat(70 * 1024))).status, 413, 'oversize body rejected');
     assert.equal((await post([{ event_type: 'page_view', path: '/' }])).status, 204);
     assert.equal(inserts.length, 1);
-    assert.equal(inserts[0][0].path, '/');
+    assert.equal(inserts[0].rows[0].path, '/', 'capped-insert RPC body');
+    assert.ok(inserts[0].daily_cap > 0, 'global daily cap sent');
     const big = Array.from({ length: 50 }, () => ({ event_type: 'click', path: '/' }));
     await post(big);
-    assert.equal(inserts[1].length, 20, 'batch capped at 20');
+    assert.equal(inserts[1].rows.length, 20, 'batch capped at 20');
   } finally {
     if (previousNetlify === undefined) delete globalThis.Netlify; else globalThis.Netlify = previousNetlify;
     globalThis.fetch = previousFetch;
@@ -585,7 +590,7 @@ test('source classification: AI vs search vs social vs referral vs direct', asyn
     { created_at: '2026-12-12T10:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/',
       visitor_id: 'v1', session_id: 's1', referrer: 'https://chatgpt.com/', utm: {}, meta: {}, device: {}, element: {} },
     { created_at: '2026-12-12T10:01:00Z', event_type: 'custom', event_name: 'generate_lead', path: '/',
-      visitor_id: 'v1', session_id: 's1', referrer: 'https://chatgpt.com/', utm: {}, meta: {}, device: {}, element: {} },
+      visitor_id: 'v1', session_id: 's1', referrer: 'https://chatgpt.com/', utm: {}, meta: { verified: true }, device: {}, element: {} },
     { created_at: '2026-12-12T11:00:00Z', event_type: 'page_view', event_name: 'page_view', path: '/',
       visitor_id: 'v2', session_id: 's2', referrer: 'https://www.google.com/', utm: {}, meta: {}, device: {}, element: {} },
   ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });

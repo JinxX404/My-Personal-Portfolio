@@ -9,6 +9,7 @@ import ResponsiveImage from 'components/ResponsiveImage';
 import { variantUrlFor } from 'lib/imageVariants.mjs';
 import { IMAGE_VARIANTS_MANIFEST } from 'lib/assetManifest.mjs';
 import { useAssetManifest } from 'lib/useAssetManifest';
+import { projectPath } from 'lib/projectSlug.mjs';
 import { partitionWork, projectMetaLine, projectTitle, projectYear } from 'lib/styleD.mjs';
 import BidiText from './BidiText';
 
@@ -48,7 +49,7 @@ const WorkBlock = ({ num = '01' }) => {
           const meta = projectMetaLine(project, lang);
           const summary = pick(project, 'description', lang);
           return (
-            <Link key={project.id} to={lp(`/projects/${project.id}`)} data-img={variantUrlFor(coverForProject(project), variantManifest, 880) || coverForProject(project)}>
+            <Link key={project.id} to={lp(projectPath(project, cards))} data-img={variantUrlFor(coverForProject(project), variantManifest, 880) || coverForProject(project)}>
               <span className="n">{String(index + 1).padStart(2, '0')}</span>
               <h3><bdi>{title}</bdi></h3>
               <div className="m">
@@ -82,7 +83,7 @@ const WorkBlock = ({ num = '01' }) => {
                 <Link
                   key={project.id}
                   className={index < list.length ? 'sel' : undefined}
-                  to={lp(`/projects/${project.id}`)}
+                  to={lp(projectPath(project, cards))}
                 >
                   <ResponsiveImage src={coverForProject(project)} alt="" sizes="(max-width: 900px) 78vw, 300px" loading="lazy" width="640" height="400" />
                   <h3><bdi>{title}</bdi><span className="mono">{projectYear(project)}</span></h3>

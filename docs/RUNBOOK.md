@@ -29,7 +29,7 @@ npm run backup:export -- --no-upload
 
 The first command lists the intended tables. The second writes a timestamped JSON file under `backups/`. To also upload a copy, omit `--no-upload` after checking that the `backups` bucket is private. Keep an encrypted copy outside the project. Verify row counts and resolve any missing tables or upload errors before relying on the export.
 
-The export contains personal data. Never commit it. Back up Storage files, secrets and Auth configuration separately. Plan for Auth account recovery and map admin IDs before restoring dependent records. Rehearse the restore in an isolated project. Ordinary API inserts can replace IDs and timestamps through triggers, breaking reply links. Verify those links, historical timestamps, admin access, content visibility and file URLs before switching traffic.
+The export contains personal data. Never commit it. Back up Storage files, secrets and Auth configuration separately; this repo's migrations (001–033) rebuild the schema. Plan for Auth account recovery and map admin IDs before restoring dependent records. Rehearse the restore in an isolated project. Ordinary API inserts can replace IDs and timestamps through triggers, breaking reply links. Verify those links, historical timestamps, admin access, content visibility and file URLs before switching traffic.
 
 ## Uptime
 

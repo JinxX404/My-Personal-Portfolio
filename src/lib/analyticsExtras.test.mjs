@@ -58,7 +58,7 @@ function fixture() {
     custom('form_field_interaction', { session_id: 's3', visitor_id: 'v3', meta: { field: 'name' } }),
     custom('form_field_interaction', { session_id: 's3', visitor_id: 'v3', meta: { field: 'message' } }),
     custom('form_submit_attempt', { session_id: 's3', visitor_id: 'v3' }),
-    custom('generate_lead', { session_id: 's3', visitor_id: 'v3', meta: { method: 'contact_form' } }),
+    custom('generate_lead', { session_id: 's3', visitor_id: 'v3', meta: { method: 'contact_form', verified: true } }),
     // Session 4: ChatGPT -> form started, validation failed, no send
     row({ session_id: 's4', visitor_id: 'v4', referrer: 'https://chatgpt.com/' }),
     custom('form_start', { session_id: 's4', visitor_id: 'v4', meta: { field: 'email' } }),
@@ -118,7 +118,7 @@ test('contact funnel counts distinct sessions per step (#104)', () => {
 test('funnel is honest before form_start shipped (#104)', () => {
   seq = 0;
   const stats = aggregateEvents([
-    custom('generate_lead', { session_id: 'old', visitor_id: 'v9' }),
+    custom('generate_lead', { session_id: 'old', visitor_id: 'v9', meta: { verified: true } }),
   ], { days: 7, now: NOW });
   assert.equal(stats.contactFunnel.tracked, false);
   assert.equal(stats.contactFunnel.steps[2].sessions, 1);

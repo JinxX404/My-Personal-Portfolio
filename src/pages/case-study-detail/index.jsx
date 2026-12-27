@@ -6,6 +6,7 @@ import { coverForProject, projectShareImage } from "lib/projectMedia";
 import { projectDuration } from "lib/styleD.mjs";
 import { useI18n } from "i18n/I18nContext";
 import { localizeProject, pick } from "i18n/content.mjs";
+import { findProjectBySlugOrId, isProjectUuid, projectPath } from "lib/projectSlug.mjs";
 
 // Shape a project record for the detail page, in the page language (Arabic
 // fields on /ar where filled in, English otherwise).
@@ -15,6 +16,7 @@ const toCaseStudy = (raw, lang) => {
   const role = englishRole ? String(pick(raw, "role", lang) || englishRole).trim() : "";
   return {
     id: project.id,
+    slugPath: projectPath(raw, undefined),
     title: project.title || "",
     subtitle:
       project.tagline ||
@@ -64,7 +66,7 @@ const CaseStudyDetail = () => {
   // Start from the project the app already holds (list cache), so opening a
   // project shows it at once; the fresh copy below replaces it quietly.
   const knownProject = useMemo(
-    () => (projects || []).find((project) => project?.id === id) || null,
+    () => findProjectBySlugOrId(projects || [], id),
     [projects, id]
   );
   const [rawProject, setRawProject] = useState(() => knownProject);
@@ -74,6 +76,19 @@ const CaseStudyDetail = () => {
 
   const knownProjectRef = useRef(knownProject);
   knownProjectRef.current = knownProject;
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+
+  // UUID (or stale-slug) URL -> canonical slug URL, replace so Back
+  // does not bounce through the duplicate.
+  useLayoutEffect(() => {
+    if (!rawProject?.id) return;
+    const canonical = projectPath(rawProject, projectsRef.current || []);
+    if (id && id.toLowerCase() !== canonical.split('/').pop()) {
+      navigate(lp(canonical), { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawProject?.id, id]);
 
   // Load the fresh project from Supabase. When a cached copy is already on
   // screen this happens quietly: no skeleton, and a failed refresh keeps it.
@@ -98,6 +113,17 @@ const CaseStudyDetail = () => {
       }
 
       try {
+        // Slug URLs resolve against the public list (no slug column);
+        // UUID URLs keep working and canonicalise to the slug below.
+        const fromList = findProjectBySlugOrId(projectsRef.current || [], id);
+        if (fromList) {
+          if (!cancelled) { setRawProject(fromList); setLoadError(null); setIsLoading(false); }
+          return;
+        }
+        if (!isProjectUuid(id)) {
+          if (!cancelled) { setRawProject(null); setLoadError(null); setIsLoading(false); }
+          return;
+        }
         const result = await getProjectById(id);
         if (cancelled) return;
 
@@ -131,8 +157,8 @@ const CaseStudyDetail = () => {
   }, [id, getProjectById, navigate, reloadKey]);
 
   const caseStudy = useMemo(
-    () => (rawProject ? toCaseStudy(rawProject, lang) : null),
-    [rawProject, lang]
+    () => (rawProject ? { ...toCaseStudy(rawProject, lang), slugPath: projectPath(rawProject, projects || []) } : null),
+    [rawProject, lang, projects]
   );
 
   return (

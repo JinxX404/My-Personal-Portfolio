@@ -111,7 +111,7 @@ test('sanitize: server geo lands in device and overrides client geo', () => {
 
 test('sanitize: scroll_pct / engagement_ms caps, numeric typing', () => {
   const rows = sanitizeEvents([{
-    event_type: 'custom', event_name: 'engagement', path: '/',
+    event_type: 'custom', event_name: 'page_engagement', path: '/',
     meta: { scroll_pct: 87.6, engagement_ms: 245_000, is_new_visitor: true, method: 'x' },
     device: { screen: 1e9, type: 123 },
   }]);
@@ -121,12 +121,12 @@ test('sanitize: scroll_pct / engagement_ms caps, numeric typing', () => {
   assert.equal(rows[0].device.screen, 10000);
   assert.equal(rows[0].device.type, undefined); // non-enum device type dropped
   const capped = sanitizeEvents([{
-    event_type: 'custom', path: '/',
+    event_type: 'custom', event_name: 'page_engagement', path: '/',
     meta: { scroll_pct: 250, engagement_ms: 99_000_000, is_new_visitor: 7 },
   }]);
   assert.deepEqual(capped[0].meta, { scroll_pct: 100, engagement_ms: 3_600_000, is_new_visitor: 1 });
   const negative = sanitizeEvents([{
-    event_type: 'custom', path: '/', meta: { scroll_pct: -5, engagement_ms: 'lots' },
+    event_type: 'custom', event_name: 'scroll_depth', path: '/', meta: { scroll_pct: -5, engagement_ms: 'lots' },
   }]);
   assert.deepEqual(negative[0].meta, { scroll_pct: 0 });
 });

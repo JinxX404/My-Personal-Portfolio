@@ -3,6 +3,7 @@
 // admin-only rag-reindex Netlify function (keys from Netlify env) and by
 // scripts/rag-ingest.mjs (keys from shell env). fetch is injectable.
 import { chunkText } from './rag.mjs';
+import { projectPath } from '../../src/lib/projectSlug.mjs';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 const pick = (row, en, ar, lang) => (lang === 'ar' ? row[ar] || row[en] : row[en]) || '';
@@ -85,6 +86,7 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     const text = [
       `${lang === 'ar' ? 'مشروع' : 'Project'}: ${title}`,
       pick(p, 'description', 'description_ar', lang),
+      pick(p, 'long_description', 'long_description_ar', lang),
       pick(p, 'meta_description', 'meta_description_ar', lang),
       p.category ? `Category: ${p.category}` : '',
       p.project_type ? `Type: ${p.project_type}` : '',
@@ -97,7 +99,7 @@ export async function collectChunks({ fetchImpl = fetch, supabaseUrl, serviceKey
     ].filter(Boolean).join('. ');
     chunkText(text).forEach((content, i) => chunks.push({
       source: 'project', source_id: `${p.id}${i ? `#${i}` : ''}`, title,
-      url: `${lang === 'ar' ? '/ar' : ''}/projects/${p.id}`, lang, content }));
+      url: `${lang === 'ar' ? '/ar' : ''}${projectPath(p, projects)}`, lang, content }));
   }
   for (const lang of ['en', 'ar']) {
     const titles = projects.map((p) => pick(p, 'title', 'title_ar', lang) || p.title).filter(Boolean);

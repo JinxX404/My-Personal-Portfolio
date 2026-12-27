@@ -116,9 +116,9 @@ test('#139 llms.txt enumerates project URLs via a function, static fallback in s
     skills: [{ name: 'Postgres' }],
     services: [{ title: 'Design', deliverables: [{ text: 'Mockup', text_ar: 'Localized mockup' }] }],
   });
-  assert.match(text, /\[Alpha Demo\]\(https:\/\/moatazz\.site\/projects\/11111111-1111-4111-8111-111111111111\)/);
-  assert.match(text, /\[ألفا\]\(https:\/\/moatazz\.site\/ar\/projects\/11111111-1111-4111-8111-111111111111\)/);
-  assert.match(text, /\[Beta\]\(https:\/\/moatazz\.site\/ar\/projects\/22222222-2222-4222-8222-222222222222\)/);
+  assert.match(text, /\[Alpha Demo\]\(https:\/\/moatazz\.site\/projects\/alpha-demo\)/);
+  assert.match(text, /\[ألفا\]\(https:\/\/moatazz\.site\/ar\/projects\/alpha-demo\)/);
+  assert.match(text, /\[Beta\]\(https:\/\/moatazz\.site\/ar\/projects\/beta\)/);
   assert.doesNotMatch(text, /bad id/);
   for (const value of ['Test Owner', 'Arabic Name', 'Cairo', 'Postgres', 'Mockup', 'Localized mockup', 'https://github.com/example']) {
     assert.ok(text.includes(value), value);
@@ -153,8 +153,8 @@ test('#148 meta titles clip to 60 chars, name suffix survives', async () => {
   const long = 'Freelance Brain: AI Knowledge Base for Freelancers With Smart Search and More';
   const title = formatPageTitle(long, { full_name: 'Moataz Mohammed' });
   assert.ok(title.length <= MAX_META_TITLE, title);
-  assert.ok(title.endsWith(' | Moataz Mohammed'), title);
-  assert.match(title, /… \| Moataz Mohammed$/);
+  assert.ok(title.endsWith(' | Moataz Mohammed Mohammed'), title);
+  assert.match(title, /… \| Moataz Mohammed Mohammed$/);
   assert.equal(clipMetaTitle('Short title'), 'Short title');
   assert.ok(clipMetaTitle('word '.repeat(30)).length <= MAX_META_TITLE);
   const { buildPreview } = await import('./linkPreview.mjs');

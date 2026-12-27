@@ -5,7 +5,7 @@
 .a-site {
   --bg: #EDEBE5;
   --ink: #141414;
-  --mute: #5F5D58;
+  --mute: #54524D;
   --line: #CFCCC4;
   --acc: #E4471B;
   --acc-text: #BE3510; /* AA small text on --bg; see style-d.css */
@@ -22,7 +22,7 @@
 html.dark .a-site {
   --bg: #0F0F0E;
   --ink: #ECEAE3;
-  --mute: #9A978F;
+  --mute: #A8A59C;
   --line: #2A2926;
   --acc: #FF6A3D;
   --acc-text: #FF6A3D;

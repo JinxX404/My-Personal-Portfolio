@@ -9,6 +9,7 @@ const PrivacyPage = () => {
   const sections = [
     ['privacy.contactHeading', 'privacy.contact'],
     ['privacy.analyticsHeading', 'privacy.analytics'],
+    ['privacy.retentionHeading', 'privacy.retention'],
     ['privacy.errorsHeading', 'privacy.errors'],
     ['privacy.assistantHeading', 'privacy.assistant'],
     ['privacy.hostingHeading', 'privacy.hosting'],

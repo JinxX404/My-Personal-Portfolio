@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { decodeHashId } from "../lib/safeStorage.mjs";
 
@@ -10,9 +10,15 @@ import { decodeHashId } from "../lib/safeStorage.mjs";
 // once it exists in the DOM (including after lazy-loaded routes mount).
 const ScrollToTop = () => {
   const { pathname, hash, key } = useLocation();
+  const previousPathRef = useRef(pathname);
 
   useLayoutEffect(() => {
-    if (!hash) {
+    const previousPath = previousPathRef.current;
+    previousPathRef.current = pathname;
+    const isProject = (path) => /^\/(ar\/)?projects\/[^/]+\/?$/.test(path);
+    // Prev/next project from the page foot: a leftover TOC hash
+    // (#gallery) must not land the new project mid-page.
+    if (!hash || (isProject(previousPath) && isProject(pathname) && previousPath !== pathname)) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       return undefined;
     }

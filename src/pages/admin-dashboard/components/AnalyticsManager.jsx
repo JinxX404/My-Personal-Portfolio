@@ -4,6 +4,7 @@ import { getSupabase, isSupabaseConfigured } from 'lib/supabase';
 import { aggregateEvents, cairoDayStartMs, projectPathLabel, scrubProjectIds } from 'lib/analyticsAggregate.mjs';
 import { analyticsCsvFilename, buildAnalyticsCsv } from 'lib/analyticsCsv.mjs';
 import { fetchPagedRows } from 'lib/analyticsPaging.mjs';
+import { projectSlug } from 'lib/projectSlug.mjs';
 
 // Admin analytics (issue #91): phase 1 is everything the own collector
 // recorded — visits, views, every click, sources, devices — aggregated
@@ -873,7 +874,15 @@ const AnalyticsManager = () => {
               if (!page.data || page.data.length < 1000) break;
             }
             if (!titlesError) {
-              return new Map(rows.map((p) => [p.id, p.title || p.title_ar || '']));
+              // Keyed by id AND slug: stored paths use slugs now,
+              // older rows carry UUIDs; both must label as the title.
+              const map = new Map();
+              for (const p of rows) {
+                const title = p.title || p.title_ar || '';
+                map.set(p.id, title);
+                map.set(projectSlug(p, rows), title);
+              }
+              return map;
             }
           } catch { /* retry below */ }
           if (attempt < 2) await new Promise((resolve) => { setTimeout(resolve, 400 * (attempt + 1)); });

@@ -67,9 +67,11 @@ test('rag invalid cap env still enforces default ceiling (no silent disable)', a
     VITE_SUPABASE_URL: 'https://x.supabase.co', RAG_DAILY_QUESTION_CAP: 'abc',
   }[k] || '');
   let embedCalls = 0;
-  const fetchImpl = async (url) => {
-    if (url.includes('rag_questions?select=id')) {
-      return new Response('[]', { status: 200, headers: { 'content-range': '0-0/500' } });
+  let reserveBody = null;
+  const fetchImpl = async (url, opts) => {
+    if (url.includes('reserve_rag_question')) {
+      reserveBody = JSON.parse(opts.body);
+      return Response.json(null); // default ceiling reached
     }
     if (url.includes('embedContent')) embedCalls++;
     return Response.json({}, { status: 201 });
@@ -80,6 +82,7 @@ test('rag invalid cap env still enforces default ceiling (no silent disable)', a
   });
   const res = await createHandler({ fetchImpl, env })(req, { ip: '5.5.5.5' });
   assert.equal((await res.json()).stage, 'daily-cap');
+  assert.equal(reserveBody.daily_cap, 500, 'invalid cap env falls back to the default ceiling');
   assert.equal(embedCalls, 0);
 });
 
@@ -255,7 +258,7 @@ test('AUD-056/AUD-030: alertConfig comma-only rejected, keepalive text() error s
     now: () => clock,
     sleep: async () => { clock += 5000; },
     fetchImpl: async (url) => {
-      if (url.includes('rag_questions?select=id')) return new Response('[]', { status: 200, headers: { 'content-range': '0-0/1' } });
+      if (url.includes('reserve_rag_question')) return Response.json(1);
       if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
       if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
       if (url.includes('generateContent')) {

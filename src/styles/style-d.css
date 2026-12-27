@@ -12,7 +12,7 @@ html:has(.d-site) {
 :root {
   --bg: #EDEBE5;
   --ink: #141414;
-  --mute: #5F5D58;
+  --mute: #54524D;
   --line: #CFCCC4;
   --acc: #E4471B;
   /* Small text in accent colour: --acc is 3.38:1 on --bg (AA needs 4.5:1);
@@ -24,7 +24,7 @@ html:has(.d-site) {
 html.dark {
   --bg: #0F0F0E;
   --ink: #ECEAE3;
-  --mute: #9A978F;
+  --mute: #A8A59C;
   --line: #2A2926;
   --acc: #FF6A3D;
   --acc-text: #FF6A3D;
@@ -491,7 +491,7 @@ html[lang="ar"] .d-filter button { font-family: Alexandria, sans-serif; text-tra
 .d-filter button.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .d-filter button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .d-filter button span { color: var(--mute); }
-.d-filter button.on span { color: var(--bg); opacity: .75; }
+.d-filter button.on span { color: var(--bg); opacity: .88; }
 
 .d-follow {
   position: fixed;

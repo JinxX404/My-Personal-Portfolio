@@ -444,8 +444,8 @@ test('missing project uuids are 404 and a failed lookup stays 200', () => {
   assert.equal(htmlStatus({ pathname: `/projects/${id}`, projectExists: null }), 200);
   assert.equal(htmlStatus({ pathname: '/missing', projectExists: null }), 404);
   assert.equal(htmlStatus({ pathname: '/projects', projectExists: null }), 200);
-  assert.equal(htmlStatus({ pathname: '/projects/not-a-real-id' }), 404);
-  assert.equal(htmlStatus({ pathname: '/ar/projects/not-a-real-id' }), 404);
+  assert.equal(htmlStatus({ pathname: '/projects/not-a-real-slug', projectExists: false }), 404);
+  assert.equal(htmlStatus({ pathname: '/ar/projects/not-a-real-slug', projectExists: false }), 404);
 });
 
 test('arabic parity ignores English titles, clients, tech names, and education names', () => {
@@ -635,6 +635,7 @@ test('contactPayload gives specific per-field length errors (DB-aligned)', () =>
   assert.equal(contactPayload({ ...base, phone: '1'.repeat(31) }).errors.phone, 'contact.form.errPhoneLong');
   assert.equal(contactPayload({ name: 'Al', email: 'ada@example.com', message: 'm'.repeat(10) }).ok, true);
   assert.equal(contactPayload({ ...base, message: 'm'.repeat(5000) }).ok, true);
+  assert.equal(contactPayload({ name: 'x'.repeat(101), email: 'ada@example.com', subject: 's'.repeat(201), message: 'm'.repeat(5001) }).ok, false, 'over-long input is an error, never truncated');
 });
 
 test('canonicalPath collapses duplicate-slash and sitemap variants only', () => {

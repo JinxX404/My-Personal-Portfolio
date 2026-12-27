@@ -28,12 +28,16 @@ test('R1 fuzz: randomized rows match independent recomputation', () => {
       };
     });
     const a = aggregateEvents(rows, { days: 7, now: new Date('2026-12-12T12:00:00Z') });
-    assert.equal(a.visitors, new Set(rows.map((r) => r.visitor_id).filter(Boolean)).size);
+    // Client-asserted KPI rows are excluded from every aggregate.
+    const counted = rows.filter((r) => !(r.event_type === 'custom'
+      && ['cv_download', 'generate_lead'].includes(r.event_name)));
+    assert.equal(a.visitors, new Set(counted.map((r) => r.visitor_id).filter(Boolean)).size);
     assert.equal(a.pageViews, rows.filter((r) => r.event_type === 'page_view').length);
     assert.equal(a.langSplit.en + a.langSplit.ar + a.langSplit.other, a.pageViews);
-    assert.equal(a.newVisitors + a.returningVisitors, a.visitors);
+    assert.equal(a.newVisitors + a.returningVisitors,
+      new Set(rows.filter((r) => r.event_type === 'page_view').map((r) => r.visitor_id).filter(Boolean)).size);
     assert.equal(a.hourlyViews.reduce((s, h) => s + h.count, 0), a.pageViews);
-    assert.equal(a.eventNames.reduce((s, c) => s + c.count, 0), rows.length);
+    assert.equal(a.eventNames.reduce((s, c) => s + c.count, 0), counted.length);
     assert.ok(a.scrollDepth.every((s, i) => i === 0 || s.count <= a.scrollDepth[i - 1].count));
   }
 });
