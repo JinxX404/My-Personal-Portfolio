@@ -15,7 +15,7 @@ const migrationsDir = fileURLToPath(new URL('../../supabase/migrations/', import
 
 test('#142/#146 static replay of all migrations is clean and end state is sane', () => {
   const files = loadMigrations(migrationsDir);
-  assert.ok(files.length >= 31, `expected at least 31 migrations, got ${files.length}`);
+  assert.ok(files.length >= 33, `expected at least 33 migrations, got ${files.length}`);
   assert.match(files[files.length - 1].name, /^\d{3}_/);
   const result = replayMigrations(files);
   assert.deepEqual(result.errors, []);

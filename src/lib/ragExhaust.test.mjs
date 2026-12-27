@@ -25,7 +25,7 @@ function mock({ chunks = [chunk()], coreChunks = DEFAULT_CORE_CHUNKS, answer = '
       ? Response.json(coreChunks) : Response.json({}, { status: ragChunksStatus });
     if (url.includes('generateContent')) return genStatus === 200
       ? Response.json({ candidates: [{ content: { parts: [{ text: answer }] } }] }) : Response.json({}, { status: genStatus });
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
 }
 let ipN = 10; const ip = () => ({ ip: `10.0.0.${ipN++}` });
@@ -107,9 +107,10 @@ test('handler EN happy: grounded, citations, lang filter, log redacted', async (
   const d = await res.json();
   assert.equal(res.status, 200); assert.equal(d.answered, true);
   assert.equal(calls.find((c) => c.url.includes('match')).body.match_lang, 'en');
-  const log = calls.find((c) => c.url.includes('rag_questions') && c.body?.question);
-  assert.match(log.body.question, /\[email\]/); assert.ok(!log.body.question.includes('a@b.com'));
-  assert.equal(log.body.answered, true);
+  const log = calls.find((c) => c.url.includes('reserve_rag_question'));
+  assert.match(log.body.question_text, /\[email\]/); assert.ok(!log.body.question_text.includes('a@b.com'));
+  const finish = calls.find((c) => c.url.includes('rag_questions?id=eq.'));
+  assert.equal(finish.body.answered, true);
   assert.ok(calls.every((c) => !JSON.stringify(c.body || {}).includes('"g"') || c.url.includes('googleapis')));
 });
 test('handler AR happy: arabic question auto-detect, match_lang ar', async () => {
@@ -140,7 +141,7 @@ test('handler refusal: empty + below-threshold + malformed rows, no generate cal
     assert.equal(d.answered, false); assert.deepEqual(d.citations, []);
     assert.ok(!calls.some((c) => c.url.includes('generateContent')));
     assert.ok(!calls.some((c) => c.url.includes('/rest/v1/rag_chunks') && !c.url.includes('select=updated_at')));
-    const log = calls.find((c) => c.url.includes('rag_questions') && c.body?.question);
+    const log = calls.find((c) => c.url.includes('rag_questions?id=eq.'));
     assert.equal(log.body.answered, false);
     assert.equal(log.body.top_similarity, null);
   }
@@ -186,7 +187,7 @@ test('handler generate falls back when primary model 404s (model retirement)', a
     if (url.includes('match_rag_chunks')) return Response.json([chunk()]);
     if (url.includes('gemini-3.5-flash-lite')) return Response.json({ error: { message: 'no longer available' } }, { status: 404 });
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'Fallback answer [1].' }] } }] });
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), ip());
   const body = await res.json();

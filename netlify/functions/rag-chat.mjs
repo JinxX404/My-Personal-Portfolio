@@ -6,10 +6,14 @@
 // (global daily ceiling, default 500, 0 disables).
 // Abuse layers (no Turnstile friction for visitors): application/json
 // only, Origin/Sec-Fetch-Site allowlist (same pattern as contact-submit
-// and track), 10/min/IP, answer cache, and the global daily cap counted
-// from rag_questions so distributed callers cannot drain the free
-// Gemini quota. Direct scripted callers can forge Origin; the cap is
-// the hard ceiling for them.
+// and track), 10/min/IP, answer cache, and the global daily cap.
+// The cap is a reservation, not a count-then-log race: the
+// reserve_rag_question RPC (migration 033) counts today's rows and
+// inserts this question under an advisory lock BEFORE any Gemini
+// call, and fails closed — if the reservation cannot be made (cap
+// reached, RPC missing, DB down) no quota is spent. Cached answers
+// bypass it (they cost nothing). Deploy order: apply migration 033
+// before/with this code or every uncached question answers busy.
 import { readJson } from '../lib/readJson.mjs';
 import { readEnv } from './ga-history.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
@@ -144,34 +148,58 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
       if (hit && now() - hit.at < 1800000) return json(200, hit.body);
       if (hit) answerCache.delete(cacheKey);
     }
-    // Global daily cap: per-IP limits multiply across IPs/instances, so
-    // count today's logged questions (UTC day) as the hard ceiling.
-    // Cached answers above bypass it (they cost no quota). Count-query
-    // failure fails open: availability over a cap that only matters
-    // under sustained abuse, and per-IP limits still apply.
+    // Reserve one daily-cap slot atomically (see header). The reserved
+    // row is the question log; finish() stamps answered/top_similarity
+    // on it, so failures are logged too instead of vanishing.
+    // parseDailyCap: unset = 500, "0" = unlimited (still reserves/logs),
+    // invalid = fall back to 500, never silently disable the ceiling.
     const { cap: dailyCap, invalid: capInvalid } = parseDailyCap(env('RAG_DAILY_QUESTION_CAP'));
     if (capInvalid && !capWarned) {
       capWarned = true;
       console.error('rag-chat invalid RAG_DAILY_QUESTION_CAP, falling back to default cap 500');
     }
-    if (dailyCap > 0 && remainingMs() >= 400) {
-      try {
-        const dayStart = new Date(now()); dayStart.setUTCHours(0, 0, 0, 0);
-        const cr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_questions?select=id&created_at=gte.${dayStart.toISOString()}&limit=1`, {
-          headers: { ...svc, Prefer: 'count=exact' }, signal: timeoutFor(1500),
-        });
-        const total = Number.parseInt((cr.headers.get('content-range') || '').split('/')[1], 10);
-        if (!cr.ok || !Number.isFinite(total)) {
-          // Fail open (availability), but never silently.
-          console.warn('rag-chat daily-cap count failed', cr.status);
-        } else if (total >= dailyCap) {
-          console.warn('rag-chat daily-cap reached', dailyCap);
-          return json(200, { answer: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية أو كلّم معتز واتساب.' : 'Assistant is busy right now. Try again shortly or WhatsApp Moataz.', citations: [], answered: false, stage: 'daily-cap' });
-        }
-      } catch (err) {
-        console.warn('rag-chat daily-cap count failed', err?.name || 'error');
+    const busy = (stage) => json(200, {
+      answer: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية أو كلّم معتز واتساب.' : 'Assistant is busy right now. Try again shortly or WhatsApp Moataz.',
+      citations: [], answered: false, stage,
+    });
+    let reservationId = null;
+    try {
+      const rr = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/reserve_rag_question`, {
+        method: 'POST', headers: svc,
+        body: JSON.stringify({
+          question_text: redactPii(question), question_lang: lang,
+          daily_cap: dailyCap,
+        }),
+        signal: timeoutFor(5000),
+      });
+      if (!rr.ok) {
+        console.error(`rag-chat reservation failed HTTP ${rr.status} (migration 033 applied?)`);
+        return busy('reservation-failed');
       }
+      const reserved = await rr.json().catch(() => undefined);
+      if (reserved === null) return busy('daily-cap');
+      if (typeof reserved !== 'number' && typeof reserved !== 'string') {
+        console.error('rag-chat reservation returned no id');
+        return busy('reservation-failed');
+      }
+      reservationId = reserved;
+    } catch (error) {
+      console.error(`rag-chat reservation failed (${error?.name || 'Error'})`);
+      return busy('reservation-failed');
     }
+    const finish = async (answered, similarity = null) => {
+      if (remainingMs() < 250) return;
+      try {
+        const ur = await fetchImpl(`${supabaseUrl}/rest/v1/rag_questions?id=eq.${encodeURIComponent(reservationId)}`, {
+          method: 'PATCH', headers: svc,
+          body: JSON.stringify({ answered, top_similarity: similarity }),
+          signal: timeoutFor(1000),
+        });
+        if (!ur.ok) console.error(`rag-chat log update failed HTTP ${ur.status}`);
+      } catch (error) {
+        console.error(`rag-chat log update failed (${error?.name || 'Error'})`);
+      }
+    };
     const embedModel = env('GEMINI_EMBED_MODEL') || 'gemini-embedding-001';
     // gemini-2.5-flash is closed to new projects (404 "no longer available
     // to new users", Dec 2026); default to its replacement, fall back once.
@@ -223,37 +251,35 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
               }
               chunks = chunks.slice(0, 10);
             }
+          } else {
+            console.error(`rag-chat core-context fetch HTTP ${cr.status}`);
           }
         } catch (err) {
           console.warn('rag-chat core-context fetch failed', err?.name || 'error');
         }
       }
     } catch (e) {
+      console.error(`rag-chat retrieval failed: ${String(e?.message || 'retrieve').slice(0, 80)}`);
       // Embedding/match outage (free-tier 429 bursts): fall back to
       // lexical retrieval over same-language chunks so chat still answers.
       if (remainingMs() >= 400) {
         try {
           const lr = await fetchImpl(`${supabaseUrl}/rest/v1/rag_chunks?select=source,source_id,title,url,lang,content&lang=eq.${lang}&limit=200`, { headers: svc, signal: timeoutFor(2000) });
           if (lr.ok) chunks = lexicalChunks(query, await lr.json());
-        } catch {}
+          else console.error(`rag-chat lexical fallback HTTP ${lr.status}`);
+        } catch (error) {
+          console.error(`rag-chat lexical fallback failed (${error?.name || 'Error'})`);
+        }
       }
       if (!chunks.length) {
+        await finish(false);
         // 200, not 502: Cloudflare replaces origin 502 bodies with plain
         // "error code: 502", which breaks the chat UI's JSON parse.
         return json(200, { answer: lang === 'ar' ? 'حصلت مشكلة. جرّب تاني أو كلّم معتز واتساب.' : 'Something went wrong. Try again or WhatsApp Moataz.', citations: [], answered: false, stage: String(e?.message || 'retrieve').slice(0, 40) });
       }
     }
 
-    const log = (answered) => {
-      if (remainingMs() < 250) return Promise.resolve();
-      return fetchImpl(`${supabaseUrl}/rest/v1/rag_questions`, {
-        method: 'POST', headers: svc,
-        body: JSON.stringify({ question: redactPii(question), lang, answered, top_similarity: chunks[0]?.similarity ?? null }),
-        signal: timeoutFor(1000),
-      }).catch(() => {});
-    };
-
-    if (!chunks.length) { await log(false); return json(200, { answer: refuseText(lang), citations: [], answered: false }); }
+    if (!chunks.length) { await finish(false); return json(200, { answer: refuseText(lang), citations: [], answered: false }); }
 
     let lastErr = 'generate';
     for (const model of models) {
@@ -282,8 +308,8 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         if (!gr.ok) throw new Error(`generate ${gr.status}`);
         const answer = cleanAnswer((await gr.json())?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').slice(0, 2000));
         if (!answer) throw new Error('empty answer');
-        if (isRefusal(answer)) { await log(false); return json(200, { answer: renumberCitations(answer, []), citations: [], answered: false }); }
-        await log(true);
+        if (isRefusal(answer)) { await finish(false, chunks[0]?.similarity ?? null); return json(200, { answer: renumberCitations(answer, []), citations: [], answered: false }); }
+        await finish(true, chunks[0]?.similarity ?? null);
         const citations = citationsFrom(chunks, answer);
         const body = { answer: renumberCitations(answer, citations), citations: citations.map(({ sourceN, sourceNs, ...c }) => c), answered: true };
         if (baseCacheKey) {
@@ -295,8 +321,9 @@ export function createHandler({ fetchImpl = fetch, env = readEnv, now = () => Da
         return json(200, body);
       } catch (e) { lastErr = String(e?.message || 'generate').slice(0, 40); }
     }
-    await log(false);
-    return json(200, { answer: lang === 'ar' ? 'المساعد مشغول دلوقتي. جرّب بعد شوية أو كلّم معتز واتساب.' : 'Assistant is busy right now. Try again shortly or WhatsApp Moataz.', citations: [], answered: false, stage: lastErr });
+    console.error(`rag-chat generate failed on all models: ${lastErr}`);
+    await finish(false, chunks[0]?.similarity ?? null);
+    return busy(lastErr);
   };
 }
 export default createHandler();

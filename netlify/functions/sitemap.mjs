@@ -3,6 +3,7 @@
 // unreachable it still answers with the fixed pages, so crawlers never get a 5xx.
 
 import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from '../lib/siteOrigin.mjs';
+import { projectPath } from '../../src/lib/projectSlug.mjs';
 
 const siteOrigin = () => resolveSiteOrigin(readEnv);
 const STATIC_PATHS = [
@@ -12,7 +13,7 @@ const STATIC_PATHS = [
   '/privacy',
 ];
 const PROJECTS_PATH =
-  '/rest/v1/projects?select=id,updated_at,created_at' +
+  '/rest/v1/projects?select=id,title,updated_at,created_at' +
   '&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc';
 // Was missing the /rest/v1/ prefix, so the settings fetch always failed
 // (host-mangled URL) and static lastmod always fell back to the newest
@@ -48,7 +49,7 @@ const arabicPath = (path) => (path === '/' ? '/ar' : `/ar${path}`);
  * in code, so lastmod does not stay pinned to an older settings-row date
  * while the served pages have actually changed.
  */
-export const STATIC_CONTENT_UPDATED = '2026-12-16';
+export const STATIC_CONTENT_UPDATED = '2026-12-27';
 
 /**
  * Stable lastmod for the static pages: the newest of the settings row's
@@ -70,14 +71,22 @@ export function staticLastmodFor({ settingsUpdatedAt, projects = [], contentUpda
 // Every page is listed in English and Arabic (/ar), each with hreflang links to
 // both versions plus x-default (English), as Google asks for bilingual sites.
 export function buildSitemap(projects = [], { staticLastmod = '', origin = DEFAULT_SITE_ORIGIN } = {}) {
+  const rows = (Array.isArray(projects) ? projects : [])
+    .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id));
+  // Home/projects list change whenever a project changes, so their
+  // lastmod tracks the newest project row automatically instead of
+  // going stale until someone bumps a code date.
+  const newestProject = rows.map((p) => isoDate(p.updated_at || p.created_at)).filter(Boolean).sort().at(-1) || '';
+  const listLastmod = [staticLastmod, newestProject].filter(Boolean).sort().at(-1) || '';
   const pages = [
-    ...STATIC_PATHS.map((path) => ({ path, lastmod: staticLastmod })),
-    ...projects
-      .filter((p) => p && typeof p.id === 'string' && /^[A-Za-z0-9-]+$/.test(p.id))
-      .map((p) => ({
-        path: `/projects/${p.id}`,
-        lastmod: isoDate(p.updated_at || p.created_at),
-      })),
+    ...STATIC_PATHS.map((path) => ({
+      path,
+      lastmod: path === '/' || path === '/projects' ? listLastmod : staticLastmod,
+    })),
+    ...rows.map((p) => ({
+      path: projectPath(p, rows),
+      lastmod: isoDate(p.updated_at || p.created_at),
+    })),
   ];
   const body = pages
     .flatMap(({ path, lastmod }) => {

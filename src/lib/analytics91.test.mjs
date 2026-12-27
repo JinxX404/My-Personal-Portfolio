@@ -99,13 +99,19 @@ test('review hardening: dangerous hrefs, query strings, wa.me numbers dropped', 
   assert.equal(rows[0].path, '/projects');
   assert.equal(rows[0].referrer, 'https://google.com', 'referrer origin only (#147)');
   assert.equal(rows[0].element.href, undefined);
-  assert.equal(rows[1].event_name, 'generate_lead');
+  assert.equal(rows.length, 1, 'client-asserted generate_lead dropped by allowlist');
   const stats = aggregateEvents([
     { created_at: '2026-12-12T10:00:00Z', event_type: 'custom', event_name: 'generate_lead', path: '/', visitor_id: 'v1', session_id: 's1' },
     { created_at: '2026-12-12T10:01:00Z', event_type: 'custom', event_name: 'cv_download', path: '/', visitor_id: 'v1', session_id: 's1' },
   ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
-  assert.equal(stats.leads, 1);
-  assert.equal(stats.cvDownloads, 1);
+  assert.equal(stats.leads, 0, 'unverified client lead is not a KPI');
+  assert.equal(stats.cvDownloads, 0, 'client cv_download is not a KPI');
+  const verified = aggregateEvents([
+    { created_at: '2026-12-12T10:00:00Z', event_type: 'custom', event_name: 'generate_lead', path: '/', visitor_id: 'v1', session_id: 's1', meta: { verified: true } },
+    { created_at: '2026-12-12T10:01:00Z', event_type: 'custom', event_name: 'cv_download', path: '/cv', visitor_id: 'v1', session_id: 's1', meta: { method: 'cv_link' } },
+  ], { days: 1, now: new Date('2026-12-12T12:00:00Z') });
+  assert.equal(verified.leads, 1);
+  assert.equal(verified.cvDownloads, 1);
 });
 
 test('cycle 2: uuid-shaped ids survive track sanitizing', () => {

@@ -15,6 +15,7 @@ import {
 import { PageMeta } from 'components/PageMeta';
 import BidiText from 'components/style-d/BidiText';
 import LoadError from 'components/ui/LoadError';
+import { projectPath } from 'lib/projectSlug.mjs';
 
 const PortfolioGallery = () => {
   const { projects, loading, error, loadProjects } = useProjects();
@@ -75,7 +76,7 @@ const PortfolioGallery = () => {
           const meta = projectMetaLine(project, lang);
           const summary = pick(project, 'description', lang);
           return (
-            <Link key={project.id} to={lp(`/projects/${project.id}`)}>
+            <Link key={project.id} to={lp(projectPath(project, list))}>
               <span className="n">{String(index + 1).padStart(2, '0')}</span>
               <h2><bdi>{title}</bdi></h2>
               <div className="m">{meta && <b>{meta}</b>}{lang === 'ar' ? <BidiText text={summary} /> : summary}</div>

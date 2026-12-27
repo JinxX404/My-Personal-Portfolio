@@ -97,6 +97,8 @@ Run `npm audit` against the lockfile and `npm audit --omit=dev` to isolate runti
 
    Key changes include 017 MFA enforcement, 018 contact inserts, `020_fresh_db_capture.sql`, 021 contact fields, 022 error metadata, 023 contact replies, 024 RAG chat, 025 analytics inserts service-role only, 026 contact trigger repair and `027_js_error_events_lockdown.sql`. Check the directory for later migrations.
 
+   Apply `033_phase1_hardening.sql` before or with the matching deploy (server-verified KPI events, capped analytics insert + RAG reservation RPCs, contact limits, admin DB checks); RAG fails closed without it.
+
 4. **Create the admin user** (without this, `/admin` can never be entered)
 
    In Supabase Authentication → Users, add your user (email + password), then
@@ -208,6 +210,6 @@ Home, `/projects` and `/about-story` each have a specific description of 120–1
 │   ├── pages/               # Public routes, auth pages, and /admin CMS pages
 │   ├── services/            # Supabase data access layer
 │   └── styles/              # Editorial theme, admin UI, and Tailwind stylesheets
-└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–027)
+└── supabase/migrations/     # SQL schema, RLS policies, and cleanup migrations (001–033)
 ├── docs/RUNBOOK.md          # Operations: backup, uptime, rotation, recovery
 ```

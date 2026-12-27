@@ -26,6 +26,18 @@ const MAX_EVENTS = 20;
 const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_JSONB_BYTES = 950;
 const EVENT_TYPES = new Set(['page_view', 'click', 'custom']);
+// Custom-event allowlist. Anything else is dropped, never stored under
+// a made-up name. KPI events are deliberately absent: generate_lead is
+// written server-side by contact-submit after the message is saved,
+// and cv_download by the /cv function (method cv_link) — a client
+// asserting either through this endpoint is forgery, not a conversion.
+export const CUSTOM_EVENT_ALLOWLIST = new Set([
+  'form_start', 'form_field_interaction', 'form_submit_attempt',
+  'form_validation_failed', 'form_submit_failed', 'rag_question',
+  'contact_click', 'social_click', 'project_link_click',
+  'scroll_depth', 'page_engagement', 'js_error',
+]);
+export const CLIENT_FORBIDDEN_KPI_EVENTS = new Set(['generate_lead', 'cv_download']);
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
@@ -808,9 +820,8 @@ export function sanitizeEvents(payload, geo = {}) {
     // for customs: a click row spoofing event_name 'generate_lead' (or
     // 'page_engagement') must not count as a lead/engagement sample.
     const rawName = clean(item.event_name, 64);
-    const eventName = eventType !== 'custom'
-      ? eventType
-      : (/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(rawName) ? rawName : 'custom');
+    if (eventType === 'custom' && !CUSTOM_EVENT_ALLOWLIST.has(rawName)) continue;
+    const eventName = eventType !== 'custom' ? eventType : rawName;
     const row = {
       event_type: eventType,
       event_name: eventName,
@@ -905,17 +916,49 @@ export default async (req, context) => {
   const insertKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
   if (!supabaseUrl || !insertKey) return new Response(null, { status: 503, headers: SECURITY_HEADERS }); // collector retries (#147)
 
+  // Global daily ceiling across every function instance/IP: the
+  // per-IP limiter above multiplies with distributed callers. The
+  // capped-insert RPC (migration 033) counts today's rows and inserts
+  // under an advisory lock, so concurrent instances cannot overshoot.
+  // Before that migration lands the RPC 404s; fall back to a count
+  // check + plain insert (near-hard: a concurrent batch can overshoot
+  // by its own size) and log it, instead of dropping all analytics.
+  const capRaw = Number.parseInt(readEnv('ANALYTICS_DAILY_EVENT_CAP'), 10);
+  const dailyCap = Number.isFinite(capRaw) && capRaw > 0 ? capRaw : 20000;
+  const svcHeaders = {
+    apikey: insertKey,
+    Authorization: `Bearer ${insertKey}`,
+    'content-type': 'application/json',
+  };
+  const timeout = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+    ? AbortSignal.timeout(3000) : undefined);
   try {
+    const rpc = await fetch(`${supabaseUrl}/rest/v1/rpc/insert_analytics_events_capped`, {
+      method: 'POST',
+      headers: svcHeaders,
+      body: JSON.stringify({ rows, daily_cap: dailyCap }),
+      signal: timeout(),
+    });
+    if (rpc.ok) return new Response(null, { status: 204, headers: SECURITY_HEADERS });
+    if (rpc.status !== 404 && rpc.status !== 400) {
+      console.error(`track: capped insert HTTP ${rpc.status}`);
+      return new Response(null, { status: 503, headers: SECURITY_HEADERS });
+    }
+    console.error('track: capped-insert RPC missing (apply migration 033); count-check fallback');
+    const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
+    const countRes = await fetch(
+      `${supabaseUrl}${INSERT_PATH}?select=id&created_at=gte.${dayStart.toISOString()}&limit=1`,
+      { headers: { ...svcHeaders, Prefer: 'count=exact' }, signal: timeout() },
+    );
+    const total = Number.parseInt((countRes.headers.get('content-range') || '').split('/')[1], 10);
+    if (countRes.ok && Number.isFinite(total) && total + rows.length > dailyCap) {
+      return new Response(null, { status: 204, headers: SECURITY_HEADERS }); // ceiling reached: drop silently
+    }
     const response = await fetch(`${supabaseUrl}${INSERT_PATH}`, {
       method: 'POST',
-      headers: {
-        apikey: insertKey,
-        Authorization: `Bearer ${insertKey}`,
-        'content-type': 'application/json',
-        Prefer: 'return=minimal',
-      },
+      headers: { ...svcHeaders, Prefer: 'return=minimal' },
       body: JSON.stringify(rows),
-      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
+      signal: timeout(),
     });
     // fetch resolves on HTTP errors too; log the status only (never
     // the key or body) so a broken insert is visible in function logs

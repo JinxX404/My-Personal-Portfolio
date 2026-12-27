@@ -5,6 +5,7 @@ import { useI18n } from 'i18n/I18nContext';
 import { contactPayload } from 'lib/styleD.mjs';
 import { submitContactForm } from 'services/contactService';
 import { trackEvent } from 'lib/analytics.js';
+import { analyticsIds } from 'lib/collector.js';
 
 const ContactContext = createContext(() => {});
 
@@ -136,7 +137,12 @@ const ContactPanel = ({ open, onClose }) => {
     setStatus('sending');
     sendingRef.current = true;
     setErrorText('');
-    const result = await submitContactForm(draft.payload);
+    // Analytics ids join the server-verified generate_lead row (written
+    // by contact-submit after the save) to this session's funnel.
+    const result = await submitContactForm({
+      ...draft.payload, ...analyticsIds(), lang,
+      path: typeof window !== 'undefined' ? window.location.pathname : '/',
+    });
     sendingRef.current = false;
     if (result.success) {
       setStatus(openRef.current && sessionIdRef.current === submitSession ? 'sent' : 'idle');
@@ -192,22 +198,22 @@ const ContactPanel = ({ open, onClose }) => {
           <form onSubmit={onSubmit} noValidate>
             <label>
               {t('contact.form.name')}
-              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" maxLength={100} required aria-invalid={errors.name ? 'true' : 'false'} aria-describedby={errors.name ? `${titleId}-name-err` : undefined} />
+              <input name="name" onFocus={() => noteField('name')} value={fields.name} onChange={onChange} autoComplete="name" required aria-invalid={errors.name ? 'true' : 'false'} aria-describedby={errors.name ? `${titleId}-name-err` : undefined} />
               {errors.name && <span className="err" id={`${titleId}-name-err`} role="alert">{t(errors.name)}</span>}
             </label>
             <label>
               {t('contact.form.email')}
-              <input name="email" onFocus={() => noteField('email')} type="email" value={fields.email} onChange={onChange} autoComplete="email" dir="ltr" maxLength={254} required aria-invalid={errors.email ? 'true' : 'false'} aria-describedby={errors.email ? `${titleId}-email-err` : undefined} />
+              <input name="email" onFocus={() => noteField('email')} type="email" value={fields.email} onChange={onChange} autoComplete="email" dir="ltr" required aria-invalid={errors.email ? 'true' : 'false'} aria-describedby={errors.email ? `${titleId}-email-err` : undefined} />
               {errors.email && <span className="err" id={`${titleId}-email-err`} role="alert">{t(errors.email)}</span>}
             </label>
             <label>
               {t('contact.form.subject')} ({t('d.optional')})
-              <input name="subject" maxLength={200} onFocus={() => noteField('subject')} value={fields.subject} onChange={onChange} aria-invalid={errors.subject ? 'true' : 'false'} aria-describedby={errors.subject ? 'contact-subject-error' : undefined} />
+              <input name="subject" onFocus={() => noteField('subject')} value={fields.subject} onChange={onChange} aria-invalid={errors.subject ? 'true' : 'false'} aria-describedby={errors.subject ? 'contact-subject-error' : undefined} />
               {errors.subject && <span className="err" id="contact-subject-error" role="alert">{t(errors.subject)}</span>}
             </label>
             <label>
               {t('contact.form.message')}
-              <textarea name="message" onFocus={() => noteField('message')} rows={6} maxLength={5000} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} aria-describedby={errors.message ? `${titleId}-message-err` : undefined} />
+              <textarea name="message" onFocus={() => noteField('message')} rows={6} value={fields.message} onChange={onChange} required aria-invalid={errors.message ? 'true' : 'false'} aria-describedby={errors.message ? `${titleId}-message-err` : undefined} />
               {errors.message && <span className="err" id={`${titleId}-message-err`} role="alert">{t(errors.message)}</span>}
             </label>
             {captchaRequired && open && (

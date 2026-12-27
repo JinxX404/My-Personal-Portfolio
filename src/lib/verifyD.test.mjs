@@ -38,7 +38,7 @@ const serverRow = (overrides = {}) => row({
   ...overrides,
 });
 
-test('B1: paired /cv server row leaves every denominator', () => {
+test('B1: paired /cv server row inherits client identity, client row dropped', () => {
   const stats = aggregateEvents([
     row({ event_type: 'page_view', event_name: 'page_view', meta: {} }),
     row(),
@@ -58,14 +58,14 @@ test('B1: paired /cv server row leaves every denominator', () => {
 });
 
 test('B1: pairing requires lang/device agreement, closest match wins', () => {
-  // Arabic mobile client + English desktop server row 5s later: two
-  // different people, both downloads count.
+  // Arabic mobile client + English desktop server row 5s later: no
+  // pair, and the client row is not a KPI — only the server counts.
   const mismatch = aggregateEvents([
     row({ lang: 'ar', device: { type: 'mobile', browser: 'Safari', os: 'iOS' } }),
     serverRow(),
   ], { days: 0 });
-  assert.equal(mismatch.cvDownloads, 2);
-  assert.equal(mismatch.visitors, 2);
+  assert.equal(mismatch.cvDownloads, 1);
+  assert.equal(mismatch.visitors, 1);
 
   // Brave client reads as Chrome server-side: still one download.
   const brave = aggregateEvents([
@@ -75,13 +75,13 @@ test('B1: pairing requires lang/device agreement, closest match wins', () => {
   assert.equal(brave.cvDownloads, 1);
 
   // Two clients, one server row nearer the second: pair with the
-  // closest, the other download still counts.
+  // closest for identity; only the server row counts.
   const closest = aggregateEvents([
     row({ session_id: 's-early', visitor_id: 'v-early', created_at: '2026-12-12T10:00:00Z' }),
     row({ session_id: 's-late', visitor_id: 'v-late', created_at: '2026-12-12T10:01:50Z' }),
     serverRow({ created_at: '2026-12-12T10:01:55Z' }),
   ], { days: 0 });
-  assert.equal(closest.cvDownloads, 2);
+  assert.equal(closest.cvDownloads, 1);
   assert.equal(closest.cvDuplicateDownloads, 1);
 });
 
@@ -241,7 +241,7 @@ test('B4: dashboard surfaces capped lists, GA row counts, journey cap', async ()
 test('B5: funnel rate is a cohort rate, never invented from nesting', () => {
   // Lead-only session: no started/attempted recorded, no rate.
   const leadOnly = aggregateEvents([
-    row({ event_name: 'generate_lead', meta: {} }),
+    row({ event_name: 'generate_lead', meta: { verified: true } }),
   ], { days: 0 });
   assert.equal(leadOnly.contactFunnel.steps[1].rateFromPrevious, null);
   assert.equal(leadOnly.contactFunnel.steps[2].rateFromPrevious, null);
@@ -253,7 +253,7 @@ test('B5: funnel rate is a cohort rate, never invented from nesting', () => {
   const disjoint = aggregateEvents([
     row({ event_name: 'form_start', session_id: 'a', meta: {} }),
     row({ event_name: 'form_submit_attempt', session_id: 'b', meta: {} }),
-    row({ event_name: 'generate_lead', session_id: 'b', meta: {} }),
+    row({ event_name: 'generate_lead', session_id: 'b', meta: { verified: true } }),
   ], { days: 0 });
   assert.equal(disjoint.contactFunnel.steps[1].rateFromPrevious, 0);
   assert.equal(disjoint.contactFunnel.steps[2].rateFromPrevious, 100);
@@ -263,7 +263,7 @@ test('B5: funnel rate is a cohort rate, never invented from nesting', () => {
     row({ event_name: 'form_start', session_id: 'a', meta: {} }),
     row({ event_name: 'form_start', session_id: 'b', meta: {} }),
     row({ event_name: 'form_submit_attempt', session_id: 'a', meta: {} }),
-    row({ event_name: 'generate_lead', session_id: 'a', meta: {} }),
+    row({ event_name: 'generate_lead', session_id: 'a', meta: { verified: true } }),
   ], { days: 0 });
   assert.equal(normal.contactFunnel.steps[1].rateFromPrevious, 50);
   assert.equal(normal.contactFunnel.steps[2].rateFromPrevious, 100);

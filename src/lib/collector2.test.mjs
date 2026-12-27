@@ -174,7 +174,8 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     assert.equal(prepareCollector(isExcluded), 'pending');
     assert.equal(collectPageView('/?utm_source=test', 'Home'), true);
     assert.equal(collectPageView('/?utm_source=test', 'Home'), false, 'duplicate view suppressed');
-    assert.equal(collectCustomEvent('generate_lead', { method: 'contact_form', scroll_pct: 999 }), true);
+    assert.equal(collectCustomEvent('generate_lead', { method: 'contact_form', scroll_pct: 999 }), false, 'client KPI events are server-verified only');
+    assert.equal(collectCustomEvent('form_submit_attempt', { scroll_pct: 999 }), true);
     const section = { getAttribute: () => 'hero', id: '', tagName: 'SECTION' };
     const link = {
       tagName: 'A',
@@ -212,7 +213,7 @@ test('collector + GA lifecycle: pending queue, scroll, engagement, revocation', 
     assert.ok(transports.length > 0 && transports.every((t) => t === 'fetch-keepalive'), 'fetch+keepalive primary, beacon unused');
     assert.deepEqual(
       flushed.map((e) => e.event_name),
-      ['page_view', 'generate_lead', 'click', 'contact_click', 'scroll_depth', 'scroll_depth', 'page_engagement'],
+      ['page_view', 'form_submit_attempt', 'click', 'contact_click', 'scroll_depth', 'scroll_depth', 'page_engagement'],
     );
     assert.equal(flushed[0].meta.is_new_visitor, 1);
     assert.equal(flushed[0].utm.utm_source, 'test');

@@ -172,7 +172,7 @@ test('project pages: localized, share image first, hidden ones noindex', () => {
   assert.equal(work.image, 'https://cdn.example.com/hero.jpg');
   assert.equal(crumbs['@type'], 'BreadcrumbList');
   assert.deepEqual(crumbs.itemListElement.map((item) => item.position), [1, 2, 3]);
-  assert.equal(crumbs.itemListElement[2].item, 'https://moatazz.site/projects/p-1');
+  assert.equal(crumbs.itemListElement[2].item, 'https://moatazz.site/projects/shop-one');
   const dated = buildPreview({
     pathname: '/projects/p-1',
     settings: SETTINGS,
@@ -212,7 +212,7 @@ test('rendered tags are escaped, owned by Helmet, and replace the defaults', () 
   assert.ok(tags.includes('A &lt;b&gt;shop&lt;/b&gt;'));
   assert.ok(tags.includes('<meta property="og:image:width" content="1200" data-rh="true" />'));
   assert.ok(tags.includes('<meta name="google-site-verification" content="abc123" data-rh="true" />'));
-  assert.ok(tags.includes('<link rel="alternate" hreflang="ar" href="https://moatazz.site/ar/projects/p-1" data-rh="true" />'));
+  assert.ok(tags.includes('<link rel="alternate" hreflang="ar" href="https://moatazz.site/ar/projects/shop-one" data-rh="true" />'));
   for (const line of tags.split('\n').map((l) => l.trim()).filter((l) => !l.startsWith('<title'))) {
     assert.ok(line.includes('data-rh="true"'), line);
   }
@@ -230,23 +230,23 @@ test('crawler summary links every public project on the home page', async () => 
   ];
   const en = buildPreview({ pathname: '/', settings: SETTINGS, projects });
   assert.deepEqual(crawlerLinks('en', en.projects).map((l) => l.href), [
-    '/', '/projects', '/about-story', '/privacy', '/projects/p-1', '/projects/p-2',
+    '/', '/projects', '/about-story', '/privacy', '/projects/shop-one', '/projects/second',
   ]);
-  assert.equal(crawlerLinks('en', en.projects).find((l) => l.href === '/projects/p-1').label, 'Shop "One"');
+  assert.equal(crawlerLinks('en', en.projects).find((l) => l.href === '/projects/shop-one').label, 'Shop "One"');
   const ar = buildPreview({ pathname: '/ar', settings: SETTINGS, projects });
-  assert.equal(crawlerLinks('ar', ar.projects).find((l) => l.href === '/ar/projects/p-2').label, 'الثاني');
+  assert.equal(crawlerLinks('ar', ar.projects).find((l) => l.href === '/ar/projects/second').label, 'الثاني');
   // Pages without a project list keep only the static links.
   assert.equal(crawlerLinks('en').length, 4);
 
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
   const out = injectHead(html, en);
-  assert.ok(out.includes('<a href="/projects/p-1">Shop &quot;One&quot;</a>'));
-  assert.ok(out.includes('<a href="/projects/p-2">Second</a>'));
+  assert.ok(out.includes('<a href="/projects/shop-one">Shop &quot;One&quot;</a>'));
+  assert.ok(out.includes('<a href="/projects/second">Second</a>'));
   assert.ok(!out.includes('/projects/p-3'), 'private project stays out of the summary');
   assert.ok(!out.includes('/projects/p-4'), 'draft project stays out of the summary');
   const arOut = injectHead(html, buildPreview({ pathname: '/ar', settings: SETTINGS, projects }));
-  assert.ok(arOut.includes('<a href="/ar/projects/p-2">الثاني</a>'));
-  assert.ok(arOut.includes('<a href="/ar/projects/p-1">متجر واحد</a>'));
+  assert.ok(arOut.includes('<a href="/ar/projects/second">الثاني</a>'));
+  assert.ok(arOut.includes('<a href="/ar/projects/shop-one">متجر واحد</a>'));
 });
 
 test('injectHead replaces only the marked block and sets lang/dir', async () => {

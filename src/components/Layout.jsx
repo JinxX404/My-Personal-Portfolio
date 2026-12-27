@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import PublicChrome from "components/style-d/PublicChrome";
 import { ContactProvider } from 'components/style-d/ContactPanel';
-import RagChat from 'components/style-d/RagChat';
+const RagChat = lazy(() => import('components/style-d/RagChat'));
 import { usePageMetaOverride } from 'components/PageMeta';
 import { usePortfolioSettings } from 'context/PortfolioSettingsContext';
 import { useSkills } from 'context/SkillsContext';
@@ -16,6 +16,7 @@ import {
   clipMetaTitle,
   canonicalUrl,
   defaultShareImage,
+  expandShortName,
   formatPageTitle,
   matchesRoutePrefix,
   personJsonLd,
@@ -70,7 +71,7 @@ const Layout = ({ children }) => {
   const seoTitle = pick(seoSettings, 'meta_title', lang);
   const siteName = profile?.full_name || pick(siteSettings, 'site_title', lang);
   const siteTitle = routeMeta.isHome && seoTitle
-    ? clipMetaTitle(seoTitle)
+    ? clipMetaTitle(expandShortName(seoTitle))
     : formatPageTitle(pageName, { ...profile, full_name: siteName }, { name: t('site.defaultName'), role: t('site.defaultRole') });
   gateRef.current = { analyticsAllowed, analyticsOff, gaId, route, pathname: location.pathname, siteTitle };
 
@@ -304,18 +305,18 @@ const Layout = ({ children }) => {
 
   const seoDescription = pick(seoSettings, 'meta_description', lang);
   const siteDescriptionSetting = pick(siteSettings, 'site_description', lang);
-  const siteDescription = clipMetaDescription(
+  const siteDescription = clipMetaDescription(expandShortName(
     (routeMeta.isHome ? (seoDescription || siteDescriptionSetting || pageDescription) : (pageDescription || seoDescription || siteDescriptionSetting))
       || t('meta.fallbackDescription'),
-  );
+  ));
   const ogImage = absoluteHttpsUrl(pageMeta?.override?.image || seoSettings?.og_image, defaultShareImage(lang));
   const imageAlt = pageMeta?.override?.imageAlt || siteTitle;
-  const pageUrl = canonicalUrl(location.pathname);
+  const pageUrl = canonicalUrl(pageMeta?.override?.canonicalPath ? (lang === 'ar' ? `/ar${pageMeta.override.canonicalPath}` : pageMeta.override.canonicalPath) : location.pathname);
   const twitterHandle = seoSettings?.twitter_handle || '';
   const googleVerification = seoSettings?.google_site_verification || '';
   const keywords = publicKeywords(siteSettings?.site_keywords);
   const noindex = Boolean(routeMeta.noindex || pageMeta?.override?.noindex);
-  const alternates = noindex ? [] : alternateUrls(location.pathname);
+  const alternates = noindex ? [] : alternateUrls(pageMeta?.override?.canonicalPath || location.pathname);
   const isHome = stripLanguage(location.pathname) === '/';
   const publicSkills = useMemo(
     () => Object.values(skillCategories || {}).flatMap((category) => category?.skills || []),
@@ -392,7 +393,7 @@ const Layout = ({ children }) => {
           <main id="main-content" tabIndex={-1} className="outline-none">
             {children}
           </main>
-          <RagChat />
+          <Suspense fallback={null}><RagChat /></Suspense>
           </ContactProvider>
         </div>
       )}

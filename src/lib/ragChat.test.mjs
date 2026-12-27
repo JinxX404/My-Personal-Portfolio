@@ -43,7 +43,7 @@ test('handler answers grounded with citations', async () => {
     if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
     if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
   const res = await createHandler({ fetchImpl, env })(req({ question: 'What built?' }), { ip: '1.1.1.1' });
   const data = await res.json();
@@ -58,7 +58,8 @@ test('handler refuses when nothing retrieved, 503 without key', async () => {
     if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
     if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) { genCalls++; return Response.json({ candidates: [{ content: { parts: [{ text: 'Should not run' }] } }] }); }
-    if (url.includes('rag_questions') && opts?.method === 'POST') { logs.push(JSON.parse(opts.body)); return Response.json({}, { status: 201 }); }
+    if (url.includes('reserve_rag_question')) return Response.json(1);
+    if (url.includes('rag_questions?id=eq.') && opts?.method === 'PATCH') { logs.push(JSON.parse(opts.body)); return Response.json({}, { status: 200 }); }
     return Response.json([]);
   };
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Price?' }), { ip: '2.2.2.2' });
@@ -71,7 +72,7 @@ test('handler refuses when nothing retrieved, 503 without key', async () => {
 
 test('quota drain: cross-origin, text/plain, sec-fetch cross-site rejected before any upstream call', async () => {
   let calls = 0;
-  const fetchImpl = async () => { calls++; return Response.json({}, { status: 201 }); };
+  const fetchImpl = async (url) => { calls++; return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 }); };
   const h = createHandler({ fetchImpl, env });
   const evil = await h(req({ question: 'Skills?' }, { origin: 'https://evil.example' }), { ip: '9.9.9.1' });
   assert.equal(evil.status, 403);
@@ -92,7 +93,7 @@ test('quota drain: www/localhost/extra origins allowed, preview only when enable
     if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
     if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
   const h = createHandler({ fetchImpl, env });
   for (const [i, origin] of ['https://www.moatazz.site', 'http://localhost:5173', 'http://127.0.0.1:8888'].entries()) {
@@ -109,10 +110,10 @@ test('quota drain: www/localhost/extra origins allowed, preview only when enable
 test('daily cap: at ceiling returns busy without embed/generate; cache still serves', async () => {
   let embedCalls = 0; let genCalls = 0;
   const fetchImpl = async (url) => {
-    if (url.includes('rag_questions?select=id')) return new Response('[]', { status: 200, headers: { 'content-range': '0-0/500' } });
+    if (url.includes('reserve_rag_question')) return Response.json(null);
     if (url.includes('embedContent')) { embedCalls++; return Response.json({ embedding: { values: Array(768).fill(0.1) } }); }
     if (url.includes('generateContent')) { genCalls++; return Response.json({ candidates: [{ content: { parts: [{ text: 'x [1].' }] } }] }); }
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
   const res = await createHandler({ fetchImpl, env })(req({ question: 'Skills?' }), { ip: '7.7.7.1' });
   const data = await res.json();
@@ -121,25 +122,36 @@ test('daily cap: at ceiling returns busy without embed/generate; cache still ser
   const ar = await createHandler({ fetchImpl, env })(req({ question: 'مهاراته إيه؟', lang: 'ar' }), { ip: '7.7.7.2' });
   assert.match((await ar.json()).answer, /مشغول/);
 });
-test('daily cap: below ceiling and count failure fail open; cap 0 disables', async () => {
+test('daily cap: reservation success answers; reservation failure fails closed; cap 0 still reserves unlimited', async () => {
   const base = async (url) => {
     if (url.includes('embedContent')) return Response.json({ embedding: { values: Array(768).fill(0.1) } });
     if (url.includes('match_rag_chunks')) return Response.json([{ source: 'project', source_id: '1', title: 'Blog', url: '/projects/1', lang: 'en', content: 'A blog', similarity: 0.9 }]);
     if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
     if (url.includes('/rest/v1/rag_chunks')) return Response.json(CORE_CHUNKS);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: 'He built a blog [1].' }] } }] });
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
-  const below = async (url, opts) => url.includes('rag_questions?select=id')
-    ? new Response('[]', { status: 200, headers: { 'content-range': '0-0/499' } }) : base(url, opts);
-  assert.equal((await (await createHandler({ fetchImpl: below, env })(req({ question: 'Below cap?' }), { ip: '7.7.7.3' })).json()).answered, true);
-  const broken = async (url, opts) => { if (url.includes('rag_questions?select=id')) throw new Error('down'); return base(url, opts); };
-  assert.equal((await (await createHandler({ fetchImpl: broken, env })(req({ question: 'Broken count?' }), { ip: '7.7.7.4' })).json()).answered, true);
-  let countCalls = 0;
-  const counting = async (url, opts) => { if (url.includes('rag_questions?select=id')) countCalls++; return base(url, opts); };
+  assert.equal((await (await createHandler({ fetchImpl: base, env })(req({ question: 'Below cap?' }), { ip: '7.7.7.3' })).json()).answered, true);
+  // Fail-closed: a broken reservation spends no Gemini quota.
+  let embedCalls = 0;
+  const broken = async (url, opts) => {
+    if (url.includes('reserve_rag_question')) throw new Error('down');
+    if (url.includes('embedContent')) embedCalls++;
+    return base(url, opts);
+  };
+  const brokenRes = await (await createHandler({ fetchImpl: broken, env })(req({ question: 'Broken reservation?' }), { ip: '7.7.7.4' })).json();
+  assert.equal(brokenRes.answered, false);
+  assert.equal(brokenRes.stage, 'reservation-failed');
+  assert.equal(embedCalls, 0);
+  // Cap 0 = unlimited, but the reservation row is still the log.
+  let reserveBody = null;
+  const counting = async (url, opts) => {
+    if (url.includes('reserve_rag_question')) reserveBody = JSON.parse(opts.body);
+    return base(url, opts);
+  };
   const envOff = (k) => k === 'RAG_DAILY_QUESTION_CAP' ? '0' : env(k);
   assert.equal((await (await createHandler({ fetchImpl: counting, env: envOff })(req({ question: 'Cap off?' }), { ip: '7.7.7.5' })).json()).answered, true);
-  assert.equal(countCalls, 0);
+  assert.equal(reserveBody.daily_cap, 0);
 });
 
 test('redactPii covers punctuation and Arabic-Indic phone formats without breaking years or UUIDs', () => {

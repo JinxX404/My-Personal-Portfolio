@@ -4,6 +4,30 @@ import { CANONICAL_ROLE, displayRole, normalizeTechName, splitTimeline } from '.
 
 export const SITE_ORIGIN = 'https://moatazz.site';
 
+// Exact-name search target: the owner's full (triple) name leads every
+// title and the Person record, even when the CMS profile stores the
+// short two-part form. The short form stays as alternateName.
+export const FULL_NAME_EN = 'Moataz Mohammed Mohammed';
+export const FULL_NAME_AR = 'معتز محمد محمد';
+export const SHORT_NAME_EN = 'Moataz Mohammed';
+export const SHORT_NAME_AR = 'معتز محمد';
+
+/** Expand the short name to the triple name inside stored SEO copy. */
+export function expandShortName(text) {
+  return String(text ?? '')
+    .replace(/Moataz Mohammed(?! Mohammed)/g, FULL_NAME_EN)
+    .replace(/معتز محمد(?! محمد)/g, FULL_NAME_AR);
+}
+
+/** Triple name for a stored/default name in either language/form. */
+export function fullNameFor(name, lang = '') {
+  const value = String(name ?? '').trim();
+  if ([SHORT_NAME_EN, FULL_NAME_EN].includes(value)) return FULL_NAME_EN;
+  if ([SHORT_NAME_AR, FULL_NAME_AR].includes(value)) return FULL_NAME_AR;
+  if (!value) return lang === 'ar' ? FULL_NAME_AR : FULL_NAME_EN;
+  return value;
+}
+
 const TEMPLATE_KEYWORDS = 'Full-Stack .NET Developer, ASP.NET Core, Angular, React, SQL Server, Egypt';
 
 // `page` and `description` are i18n keys (see src/i18n/messages.mjs).
@@ -142,7 +166,8 @@ export function clipMetaDescription(value, max = MAX_META_DESCRIPTION) {
 
 /** `page` is the already-translated page name; null/undefined for home. */
 export function formatPageTitle(page, profile, defaults = {}) {
-  const name = profile?.full_name?.trim() || defaults.name || 'Moataz Mohammed';
+  const stored = profile?.full_name?.trim() || defaults.name || SHORT_NAME_EN;
+  const name = fullNameFor(stored, defaults.lang);
   const role = displayRole(profile?.title, defaults.role || CANONICAL_ROLE);
   if (!page) return clipMetaTitle(`${name} | ${role}`);
   // Long project titles clip, the " | Name" suffix always survives.
@@ -198,12 +223,14 @@ export function alternateUrls(pathname = '/') {
   ];
 }
 
-/** schema.org Person + WebSite for the home page. Uses localized CMS fields with fallbacks. */
+/** schema.org Person + WebSite for the home page. Uses localized CMS fields
+ * with fallbacks; the short stored name expands to the triple name. */
 export function personJsonLd(profile, socialLinks, options = {}) {
   const lang = options?.lang === 'ar' ? 'ar' : 'en';
   const homeUrl = lang === 'ar' ? `${SITE_ORIGIN}/ar` : `${SITE_ORIGIN}/`;
-  const name = String(pick(profile, 'full_name', lang) || '').trim();
-  if (!name) return null;
+  const storedName = String(pick(profile, 'full_name', lang) || '').trim();
+  if (!storedName) return null;
+  const name = fullNameFor(storedName, lang);
   const sameAs = Object.entries(socialLinks || {})
     .filter(([key, url]) => key.toLowerCase() !== 'leetcode'
       && typeof url === 'string' && /^https:\/\//i.test(url.trim())
@@ -217,8 +244,13 @@ export function personJsonLd(profile, socialLinks, options = {}) {
   };
   const role = String(pick(profile, 'title', lang) || profile?.role || '').trim();
   if (role) person.jobTitle = displayRole(role, '');
-  const alternateNames = [...new Set([profile?.full_name, profile?.full_name_ar]
-    .map((value) => String(value || '').trim())
+  // CMS name variants plus, for the triple name, the short/full forms
+  // in both languages so exact-name searches match either form.
+  const alternateNames = [...new Set([
+    profile?.full_name, profile?.full_name_ar,
+    ...([FULL_NAME_EN, FULL_NAME_AR].includes(name)
+      ? [SHORT_NAME_EN, FULL_NAME_AR, SHORT_NAME_AR] : []),
+  ].map((value) => String(value || '').trim())
     .filter((value) => value && value !== name))];
   if (alternateNames.length) person.alternateName = alternateNames;
   const rawSkills = [];
@@ -257,6 +289,7 @@ export function personJsonLd(profile, socialLinks, options = {}) {
         url: homeUrl,
         inLanguage: lang,
         name,
+        ...(person.alternateName ? { alternateName: person.alternateName } : {}),
         publisher: { '@id': `${SITE_ORIGIN}/#person` },
       },
     ],
@@ -293,7 +326,14 @@ export function projectJsonLd({
     ...(description ? { description } : {}),
     url,
     inLanguage,
-    author: { '@type': 'Person', ...(authorName ? { name: authorName } : {}), url: `${SITE_ORIGIN}/` },
+    author: {
+      '@type': 'Person',
+      name: authorName ? fullNameFor(authorName, inLanguage) : fullNameFor('', inLanguage),
+      ...([FULL_NAME_EN, FULL_NAME_AR].includes(authorName ? fullNameFor(authorName, inLanguage) : fullNameFor('', inLanguage))
+        ? { alternateName: inLanguage === 'ar' ? [SHORT_NAME_AR, FULL_NAME_EN] : [SHORT_NAME_EN, FULL_NAME_AR] }
+        : {}),
+      url: `${SITE_ORIGIN}/`,
+    },
     ...(image ? { image } : {}),
     ...(datePublished ? { datePublished } : {}),
     ...(dateCreated ? { dateCreated } : {}),

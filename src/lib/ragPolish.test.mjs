@@ -110,7 +110,7 @@ test('handler: partial answer stays answered with citations; refusal strips', as
     if (url.includes('select=updated_at')) return Response.json([{ updated_at: '2026-12-18T12:00:00Z' }]);
     if (url.includes('/rest/v1/rag_chunks')) return Response.json(core);
     if (url.includes('generateContent')) return Response.json({ candidates: [{ content: { parts: [{ text: answer }] } }] });
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
   const req = () => new Request('https://moatazz.site/.netlify/functions/rag-chat',
     { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://moatazz.site' }, body: JSON.stringify({ question: 'Blog and rates?' }) });
@@ -138,7 +138,7 @@ test('answerCache invalidates when rag_chunks updated_at advances past version T
       genCalls += 1;
       return Response.json({ candidates: [{ content: { parts: [{ text: `Answer v${genCalls} [1].` }] } }] });
     }
-    return Response.json({}, { status: 201 });
+    return url.includes('reserve_rag_question') ? Response.json(1) : Response.json({}, { status: 201 });
   };
   const h = chatHandler({ fetchImpl, env, now: () => t, sleep: async () => {} });
   const ask = (ip) => h(new Request('https://moatazz.site/.netlify/functions/rag-chat', {

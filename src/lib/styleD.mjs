@@ -3,6 +3,7 @@ import { CAREER_SPEC, missingArabic, pick, PROJECT_SPEC, translateTerm } from '.
 import { detectPlatform } from './socialPlatforms.mjs';
 import { safeHref } from './safeUrl.js';
 import { whatsappUrl } from './whatsapp.mjs';
+import { contactFieldErrors, mailtoHref } from '../../netlify/lib/contactValidation.mjs';
 
 export const CANONICAL_ROLE = 'Full-Stack .NET Developer';
 
@@ -495,7 +496,7 @@ export function contactRows(profile, social, labels, lang = 'en') {
   const rows = [];
   const email = emailAddress(profile, social);
   if (email) {
-    rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
+    rows.push({ key: 'email', label: labels.email, href: mailtoHref(email) });
   }
   // Link the stable /cv address, not the raw storage URL: /cv serves the
   // clean Moataz_Mohammed_CV.pdf filename and counts the download.
@@ -525,7 +526,7 @@ export function sideLinks(profile, social, labels, lang = 'en') {
   if (linkedin) rows.push({ key: 'linkedin', label: 'LinkedIn', href: linkedin });
   rows.push(...extraSocialRows(social, lang));
   const email = emailAddress(profile, social);
-  if (email) rows.push({ key: 'email', label: labels.email, href: `mailto:${email}` });
+  if (email) rows.push({ key: 'email', label: labels.email, href: mailtoHref(email) });
   const cv = safeHref(profile?.cv_url || profile?.resume_url);
   if (cv) rows.push({ key: 'cv', label: labels.cv, href: '/cv' });
   return rows;
@@ -719,29 +720,17 @@ export function separateBoxes(boxes, width, height, gap = 8) {
   return list;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Fields for the header contact panel. Subject is optional and falls back to a plain line. */
+/** Fields for the header contact panel. Subject is optional and falls back to a plain line.
+ * Validation is the shared contract (netlify/lib/contactValidation.mjs):
+ * code-point lengths matching the DB, specific per-field errors, and no
+ * silent truncation anywhere — over-long input is an error, not a slice. */
 export function contactPayload(fields, { subjectFallback = 'Website message', captchaRequired = false } = {}) {
   const name = String(fields?.name || '').trim();
   const email = String(fields?.email || '').trim();
   const message = String(fields?.message || '').trim();
   const subject = String(fields?.subject || '').trim() || subjectFallback;
-  const errors = {};
-  // Limits mirror the server + DB checks exactly, with a specific
-  // translated reason per field (never a generic send failure).
-  if (!name) errors.name = 'contact.form.errName';
-  else if (name.length < 2) errors.name = 'contact.form.errNameShort';
-  else if (name.length > 100) errors.name = 'contact.form.errNameLong';
-  if (!email) errors.email = 'contact.form.errEmail';
-  else if (email.length > 254) errors.email = 'contact.form.errEmailLong';
-  else if (!EMAIL_RE.test(email)) errors.email = 'contact.form.errEmailInvalid';
-  if (subject.length > 200) errors.subject = 'contact.form.errSubjectLong';
-  if (!message) errors.message = 'contact.form.errMessage';
-  else if (message.length < 10) errors.message = 'contact.form.errMessageShort';
-  else if (message.length > 5000) errors.message = 'contact.form.errMessageLong';
   const phone = String(fields?.phone || '').trim();
-  if (phone.length > 30) errors.phone = 'contact.form.errPhoneLong';
+  const errors = contactFieldErrors({ name, email, subject, message, phone });
   if (captchaRequired && !String(fields?.turnstileToken || '').trim()) errors.captcha = 'contact.form.errCaptcha';
   return {
     ok: Object.keys(errors).length === 0,
@@ -856,8 +845,13 @@ export function canonicalPath(pathname = '/') {
 
 export function htmlStatus({ pathname = '/', projectExists = null } = {}) {
   const slug = projectSlug(pathname);
-  if (slug && !isUuid(slug)) return 404;
-  if (projectExists === false) return 404;
+  // Legacy /case-study-detail/ only ever carried UUIDs; a non-UUID
+  // there is not a slug URL and stays a plain 404.
+  if (slug && /^\/(?:ar\/)?case-study-detail\//.test(String(pathname))
+    && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)) return 404;
+  // Slug and UUID project URLs alike: 404 only when the edge lookup
+  // confirmed no public project matches (null = unknown, stay 200).
+  if (slug && projectExists === false) return 404;
   return shouldServeNotFound(pathname) ? 404 : 200;
 }
 

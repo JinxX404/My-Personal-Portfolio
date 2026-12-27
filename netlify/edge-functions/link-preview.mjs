@@ -7,6 +7,7 @@
 import { buildPreview, injectHead, projectIdFromPath } from '../../src/lib/linkPreview.mjs';
 import { stripLanguage } from '../../src/i18n/paths.mjs';
 import { isUuid } from '../../src/lib/styleD.mjs';
+import { findProjectBySlugOrId } from '../../src/lib/projectSlug.mjs';
 
 const TTL_MS = 5 * 60 * 1000; // data cache per edge instance
 const FETCH_TIMEOUT_MS = 1500;
@@ -86,11 +87,21 @@ const loadProject = (id) =>
 // that skip JavaScript can still reach every project page.
 const loadProjects = () =>
   cached('projects', async () => {
-    const result = await rest('projects?select=id,title,title_ar,publishing_status,visibility&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc');
+    const result = await rest('projects?select=id,title,title_ar,description,description_ar,publishing_status,visibility&publishing_status=in.(published,in_progress)&visibility=eq.public&order=created_at.desc');
     return result.ok ? result.rows : undefined;
   });
 
 export default async (request, context) => {
+  // Duplicate Netlify subdomain -> canonical domain (see not-found edge).
+  try {
+    const requestUrl = new URL(request.url);
+    if (requestUrl.hostname === 'moatazportfolio.netlify.app') {
+      requestUrl.protocol = 'https:';
+      requestUrl.hostname = 'moatazz.site';
+      requestUrl.port = '';
+      return Response.redirect(requestUrl.toString(), 301);
+    }
+  } catch { /* fall through to normal serving */ }
   let response;
   if (request.headers.get('range')) {
     // A Range probe gets the raw 206 shell without the injected head
@@ -111,14 +122,29 @@ export default async (request, context) => {
     if (!(response.headers.get('content-type') || '').includes('text/html')) return response;
 
     const url = new URL(request.url);
-    const projectId = projectIdFromPath(url.pathname);
-    const isHome = stripLanguage(url.pathname) === '/';
-    const [settings, project, projects, skills] = await Promise.all([
+    const projectSegment = projectIdFromPath(url.pathname);
+    const basePath = stripLanguage(url.pathname);
+    const isHome = basePath === '/';
+    const wantsProjects = isHome || basePath === '/projects' || Boolean(projectSegment);
+    const [settings, projects, skills] = await Promise.all([
       loadSettings(),
-      projectId ? loadProject(projectId) : Promise.resolve(undefined),
-      isHome ? loadProjects() : Promise.resolve([]),
+      wantsProjects ? loadProjects() : Promise.resolve([]),
       isHome ? loadSkills() : Promise.resolve([]),
     ]);
+    // Slug segments resolve through the public list; UUIDs directly.
+    let project;
+    if (projectSegment) {
+      const row = isUuid(projectSegment)
+        ? null
+        : findProjectBySlugOrId(Array.isArray(projects) ? projects : [], projectSegment);
+      if (row || isUuid(projectSegment)) {
+        project = await loadProject(row ? row.id : projectSegment);
+      } else {
+        // Unknown slug (list loaded, no match) = not found; list
+        // failed = unknown, keep generic indexable meta.
+        project = Array.isArray(projects) ? null : undefined;
+      }
+    }
 
     html = await response.text();
     const out = injectHead(html, buildPreview({ pathname: url.pathname, settings, project, projects, skills }));

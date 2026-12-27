@@ -19,8 +19,8 @@ const row = (overrides = {}) => ({
 test('funnel steps are nested and rates never exceed 100% (#134)', () => {
   const stats = aggregateEvents([
     row({ event_name: 'form_submit_attempt', session_id: 's2' }),
-    row({ event_name: 'generate_lead', session_id: 's2' }),
-    row({ event_name: 'generate_lead', session_id: 's3' }),
+    row({ event_name: 'generate_lead', session_id: 's2', meta: { verified: true } }),
+    row({ event_name: 'generate_lead', session_id: 's3', meta: { verified: true } }),
   ], { days: 0 });
   const [started, attempted, sent] = stats.contactFunnel.steps;
   assert.equal(started.sessions, 2);
@@ -81,7 +81,7 @@ test('CV button pointing at /cv counts once, not twice (#134)', () => {
   assert.equal(stats.cvDownloads, 1);
 });
 
-test('direct-PDF button plus an unrelated shared /cv link count twice (#134)', () => {
+test('direct-PDF client event is not a KPI; only the server /cv row counts', () => {
   const stats = aggregateEvents([
     row({
       event_name: 'cv_download',
@@ -97,7 +97,7 @@ test('direct-PDF button plus an unrelated shared /cv link count twice (#134)', (
       created_at: '2026-12-12T10:00:05Z',
     }),
   ], { days: 0 });
-  assert.equal(stats.cvDownloads, 2);
+  assert.equal(stats.cvDownloads, 1);
 });
 
 test('/cv counting always on, consent UI removed', () => {

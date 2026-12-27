@@ -196,6 +196,9 @@ test('analytics: CV-only journey is labelled and not engaged; in-site CV still e
     // Real visit that downloads the CV: engaged.
     R({ created_at: '2026-12-12T12:00:00Z', event_type: 'page_view', event_name: 'page_view', visitor_id: 'v1', session_id: 's1', meta: { client_ts: 2 } }),
     R({ created_at: '2026-12-12T12:01:00Z', event_type: 'custom', event_name: 'cv_download', visitor_id: 'v1', session_id: 's1', meta: { file_name: 'cv', client_ts: 3 } }),
+    // Server-verified /cv row for that click (client copy alone is not
+    // a KPI); pairing gives it the real v1/s1 identity.
+    R({ created_at: '2026-12-12T12:01:05Z', event_type: 'custom', event_name: 'cv_download', path: '/cv', visitor_id: 'hash2', session_id: 'cv-hash-2', meta: { method: 'cv_link', client_ts: 5 } }),
     // Lone page view: not engaged.
     R({ event_type: 'page_view', event_name: 'page_view', visitor_id: 'v2', session_id: 's2', meta: { client_ts: 4 } }),
   ], { days: 0, now: new Date('2026-12-12T12:00:00Z') });

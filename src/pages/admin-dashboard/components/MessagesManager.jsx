@@ -449,7 +449,7 @@ const MessagesManager = () => {
                   <div>
                     <dt className="a-mono">Email</dt>
                     <dd className="flex items-center gap-2 mt-0.5 min-w-0">
-                      <a href={`mailto:${selected.email}`} className="font-semibold truncate underline" style={{ color: 'var(--acc)' }}>
+                      <a href={`mailto:${encodeURIComponent(selected.email)}`} className="font-semibold truncate underline" style={{ color: 'var(--acc)' }}>
                         {selected.email}
                       </a>
                       <button

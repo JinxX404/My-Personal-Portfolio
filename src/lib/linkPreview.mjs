@@ -13,6 +13,7 @@ import {
   clipMetaDescription,
   clipMetaTitle,
   defaultShareImage,
+  expandShortName,
   formatPageTitle,
   personJsonLd,
   projectJsonLd,
@@ -20,6 +21,7 @@ import {
   resolveRouteMeta,
 } from './pageMeta.js';
 import { projectCover, projectShareImage } from './projectMedia.js';
+import { projectPath } from './projectSlug.mjs';
 
 export { projectShareImage };
 
@@ -45,7 +47,7 @@ export function projectIdFromPath(pathname = '/') {
   if (!match) return null;
   try {
     const id = decodeURIComponent(match[1]);
-    return /^[A-Za-z0-9-]{1,64}$/.test(id) ? id : null;
+    return /^[A-Za-z0-9-]{1,100}$/.test(id) ? id : null;
   } catch {
     return null;
   }
@@ -107,6 +109,28 @@ export function buildPreview({ pathname = '/', settings = null, project, project
       description = seo.meta_description || site.site_description;
     }
   }
+  // Public projects for the crawler summary, titled in the page language.
+  const publicRows = (Array.isArray(projects) ? projects : [])
+    .filter(isPublicProject)
+    .filter((p) => typeof p?.id === 'string' && p.id);
+  const publicProjects = publicRows.map((p) => {
+    const local = localizeProject(p, lang);
+    return {
+      id: p.id,
+      title: local.title || p.id,
+      slugPath: projectPath(p, publicRows),
+      description: clipMetaDescription(local.description || '', 240),
+    };
+  });
+  // Canonical project URL is the slug, even when the request used the
+  // legacy UUID (the edge also 301s; canonical is the belt to that).
+  const projectSlugPath = project && isPublicProject(project)
+    ? projectPath(project, publicRows.length ? publicRows : [project])
+    : null;
+  const canonicalPathname = projectSlugPath
+    ? (lang === 'ar' ? `/ar${projectSlugPath}` : projectSlugPath)
+    : pathname;
+
   if (projectId && project && isPublicProject(project)) {
     const local = localizeProject(project, lang);
     const keywords = [...(project.technologies || []), ...(project.tags || [])]
@@ -115,13 +139,13 @@ export function buildPreview({ pathname = '/', settings = null, project, project
     jsonLd = projectJsonLd({
       name: local.meta_title || local.title || page,
       description: description || '',
-      url: canonicalUrl(pathname),
+      url: canonicalUrl(canonicalPathname),
       image: absoluteHttpsUrl(image, defaultShareImage(lang)),
       datePublished: project.published_at || '',
       dateCreated: project.created_at || '',
       dateModified: project.updated_at || '',
       keywords,
-      authorName: profile.full_name || '',
+      authorName: expandShortName(profile.full_name || ''),
       repositoryUrl: project.repository_url || '',
       inLanguage: lang,
       homeLabel: text(lang, 'd.home'),
@@ -132,39 +156,36 @@ export function buildPreview({ pathname = '/', settings = null, project, project
   }
 
   const title = (!projectId && route.isHome && seo.meta_title)
-    ? clipMetaTitle(seo.meta_title)
+    ? clipMetaTitle(expandShortName(seo.meta_title))
     : formatPageTitle(page, titledProfile, defaults);
-
-  // Public projects for the crawler summary, titled in the page language.
-  const publicProjects = (Array.isArray(projects) ? projects : [])
-    .filter(isPublicProject)
-    .filter((p) => typeof p?.id === 'string' && p.id)
-    .map((p) => {
-      const local = localizeProject(p, lang);
-      return { id: p.id, title: local.title || p.id };
-    });
 
   return {
     lang,
     dir: directionFor(lang),
     title,
     h1: page || title,
-    description: clipMetaDescription(description || seo.meta_description || site.site_description || text(lang, 'meta.fallbackDescription'), MAX_DESCRIPTION),
+    description: clipMetaDescription(expandShortName(description || seo.meta_description || site.site_description || text(lang, 'meta.fallbackDescription')), MAX_DESCRIPTION),
     keywords: publicKeywords(site.site_keywords),
-    url: canonicalUrl(pathname),
+    url: canonicalUrl(canonicalPathname),
     image: absoluteHttpsUrl(image, defaultShareImage(lang)),
     imageIsShare,
     imageAlt: page || formatPageTitle(null, profile, defaults),
     type,
     locale: lang === 'ar' ? 'ar_EG' : 'en_US',
-    alternates: noindex ? [] : alternateUrls(pathname),
+    alternates: noindex ? [] : alternateUrls(canonicalPathname),
     noindex,
     publishedTime: projectId && project ? (project.published_at || project.created_at || '') : '',
-    authorName: profile.full_name || '',
+    authorName: expandShortName(profile.full_name || ''),
     twitterHandle: typeof seo.twitter_handle === 'string' ? seo.twitter_handle.trim() : '',
     googleVerification: typeof seo.google_site_verification === 'string' ? seo.google_site_verification.trim() : '',
     jsonLd,
     projects: publicProjects,
+    // Richer no-JS/prerender body: real intro + project summaries from
+    // the CMS, not just title+sentence. Visible without JS; hidden
+    // before first paint when JS runs (html.js in index.html).
+    intro: clipMetaDescription(profile.hero_bio || profile.intro || '', 600),
+    projectDescription: project && isPublicProject(project)
+      ? clipMetaDescription(localizeProject(project, lang).description || '', 600) : '',
   };
 }
 
@@ -258,7 +279,7 @@ export function crawlerLinks(lang, projects = []) {
   }));
   for (const project of Array.isArray(projects) ? projects : []) {
     if (!project?.id) continue;
-    const path = `/projects/${project.id}`;
+    const path = project.slugPath || `/projects/${project.id}`;
     links.push({
       href: lang === 'ar' ? `/ar${path}` : path,
       label: project.title || project.id,
@@ -272,5 +293,17 @@ function crawlerMarkup(preview) {
     .map((item) => `<a href="${escapeAttr(item.href)}">${escapeAttr(item.label)}</a>`)
     .join(' ');
   const title = escapeAttr(preview.h1 || preview.title);
-  return `<h1>${title}</h1><p>${escapeAttr(preview.description || '')}</p><nav>${links}</nav>`;
+  const intro = preview.intro && preview.intro !== preview.description
+    ? `<p>${escapeAttr(preview.intro)}</p>` : '';
+  const projectBody = preview.projectDescription
+    ? `<p>${escapeAttr(preview.projectDescription)}</p>` : '';
+  const projectList = (preview.projects || []).length
+    ? `<ul>${preview.projects.map((project) => {
+      const slugPath = project.slugPath || `/projects/${project.id}`;
+      const href = preview.lang === 'ar' ? `/ar${slugPath}` : slugPath;
+      const desc = project.description ? ` — ${escapeAttr(project.description)}` : '';
+      return `<li><a href="${escapeAttr(href)}">${escapeAttr(project.title)}</a>${desc}</li>`;
+    }).join('')}</ul>`
+    : '';
+  return `<h1>${title}</h1><p>${escapeAttr(preview.description || '')}</p>${intro}${projectBody}<nav>${links}</nav>${projectList}`;
 }

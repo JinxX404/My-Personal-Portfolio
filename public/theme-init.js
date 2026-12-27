@@ -1,4 +1,5 @@
 (function () {
+  document.documentElement.classList.add('js');
   try {
     var storageKey = 'portfolio-theme-preference';
     var stored = localStorage.getItem(storageKey);

@@ -65,10 +65,10 @@ test('sitemap omits removed /services and /contact-hub routes and dates static p
 
 test('static sitemap lastmod is stable: newest of settings/content dates, never today', () => {
   // Content-date floor: static pages changed in code after the settings row.
-  assert.equal(STATIC_CONTENT_UPDATED, '2026-12-16');
+  assert.equal(STATIC_CONTENT_UPDATED, '2026-12-27');
   assert.equal(
     staticLastmodFor({ settingsUpdatedAt: '2026-11-20T10:00:00Z', projects: [{ updated_at: '2026-12-01T00:00:00Z' }] }),
-    '2026-12-16'
+    '2026-12-27'
   );
   assert.equal(
     staticLastmodFor({ settingsUpdatedAt: '2027-01-05T10:00:00Z' }),

@@ -4,6 +4,7 @@
 // buildLlms([]) -- a test enforces the sync.
 
 import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from '../lib/siteOrigin.mjs';
+import { projectPath } from '../../src/lib/projectSlug.mjs';
 
 const siteOrigin = () => resolveSiteOrigin(readEnv);
 const BASE_SECURITY_HEADERS = {
@@ -60,7 +61,8 @@ function projectLines(rows, lang, origin) {
   if (!list.length) return '- Sitemap (all project pages): ' + origin + '/sitemap.xml';
   return list.map((project) => {
     const title = pickText(project, 'title', lang) || project.id;
-    const path = lang === 'ar' ? '/ar/projects/' + project.id : '/projects/' + project.id;
+    const slugPath = projectPath(project, list);
+    const path = lang === 'ar' ? '/ar' + slugPath : slugPath;
     return '- [' + title + '](' + origin + path + ')';
   }).join('\n');
 }
@@ -116,8 +118,15 @@ export function buildLlms(projects = [], {
   const socialLinks = settings?.social_links || {};
   const careerData = settings?.career_data || {};
   const timeline = Array.isArray(careerData.timeline) ? careerData.timeline : [];
-  const name = pickText(profile, 'full_name', 'en') || pickText(profile, 'full_name', 'ar');
-  const nameAr = pickText(profile, 'full_name', 'ar') || name;
+  const expandName = (value, short, full) => (value === short ? full : value);
+  const name = expandName(
+    pickText(profile, 'full_name', 'en'),
+    'Moataz Mohammed', 'Moataz Mohammed Mohammed',
+  ) || 'Moataz Mohammed Mohammed';
+  const nameAr = expandName(
+    cleanText(profile?.full_name_ar),
+    'معتز محمد', 'معتز محمد محمد',
+  ) || 'معتز محمد محمد';
   const role = pickText(profile, 'title', 'en');
   const roleAr = pickText(profile, 'title', 'ar') || role;
   const location = pickText(profile, 'location', 'en');

@@ -17,6 +17,7 @@ import { readJson } from '../lib/readJson.mjs';
 import { sendContactAlert } from '../lib/contactAlert.mjs';
 import { checkRateLimit } from '../lib/rateLimit.mjs';
 import { isAllowedHost, isRequestOriginAllowed } from '../lib/originGuard.mjs';
+import { contactFieldErrors, codePointLength } from '../lib/contactValidation.mjs';
 
 const INSERT_PATH = '/rest/v1/contact_submissions';
 const MAX_BODY_BYTES = 32768;
@@ -48,19 +49,23 @@ function json(body, status, extraHeaders = {}) {
   });
 }
 
-function clean(value, max) {
+function clean(value) {
   if (typeof value !== 'string') return null;
   // NUL/control chars and lone surrogates make Postgres reject the whole
   // insert and the message is lost (#149); strip them, keep \n/\t.
+  // No length slice: over-long fields are a validation error below,
+  // never silently truncated into a different message.
   const wellFormed = typeof value.toWellFormed === 'function' ? value.toWellFormed() : value;
   const trimmed = wellFormed.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
-  if (!trimmed) return null;
-  // Slice can split a surrogate pair at the cap; re-well-form so the
-  // insert never carries a lone surrogate Postgres would reject.
-  const capped = trimmed.slice(0, max);
-  return typeof capped.toWellFormed === 'function' ? capped.toWellFormed() : capped.replace(/[\ud800-\udbff]$/, '');
+  return trimmed || null;
 }
-export { clean as cleanContactField };
+/** Code-point cap, for the Turnstile token only (not user content). */
+export function cleanContactField(value, max) {
+  const cleaned = clean(value);
+  if (!cleaned) return null;
+  if (codePointLength(cleaned) <= max) return cleaned;
+  return [...cleaned].slice(0, max).join('');
+}
 
 const contactHits = new Map();
 export default async (req, context) => {
@@ -88,27 +93,40 @@ export default async (req, context) => {
   }
   const { status, data: body } = await readJson(req, MAX_BODY_BYTES);
   if (status) return json({ ok: false, error: 'Invalid request' }, status);
-  // No silent slicing of validated fields: clean with a generous cap,
-  // then reject with the exact field + limit so the visitor can fix it.
-  // Limits mirror client + DB checks: name 2-100, email <=254,
-  // subject <=200, message 10-5000, phone <=30.
-  const name = clean(body?.name, 1000);
-  const email = clean(body?.email, 1000);
-  const subject = clean(body?.subject, 1000) || 'Website message';
-  const message = clean(body?.message, 20000);
-  const phone = clean(body?.phone, 1000);
-  const invalid = (field, error) => json({ ok: false, code: 'validation_failed', field, error }, 400);
-  if (!name) return invalid('name', 'Enter your name.');
-  if (name.length < 2) return invalid('name', 'Name is too short — enter at least 2 characters.');
-  if (name.length > 100) return invalid('name', 'Name is too long — use at most 100 characters.');
-  if (!email) return invalid('email', 'Enter your email address.');
-  if (email.length > 254) return invalid('email', 'Email is too long — use at most 254 characters.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return invalid('email', 'Enter a valid email address.');
-  if (subject.length > 200) return invalid('subject', 'Subject is too long — use at most 200 characters.');
-  if (!message) return invalid('message', 'Enter a message.');
-  if (message.length < 10) return invalid('message', 'Message is too short — write at least 10 characters.');
-  if (message.length > 5000) return invalid('message', 'Message is too long — use at most 5000 characters.');
-  if (phone && phone.length > 30) return invalid('phone', 'Phone is too long — use at most 30 characters.');
+  const name = clean(body?.name);
+  const email = clean(body?.email);
+  const subject = clean(body?.subject) || 'Website message';
+  const message = clean(body?.message);
+  const phone = clean(body?.phone);
+
+  // Same contract as the form and the DB checks (migration 033):
+  // code-point lengths (Postgres char_length), strict email, specific
+  // field errors. Nothing is truncated. Response keeps the PR #231
+  // shape (code/field/error, specific message) and also carries the
+  // full fields map of i18n keys for the form.
+  const fieldErrors = contactFieldErrors({
+    name: name || '', email: email || '', subject, message: message || '', phone: phone || '',
+  });
+  if (Object.keys(fieldErrors).length) {
+    const messages = {
+      'contact.form.errName': 'Enter your name.',
+      'contact.form.errNameShort': 'Name is too short — enter at least 2 characters.',
+      'contact.form.errNameLong': 'Name is too long — use at most 100 characters.',
+      'contact.form.errEmail': 'Enter your email address.',
+      'contact.form.errEmailLong': 'Email is too long — use at most 254 characters.',
+      'contact.form.errEmailInvalid': 'Enter a valid email address.',
+      'contact.form.errSubjectLong': 'Subject is too long — use at most 200 characters.',
+      'contact.form.errMessage': 'Enter a message.',
+      'contact.form.errMessageShort': 'Message is too short — write at least 10 characters.',
+      'contact.form.errMessageLong': 'Message is too long — use at most 5000 characters.',
+      'contact.form.errPhoneLong': 'Phone is too long — use at most 30 characters.',
+    };
+    const field = Object.keys(fieldErrors)[0];
+    return json({
+      ok: false, code: 'validation_failed', field, fields: fieldErrors,
+      error: messages[fieldErrors[field]] || 'Please check the highlighted field.',
+    }, 400);
+  }
 
   const secret = readEnv('TURNSTILE_SECRET_KEY');
   if (!secret) {
@@ -116,7 +134,7 @@ export default async (req, context) => {
     return json({ ok: false, code: 'captcha_not_configured', error: 'Could not send your message. Please try again later.' }, 503);
   }
   {
-    const token = clean(body?.turnstileToken, 2048);
+    const token = cleanContactField(body?.turnstileToken, 2048);
     if (!token) {
       return json({ ok: false, code: 'captcha_required', error: 'Complete the captcha and try again.' }, 400);
     }
@@ -214,6 +232,49 @@ export default async (req, context) => {
       return json({ ok: false, code: 'validation_failed', error: 'One field does not meet its length limit — check name (2-100), subject (max 200) and message (10-5000).' }, 400);
     }
     return json({ ok: false, code: 'insert_failed', error: 'Could not send your message. Please try again.' }, 502);
+  }
+
+  // Server-verified generate_lead: written only now that the message
+  // is saved, so the dashboard KPI cannot be forged through the track
+  // endpoint (which no longer accepts the event from clients at all).
+  // Session/visitor ids from the client only join it to the funnel;
+  // the event's existence is the server's assertion. Best-effort: a
+  // failed analytics insert never fails the saved message, but it is
+  // logged instead of vanishing.
+  if (remainingMs() >= 500) {
+    try {
+      const cleanId = (value) => (typeof value === 'string'
+        ? value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) : '');
+      const lang = body?.lang === 'ar' ? 'ar' : 'en';
+      const rawPath = typeof body?.path === 'string' ? body.path.split(/[?#]/)[0] : '/';
+      const path = /^\/[A-Za-z0-9/_-]*$/.test(rawPath) && rawPath.length <= 300 ? rawPath : '/';
+      const leadRes = await fetch(`${supabaseUrl}/rest/v1/analytics_events`, {
+        method: 'POST',
+        headers: {
+          apikey: insertKey,
+          Authorization: `Bearer ${insertKey}`,
+          'content-type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify([{
+          event_type: 'custom',
+          event_name: 'generate_lead',
+          path,
+          lang,
+          session_id: cleanId(body?.session_id),
+          visitor_id: cleanId(body?.visitor_id),
+          referrer: '',
+          utm: {},
+          device: {},
+          element: {},
+          meta: { method: 'contact_form', language: lang, location: 'contact_form', verified: true },
+        }]),
+        signal: stepSignal(2000),
+      });
+      if (!leadRes.ok) console.error('contact-submit lead analytics failed', leadRes.status);
+    } catch (error) {
+      console.error('contact-submit lead analytics failed', error?.name || 'Error');
+    }
   }
 
   // Awaited so the runtime does not stop before the email is out; capped by remaining budget.

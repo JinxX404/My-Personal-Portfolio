@@ -106,24 +106,37 @@ function topCounts(rows, keyOf, limit = 250) {
 // double-counted that download (click row + server row), and tripled
 // it when the CV button's own href was /cv. A click whose /cv request
 // 404s is not a download either.
+// Server-verified KPIs only. generate_lead counts only rows written
+// by contact-submit after the message was saved (meta.verified);
+// cv_download counts only the /cv function's row (meta.method
+// cv_link). Client-asserted copies (forgeable through the track
+// endpoint before the allowlist, and still present in old rows) are
+// excluded from every KPI, funnel and conversion number below.
+export const isVerifiedLead = (row) =>
+  row.event_type === 'custom' && row.event_name === 'generate_lead'
+  && (row.meta?.verified === true || row.meta?.verified === 'true');
 const isCvDownload = (row) =>
-  row.event_type === 'custom' && row.event_name === 'cv_download';
+  row.event_type === 'custom' && row.event_name === 'cv_download'
+  && row.meta?.method === 'cv_link';
 
 /**
  * When the CV button's href is /cv itself, one download produces TWO
  * cv_download rows: the client event (file_name "cv", from the /cv path)
  * and the server row (method cv_link). Pair them up (within 2 minutes)
- * and count the download once. A direct-PDF button (file_name *.pdf)
- * never pairs, and an unpaired shared-link row still counts.
- * Returns the set of server rows that are duplicates of a client row.
+ * and count the download once (the server row). A direct-PDF button
+ * (file_name *.pdf) never pairs and no longer counts at all: only
+ * the server row is a KPI. Returns Map server row -> paired client
+ * row, so the server row can inherit the real visitor/session
+ * identity instead of inflating denominators with its hash identity.
  */
-function duplicateCvServerRows(list) {
-  const serverRows = list.filter((r) => isCvDownload(r) && r.meta?.method === 'cv_link');
+function pairedCvRows(list) {
+  const serverRows = list.filter((r) => isCvDownload(r));
   const clientRows = list.filter(
-    (r) => isCvDownload(r) && r.meta?.method !== 'cv_link'
+    (r) => r.event_type === 'custom' && r.event_name === 'cv_download'
+      && r.meta?.method !== 'cv_link'
       && String(r.meta?.file_name || '').toLowerCase() === 'cv',
   );
-  const duplicates = new Set();
+  const pairs = new Map();
   const usedClients = new Set();
   // Pairing must not merge two different people who downloaded within
   // the same 2 minutes: language and device (type/browser/os) have to
@@ -160,11 +173,17 @@ function duplicateCvServerRows(list) {
     }
     if (match) {
       usedClients.add(match);
-      duplicates.add(server);
+      pairs.set(server, match);
     }
   }
-  return duplicates;
+  return pairs;
 }
+
+/** Client-asserted KPI row: forgeable, excluded from every aggregate. */
+const isClientKpiRow = (row) => row.event_type === 'custom' && (
+  (row.event_name === 'cv_download' && row.meta?.method !== 'cv_link')
+  || (row.event_name === 'generate_lead' && !isVerifiedLead(row))
+);
 
 // /projects/ and /Projects are the same page the router rendered;
 // group labels so one page is one row even for pre-normalisation rows.
@@ -381,13 +400,26 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     }
     return true;
   });
-  const cvDuplicates = duplicateCvServerRows(dedupedByEventId);
-  // A paired /cv server row is the same download as its client row, so
-  // it leaves EVERY aggregate, not just the CV count: keeping it
-  // inflated the session/visitor denominators (bounce, views/session,
-  // channel sessions, device shares, per-day visitors) with a phantom
-  // hash visitor who never viewed a page.
-  const list = dedupedByEventId.filter((row) => !cvDuplicates.has(row));
+  const cvPairs = pairedCvRows(dedupedByEventId);
+  const cvDuplicates = new Set(cvPairs.values());
+  // Client-asserted KPI rows leave every aggregate (they are forgeable
+  // and, for CV, duplicate the server row). A paired server row
+  // inherits the client's visitor/session/device/lang so denominators
+  // keep the real person, not the /cv hash identity.
+  const list = dedupedByEventId
+    .filter((row) => !isClientKpiRow(row))
+    .map((row) => {
+      const client = cvPairs.get(row);
+      if (!client) return row;
+      return {
+        ...row,
+        visitor_id: client.visitor_id || row.visitor_id,
+        session_id: client.session_id || row.session_id,
+        device: client.device || row.device,
+        lang: client.lang || row.lang,
+        meta: { ...row.meta, location: client.meta?.location || row.meta?.location },
+      };
+    });
   const views = list.filter((r) => r.event_type === 'page_view');
   const clicks = list.filter((r) => r.event_type === 'click');
 
@@ -535,7 +567,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
         s.source = classifySource('', {}); s.referrerLabel = referrerHost(row);
       }
     }
-    if (row.event_type === 'custom' && row.event_name === 'generate_lead') s.leads += 1;
+    if (isVerifiedLead(row)) s.leads += 1;
     if (isCvDownload(row)) s.cvDownloads += 1;
     if (isContactClick(row)) s.contactClicks += 1;
     if (String(row.created_at) < String(s.first)) s.first = row.created_at;
@@ -599,6 +631,10 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     .map(([label, count]) => ({ label, count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   const newVisitorIds = new Set(list.filter((r) => r.meta?.is_new_visitor === 1 || r.meta?.is_new_visitor === true || r.meta?.is_new_visitor === '1').map((r) => r.visitor_id).filter(Boolean));
+  // New/returning is a page-view visitor split: /cv-only hash
+  // identities never viewed a page and must not read as "returning".
+  const pageViewVisitorIds = new Set(views.map((r) => r.visitor_id).filter(Boolean));
+  const newPageViewVisitors = [...newVisitorIds].filter((id) => pageViewVisitorIds.has(id)).length;
   const exitPages = sessionList
     .map((s) => normalizePathLabel(s.pages[s.pages.length - 1]))
     .filter(Boolean);
@@ -713,11 +749,10 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
       if (row.meta.link_type === 'demo') entry.demoClicks += 1;
       if (row.meta.link_type === 'repo') entry.repoClicks += 1;
     }
-    if (session && (isContactClick(row) || isCvDownload(row)
-      || (row.event_type === 'custom' && row.event_name === 'generate_lead'))) {
+    if (session && (isContactClick(row) || isCvDownload(row) || isVerifiedLead(row))) {
       lastConversionOrder.set(session, order);
     }
-    if (session && row.event_type === 'custom' && row.event_name === 'generate_lead') {
+    if (session && isVerifiedLead(row)) {
       lastLeadOrder.set(session, order);
     }
   });
@@ -798,7 +833,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
   for (const row of list) {
     if (row.event_type !== 'custom') continue;
     const step = funnelEvents[row.event_name];
-    if (step) {
+    if (step && (row.event_name !== 'generate_lead' || isVerifiedLead(row))) {
       funnelCounts[step] += 1;
       if (row.session_id) funnelSessions[step].add(row.session_id);
     }
@@ -898,26 +933,36 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     viewsPerSession: sessions.size ? Math.round((views.length / sessions.size) * 100) / 100 : 0,
     bounceRate: sessionList.length ? Math.round((bounced / sessionList.length) * 100) : null,
     engagedSessions: engaged,
-    newVisitors: newVisitorIds.size,
-    returningVisitors: Math.max(0, visitors.size - newVisitorIds.size),
+    newVisitors: newPageViewVisitors,
+    returningVisitors: Math.max(0, pageViewVisitorIds.size - newPageViewVisitors),
     hourlyViews: hourly,
     topExitPages: topCounts(exitPages.map((path) => ({ path })), (r) => r.path),
     topSections: topCounts(clicks, (r) => r.element?.section),
     screenSizes: topCountsDistinct(list, (r) => (r.device?.screen ? `${r.device.screen}px` : ''), (r) => r.visitor_id || r.session_id),
     utmMediums: topCountsDistinct(list, (r) => r.utm?.utm_medium, (r) => r.session_id || r.visitor_id, 250, { sessionScoped: true }),
-    contactMethods: topCounts(list.filter((r) => r.event_type === 'custom' && r.event_name === 'contact_click'), (r) => r.meta?.method || 'unknown'),
+    // Same rows as the contactClicks KPI (click rows on mailto/tel/
+    // WhatsApp hrefs), so method counts sum to the KPI instead of
+    // counting the mirroring custom events a second way.
+    contactMethods: topCounts(list.filter(isContactClick), (r) => {
+      const href = String(r.element?.href || '').toLowerCase();
+      if (href.startsWith('mailto:')) return 'email';
+      if (href.startsWith('tel:')) return 'phone';
+      return 'whatsapp';
+    }),
     contactLocations: topCounts(
       list.filter((r) => r.event_type === 'custom'
-        && ['contact_click', 'social_click', 'cv_download'].includes(r.event_name)),
+        && (['contact_click', 'social_click'].includes(r.event_name) || isCvDownload(r))),
       (r) => r.meta?.location,
     ),
     socialNetworks: topCounts(
       list.filter((r) => r.event_type === 'custom' && r.event_name === 'social_click'),
       (r) => r.meta?.network,
     ),
+    // Link type only: embedding meta.project_id put raw UUIDs in a
+    // dashboard label (owner rule: no UUIDs anywhere in the UI).
     projectLinks: topCounts(
       list.filter((r) => r.event_type === 'custom' && r.event_name === 'project_link_click'),
-      (r) => r.meta?.project_id ? `${r.meta?.link_type || 'link'} · ${r.meta.project_id}` : (r.meta?.link_type || ''),
+      (r) => r.meta?.link_type || 'link',
     ),
     trafficChannels,
     trafficSources,
@@ -944,7 +989,7 @@ export function aggregateEvents(rows = [], { days = 7, now = new Date() } = {}) 
     cvDownloads: list.filter((r) => isCvDownload(r)).length,
     cvDuplicateDownloads: cvDuplicates.size,
     contactClicks: list.filter(isContactClick).length,
-    leads: list.filter((r) => r.event_type === 'custom' && r.event_name === 'generate_lead').length,
+    leads: list.filter(isVerifiedLead).length,
     perDay,
     langSplit: langCounts,
     topPages: topCounts(views, (r) => normalizePathLabel(r.path)),
@@ -1016,7 +1061,7 @@ export function scrubProjectIds(text, titlesById) {
   // Full or partial project URLs/paths first, so the whole reference
   // collapses to the title instead of leaving a dangling prefix.
   out = out.replace(
-    /(?:https?:\/\/[^\s/]+)?(\/ar)?\/projects\/([A-Za-z0-9-]{8,})(?:\/[^\s?#]*)?(?:[?#][^\s]*)?/gi,
+    /(?:https?:\/\/[^\s/]+)?(\/ar)?\/projects\/([A-Za-z0-9][A-Za-z0-9-]*)(?:\/[^\s?#]*)?(?:[?#][^\s]*)?/gi,
     (match, ar, id) => {
       const title = titleFor(titlesById, id);
       const langPrefix = ar ? ' (AR)' : '';
